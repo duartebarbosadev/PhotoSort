@@ -457,7 +457,8 @@ impl PhotoSortApp {
 
     /// The step's actions at the right of the bar, before the divider:
     /// Details, Analyze, and the step's own (Organize's Show original and
-    /// Reset changes, Cull's view switch and view options).
+    /// Reset changes, Cull's view switch and view options, Easy Delete's
+    /// and Fix Rotation's Accept all suggestions and photo size).
     fn step_actions(&mut self, ui: &mut egui::Ui, fit: Fit) {
         use egui_phosphor::regular as icon;
         // The Review step shows no photo to detail or analyze.
@@ -482,7 +483,23 @@ impl PhotoSortApp {
                 self.original_button(ui, icons);
             }
             // Easy Delete, Fix Rotation and Pick Best show the clicked card
-            // beside their grid, so they have no view switch.
+            // beside their grid, so they have no view switch. Easy Delete's
+            // and Fix Rotation's Accept all and photo size sit here, with
+            // their own controls, while their grid shows.
+            Step::EasyDelete | Step::Rotation if self.bar_has_grid_actions() => {
+                // The tightest bar gives up the divider for room.
+                if fit < Fit::Overflow {
+                    ui.add_space(S2);
+                    divider(ui);
+                }
+                ui.add_space(S1);
+                let folded = fit == Fit::Overflow;
+                if self.step == Step::EasyDelete {
+                    self.delete_actions(ui, folded);
+                } else {
+                    self.rotation_actions(ui, folded);
+                }
+            }
             Step::Cull => {
                 ui.add_space(S1);
                 // The tightest bar folds the view switch into a menu.
@@ -539,19 +556,30 @@ impl PhotoSortApp {
         if self.analysis_run.is_some() {
             return;
         }
+        use egui_phosphor::regular as icon;
         // Waiting for a model download, it shows the download instead.
         let waiting = self.analysis_waits_for_models();
+        // Once the step has its results, the same button runs it again.
+        let again = self.step_analyzed();
         let button = ui.add_enabled(
             self.can_start_analysis() || waiting,
-            egui::Button::new(RichText::new(egui_phosphor::regular::SPARKLE).size(15.0))
-                .frame(false)
-                .min_size(egui::vec2(28.0, 0.0)),
+            egui::Button::new(
+                RichText::new(if again {
+                    icon::ARROWS_CLOCKWISE
+                } else {
+                    icon::SPARKLE
+                })
+                .size(15.0),
+            )
+            .frame(false)
+            .min_size(egui::vec2(28.0, 0.0)),
         );
         // Fix Rotation's analysis detects the photos' orientation.
-        let name = if self.step == Step::Rotation {
-            "Detect rotations again · Ctrl/Cmd+S"
-        } else {
-            "Analyze library · Ctrl/Cmd+S"
+        let name = match (self.step == Step::Rotation, again) {
+            (true, true) => "Detect rotations again · Ctrl/Cmd+S",
+            (true, false) => "Detect rotations · Ctrl/Cmd+S",
+            (false, true) => "Analyze again · Ctrl/Cmd+S",
+            (false, false) => "Analyze library · Ctrl/Cmd+S",
         };
         let button = named(button, egui::WidgetType::Button, name);
         let button = if waiting {
@@ -561,6 +589,37 @@ impl PhotoSortApp {
         };
         if button.clicked() {
             self.request_analysis();
+        }
+    }
+
+    /// Whether Easy Delete or Fix Rotation shows its grid, so the bar holds
+    /// its Accept all and photo size.
+    fn bar_has_grid_actions(&self) -> bool {
+        match self.step {
+            Step::EasyDelete => !self.delete_review.entries().is_empty(),
+            Step::Rotation => !self.filtered.is_empty(),
+            _ => false,
+        }
+    }
+
+    /// The step on screen has what its analysis finds already, so Analyze
+    /// would run it again: Pick Best's and Easy Delete's results, Fix
+    /// Rotation's detection, Organize's grouping by look, faces or both,
+    /// Cull's similar sets.
+    pub(super) fn step_analyzed(&self) -> bool {
+        match self.step {
+            Step::PickBest => {
+                self.view_data_ready.contains(&Step::PickBest)
+                    || !self.pick_review.clusters().is_empty()
+            }
+            Step::EasyDelete => {
+                self.view_data_ready.contains(&Step::EasyDelete)
+                    || !self.delete_review.entries().is_empty()
+            }
+            Step::Rotation => self.rotation_detected(),
+            Step::Organize => self.automatic_organize_mode() && self.organize_grouping_ready(),
+            Step::Cull => !self.cull_groups.is_empty(),
+            Step::Review => false,
         }
     }
 

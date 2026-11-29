@@ -110,7 +110,10 @@ impl Pair {
 
 /// Photos further apart than this are never one subject seen from another
 /// angle: walking around a statue or a building takes minutes, not hours.
-pub const ANGLE_WINDOW_SECONDS: f64 = 15.0 * 60.0;
+/// Wide enough for a subject shot again as the light changes: a beach
+/// umbrella in the afternoon sun and against the sunset measured 0.75 to
+/// 0.91 alike over 27 minutes.
+pub const ANGLE_WINDOW_SECONDS: f64 = 45.0 * 60.0;
 
 /// What a pair must show to share a group.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1643,10 +1643,27 @@ fn one_top_bar_holds_every_step_and_fits_every_width() {
             Step::Organize,
             &["Show original", "Reset changes", analyze, "Details"],
         ),
-        (Step::EasyDelete, &[analyze, "Details"]),
+        // With a suggestion, Easy Delete's Accept all and photo size join
+        // its group tabs in the bar.
+        (
+            Step::EasyDelete,
+            &[
+                "Accept all suggestions",
+                "Photo size",
+                "Analyze again · Ctrl/Cmd+S",
+                "Details",
+            ],
+        ),
+        // Every photo shown, Fix Rotation's grid has its Accept all and
+        // photo size in the bar too.
         (
             Step::Rotation,
-            &["Suggestions only", "Detect rotations again · Ctrl/Cmd+S"],
+            &[
+                "Suggestions only",
+                "Accept all suggestions",
+                "Photo size",
+                "Detect rotations · Ctrl/Cmd+S",
+            ],
         ),
         (Step::PickBest, &[analyze, "Details"]),
         (
@@ -1658,6 +1675,24 @@ fn one_top_bar_holds_every_step_and_fits_every_width() {
         app.set_step(step);
         app.runtime.cancel_analysis();
         app.analysis_run = None;
+        if step == Step::EasyDelete {
+            app.delete_review
+                .replace(vec![crate::core::delete_review::Entry {
+                    subject: app.media[0].id,
+                    companion: None,
+                    category: crate::core::delete_review::Category::Dark,
+                    tag: "Too dark".into(),
+                    reason: String::new(),
+                    keep_why: String::new(),
+                    eyes: Vec::new(),
+                    extra: Vec::new(),
+                }]);
+            app.refilter();
+        }
+        if step == Step::Rotation {
+            app.rotation_queue_only = false;
+            app.refilter();
+        }
         if step == Step::Cull {
             // A selection adds its menu to Cull's bar. Cull's list
             // comes from a worker, so wait until it shows photos.

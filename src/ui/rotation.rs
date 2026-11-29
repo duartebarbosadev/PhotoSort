@@ -423,14 +423,11 @@ impl PhotoSortApp {
 }
 
 impl PhotoSortApp {
-    /// Fix Rotation's only view: a summary with the photo size, then one
-    /// card per photo, as it is beside how it will be. Clicking a card
+    /// Fix Rotation's only view: one card per photo, as it is beside how it will be. Clicking a card
     /// opens its photos large in a panel beside the grid.
     pub(super) fn rotation_grid(&mut self, ui: &mut egui::Ui) {
         let shown = self.rotation_deck();
         let ids = &shown.ids;
-        self.rotation_summary(ui);
-        ui.add_space(S2);
         // As in Easy Delete: the grid takes its final width at once and the
         // panel slides over the room it leaves.
         let area = ui.available_rect_before_wrap();
@@ -520,29 +517,27 @@ impl PhotoSortApp {
         }
     }
 
-    /// One line over the grid: what is staged, the photo size, and Accept
-    /// all suggestions.
-    fn rotation_summary(&mut self, ui: &mut egui::Ui) {
-        let deck = &self.grids.rotation;
-        let (turned, left) = (deck.turns, deck.left);
-        ui.horizontal(|ui| {
-            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                match self.accept_or_undo_button(ui, left, self.rotation_enabled()) {
-                    Some(true) => self.undo_accepted(Step::Rotation),
-                    Some(false) => self.accept_rotation_suggestions(),
-                    None => {}
-                }
-                ui.add_space(S3);
-                self.size_slider(ui);
-                ui.add_space(S3);
-                ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
-                    super::review_card::summary_label(
-                        ui,
-                        &format!("{} turned", count(turned, "photo", "photos")),
-                    );
-                });
-            });
-        });
+    /// What Fix Rotation says in the footer once a photo is turned.
+    pub(super) fn rotation_status(&self) -> String {
+        let turned = self.grids.rotation.turns;
+        if turned == 0 {
+            return String::new();
+        }
+        format!("{} turned", count(turned, "photo", "photos"))
+    }
+
+    /// Accept all suggestions and the photo size, in the top bar beside
+    /// Suggestions only: Fix Rotation has no other bar over its grid.
+    pub(super) fn rotation_actions(&mut self, ui: &mut egui::Ui, folded: bool) {
+        // The bar is drawn before the grid, so its counts are brought up
+        // to date here.
+        self.rotation_deck();
+        let left = self.grids.rotation.left;
+        match self.accept_and_size(ui, left, self.rotation_enabled(), folded) {
+            Some(true) => self.undo_accepted(Step::Rotation),
+            Some(false) => self.accept_rotation_suggestions(),
+            None => {}
+        }
     }
 
     /// The panel beside the grid, as in Easy Delete: it slides in over the
@@ -602,7 +597,7 @@ impl PhotoSortApp {
     /// their shapes when a photo's metadata arrived, and which are turned
     /// when a decision changed. A frame in which none of that happened
     /// looks up three stamps.
-    fn rotation_deck(&mut self) -> std::rc::Rc<Shown> {
+    pub(super) fn rotation_deck(&mut self) -> std::rc::Rc<Shown> {
         let mut deck = std::mem::take(&mut self.grids.rotation);
         let review = self.rotation_review.revision();
         let listed = (self.grids.listed, self.filtered.len(), review);
@@ -937,9 +932,11 @@ mod tests {
         // Use suggestion leads with the Suggested pill's sparkle, never
         // Undo's arrow.
         let use_it = format!("{}  Use suggestion", egui_phosphor::regular::SPARKLE);
-        for text in ["Suggested", "0 photos turned", &use_it] {
+        for text in ["Suggested", &use_it] {
             assert!(painted.contains(text), "{text} missing from:\n{painted}");
         }
+        // Nothing turned yet: the footer has nothing to count.
+        assert!(app.step_footer_status().is_empty());
         assert!(!painted.contains(egui_phosphor::regular::ARROW_U_UP_LEFT));
         app.rotation_card_event(MediaId(1), CardEvent::Undo);
         assert_eq!(staged(&app, 1), 1);
@@ -953,9 +950,8 @@ mod tests {
         );
         let painted = super::super::review_card::render_grid(&mut app);
         let undo = format!("{}  Undo", egui_phosphor::regular::ARROW_U_UP_LEFT);
-        for text in ["1 photo turned", &undo] {
-            assert!(painted.contains(text), "{text} missing from:\n{painted}");
-        }
+        assert!(painted.contains(&undo), "{painted}");
+        assert_eq!(app.step_footer_status(), "1 photo turned");
         assert_eq!(app.rotation_link(MediaId(1)), Some(RotationLink::Undo));
         app.rotation_card_event(MediaId(1), CardEvent::Undo);
         assert!(app.decisions.is_empty());
@@ -995,9 +991,10 @@ mod tests {
         // The sure one first, then the two to check under their own header.
         assert_eq!(shown(&app), [MediaId(3), MediaId(1), MediaId(2)]);
         let painted = super::super::review_card::render_grid(&mut app);
-        for text in ["Sideways or upside down", UNSURE, "1 photo turned"] {
+        for text in ["Sideways or upside down", UNSURE] {
             assert!(painted.contains(text), "{text} missing from:\n{painted}");
         }
+        assert_eq!(app.step_footer_status(), "1 photo turned");
         // Only the sure one is staged, and it is all Review counts.
         assert_eq!(
             (staged(&app, 1), staged(&app, 2), staged(&app, 3)),

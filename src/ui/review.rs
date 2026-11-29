@@ -257,12 +257,24 @@ impl PhotoSortApp {
             })
         .max(40.0);
         // Easy Delete and Pick Best: F shows one photo of the card at a
-        // time, as large as the panel. A card of more than two photos sits in
-        // one row, each photo as tall as the panel allows within half its
-        // width, scrolling sideways, so two of them are always side by side.
+        // time, as large as the panel. A card of more than two photos is
+        // fitted into the panel, in the rows that show its photos largest;
+        // only one with too many photos for that sits in one row scrolling
+        // sideways.
         let cards = matches!(self.step, Step::EasyDelete | Step::PickBest);
         let focus = cards && self.panel_focus && ids.len() > 1;
         let row = cards && !focus && ids.len() > 2;
+        let fitted = if row {
+            let aspects: Vec<f32> = ids.iter().map(|id| self.photo_aspect(*id, 0)).collect();
+            fit_photo_rows(
+                &aspects,
+                ui.available_width(),
+                height,
+                ui.spacing().item_spacing.x,
+            )
+        } else {
+            None
+        };
         let ideal_columns = if ids.len() == 4 { 2 } else { 3 };
         let columns = if beside_grid && ids.len() == 2 {
             // A narrow panel: side by side or stacked, whichever shows the
@@ -338,6 +350,8 @@ impl PhotoSortApp {
                 true,
             );
             self.keep_focus_frames(&ids, slot);
+        } else if let Some(rows) = fitted {
+            self.fitted_photos(ui, &ids, &rows, height);
         } else if row {
             self.photo_row(ui, &ids, height, follow_focus);
         } else {
@@ -1665,10 +1679,40 @@ impl PhotoSortApp {
 
 /// Height reserved for the filmstrip below the review canvas.
 impl PhotoSortApp {
-    /// A card of more than two photos in one row: each as tall as the panel
-    /// allows within half its width, so two are always side by side, the
-    /// row scrolling sideways with its bar (the wheel zooms) and following
-    /// the focused photo.
+    /// A card's photos fitted into the panel by `fit_photo_rows`: each row
+    /// centred, the rows together centred in the panel's height.
+    fn fitted_photos(
+        &mut self,
+        ui: &mut egui::Ui,
+        ids: &[MediaId],
+        rows: &[Vec<Vec2>],
+        height: f32,
+    ) {
+        let gap = ui.spacing().item_spacing.x;
+        let area =
+            egui::Rect::from_min_size(ui.cursor().min, egui::vec2(ui.available_width(), height));
+        let used = rows.iter().map(|row| row[0].y).sum::<f32>() + ROW_GAP * (rows.len() - 1) as f32;
+        let mut top = area.top() + ((height - used) / 2.0).max(0.0);
+        let mut slot = 0;
+        for row in rows {
+            let wide = row.iter().map(|size| size.x).sum::<f32>() + gap * (row.len() - 1) as f32;
+            let mut left = area.left() + ((area.width() - wide) / 2.0).max(0.0);
+            for size in row {
+                let rect = egui::Rect::from_min_size(egui::pos2(left, top), *size);
+                ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                    self.photo_canvas(ui, ids[slot], slot as u64, *size, true);
+                });
+                left += size.x + gap;
+                slot += 1;
+            }
+            top += row[0].y + ROW_GAP;
+        }
+        ui.advance_cursor_after_rect(area);
+    }
+    /// A card with too many photos to fit them all at a useful size, in one
+    /// row: each as tall as the panel allows within half its width, so two
+    /// are always side by side, the row scrolling sideways with its bar (the
+    /// wheel zooms) and following the focused photo.
     fn photo_row(&mut self, ui: &mut egui::Ui, ids: &[MediaId], height: f32, follow: bool) {
         let gap = ui.spacing().item_spacing.x;
         let half = ((ui.available_width() - gap) / 2.0).max(100.0);
@@ -1811,6 +1855,155 @@ fn two_photo_columns(width: f32, height: f32, gap: f32, ratio: f32) -> usize {
     let side_by_side = photo((width - gap) / 2.0, height);
     let stacked = photo(width, (height - ROW_GAP) / 2.0);
     if side_by_side >= stacked { 2 } else { 1 }
+}
+
+/// The shortest a fitted photo may be before its card's row scrolls
+/// sideways instead (unless that row would show it shorter still).
+const MIN_FITTED: f32 = 200.0;
+
+/// A card's photos fitted into the panel, every one on screen: split in
+/// order into rows, each row as tall as the width allows for its photos'
+/// shapes (a justified grid), and the rows sharing the height so none grows
+/// past another while that one has to shrink. Of one row, two and so on,
+/// the one whose smallest photo is largest wins; another row has to make it
+/// a tenth larger. `aspects` are the photos' widths over heights. The
+/// slots' sizes, row by row, or None when the smallest photo would be
+/// shorter than `MIN_FITTED` and clearly smaller than the sideways row
+/// would show it.
+fn fit_photo_rows(aspects: &[f32], width: f32, height: f32, gap: f32) -> Option<Vec<Vec<Vec2>>> {
+    // What the sideways row shows: each photo as tall as the panel within
+    // half its width.
+    let half = (width - gap) / 2.0 - 2.0 * SLOT_MARGIN;
+    let scrolled = aspects
+        .iter()
+        .map(|a| (height - SLOT_LABEL - SLOT_MARGIN).min(half / a))
+        .fold(f32::INFINITY, f32::min);
+    // Every photo on screen is worth a little of their size: fitted, they
+    // may come out a twentieth smaller than that row shows them.
+    let floor = MIN_FITTED.min(scrolled * 0.95);
+    // No row of photos at least `floor` tall fits when their area alone
+    // is more than the panel's: a long burst scrolls without trying.
+    let total: f32 = aspects.iter().sum();
+    if floor * floor * total > width * height {
+        return None;
+    }
+    // sums[i]: the first i photos' aspects added up.
+    let sums: Vec<f32> = std::iter::once(0.0)
+        .chain(aspects.iter().scan(0.0, |sum, a| {
+            *sum += a;
+            Some(*sum)
+        }))
+        .collect();
+    // The photo height that fills the width with photos from..to side by
+    // side.
+    let limit = |from: usize, to: usize| {
+        let count = (to - from) as f32;
+        let room = width - gap * (count - 1.0) - 2.0 * SLOT_MARGIN * count;
+        (room / (sums[to] - sums[from])).max(0.0)
+    };
+    let mut best: Option<(f32, f32, Vec<Vec<Vec2>>)> = None;
+    for count in 1..=aspects.len() {
+        let room =
+            height - count as f32 * (SLOT_LABEL + SLOT_MARGIN) - ROW_GAP * (count - 1) as f32;
+        // Every row has to hold photos at least `floor` tall.
+        if room < floor * count as f32 {
+            break;
+        }
+        let Some(lengths) = balanced_rows(aspects.len(), count, limit) else {
+            continue;
+        };
+        let mut start = 0;
+        let spans: Vec<(usize, usize)> = lengths
+            .iter()
+            .map(|n| {
+                start += n;
+                (start - n, start)
+            })
+            .collect();
+        let rows: Vec<&[f32]> = spans.iter().map(|&(a, b)| &aspects[a..b]).collect();
+        let limits: Vec<f32> = spans.iter().map(|&(a, b)| limit(a, b)).collect();
+        let cap = shared_cap(&limits, room);
+        let heights: Vec<f32> = limits.iter().map(|l| l.min(cap).floor()).collect();
+        let smallest = rows
+            .iter()
+            .zip(&heights)
+            .flat_map(|(row, h)| row.iter().map(move |a| h * h * a))
+            .fold(f32::INFINITY, f32::min)
+            .sqrt();
+        if best.as_ref().is_none_or(|(size, ..)| smallest > size * 1.1) {
+            let shortest = heights.iter().copied().fold(f32::INFINITY, f32::min);
+            let sizes = rows
+                .iter()
+                .zip(&heights)
+                .map(|(row, h)| {
+                    row.iter()
+                        .map(|a| {
+                            egui::vec2(h * a + 2.0 * SLOT_MARGIN, h + SLOT_LABEL + SLOT_MARGIN)
+                        })
+                        .collect()
+                })
+                .collect();
+            best = Some((smallest, shortest, sizes));
+        }
+    }
+    let (_, shortest, sizes) = best?;
+    (shortest >= floor).then_some(sizes)
+}
+
+/// How many of `n` photos go in each of `count` rows, in order, so that the
+/// shortest row's photos (by `limit`, the height the width allows photos
+/// from..to) are as tall as can be. A tie leaves the fuller rows first.
+fn balanced_rows(
+    n: usize,
+    count: usize,
+    limit: impl Fn(usize, usize) -> f32,
+) -> Option<Vec<usize>> {
+    let cost = |from: usize, to: usize| {
+        let h = limit(from, to);
+        if h > 0.0 { 1.0 / h } else { f32::INFINITY }
+    };
+    // worst[j][i]: the least worst row of the first i photos in j rows;
+    // start[j][i]: where its last row starts.
+    let mut worst = vec![vec![f32::INFINITY; n + 1]; count + 1];
+    let mut start = vec![vec![0; n + 1]; count + 1];
+    worst[0][0] = 0.0;
+    for j in 1..=count {
+        for i in j..=n {
+            for k in j - 1..i {
+                let w = worst[j - 1][k].max(cost(k, i));
+                if w <= worst[j][i] {
+                    worst[j][i] = w;
+                    start[j][i] = k;
+                }
+            }
+        }
+    }
+    if !worst[count][n].is_finite() {
+        return None;
+    }
+    let mut lengths = vec![0; count];
+    let mut end = n;
+    for j in (1..=count).rev() {
+        lengths[j - 1] = end - start[j][end];
+        end = start[j][end];
+    }
+    Some(lengths)
+}
+
+/// The tallest every row may be so the rows fit `room` together: a row
+/// whose width allows less keeps that, the rest share what is left.
+fn shared_cap(limits: &[f32], room: f32) -> f32 {
+    let mut sorted = limits.to_vec();
+    sorted.sort_by(f32::total_cmp);
+    let mut left = room;
+    for (i, limit) in sorted.iter().enumerate() {
+        let rows = (sorted.len() - i) as f32;
+        if limit * rows > left {
+            return left / rows;
+        }
+        left -= limit;
+    }
+    f32::INFINITY
 }
 
 const FILMSTRIP: f32 = 72.0;

@@ -13,6 +13,9 @@ const fn rgb(hex: u32) -> Color32 {
 /// Surround behind photographs and the main canvas. Neutral, so no tint
 /// competes with the photographs.
 pub const BG: Color32 = rgb(0x181818);
+/// A segmented switch's track on the canvas: a step below it, as the
+/// canvas is below the bars where the other switches sit.
+pub const SUNKEN: Color32 = rgb(0x121212);
 /// The title and page bars that frame the window: the canvas with a hint of
 /// warmth.
 pub const CHROME: Color32 = rgb(0x1C1B1A);
@@ -334,6 +337,18 @@ pub(super) fn segmented(
     selected: Option<usize>,
     height: f32,
 ) -> Option<usize> {
+    segmented_on(ui, id, segments, selected, height, BG)
+}
+/// `segmented` with its track in `track`, a step below what it sits on: the
+/// canvas on a bar, `SUNKEN` on the canvas.
+pub(super) fn segmented_on(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    segments: &[Segment],
+    selected: Option<usize>,
+    height: f32,
+    track_fill: Color32,
+) -> Option<usize> {
     let font = egui::FontId::proportional(ui.style().text_styles[&TextStyle::Button].size);
     let pad = 2.0;
     let widths: Vec<f32> = segments
@@ -350,7 +365,7 @@ pub(super) fn segmented(
     let (track, _) = ui.allocate_exact_size(egui::vec2(total, height), egui::Sense::hover());
     let painter = ui.painter_at(track.expand(4.0));
     let track_radius = CornerRadius::same((height / 2.0).min(255.0) as u8);
-    painter.rect_filled(track, track_radius, BG);
+    painter.rect_filled(track, track_radius, track_fill);
     let mut x = track.left() + pad;
     let mut rects = Vec::with_capacity(segments.len());
     for width in &widths {
