@@ -279,9 +279,19 @@ fn same_subject_joins_another_framing_taken_soon_after_that_similar_keeps_apart(
         assert!(accepted(Rule::SameSubject(strictness), &framing));
     }
     let standard = Rule::SameSubject(Strictness::Standard);
-    // The same picture forty minutes on is another moment, not another angle.
+    // A subject shot again as the light changes, as a beach umbrella in
+    // the afternoon and at sunset measured: 27 minutes apart, still one.
+    let relit = Pair {
+        subject_similarity: 0.55,
+        scene_similarity: 0.851,
+        time_delta_seconds: Some(1620.0),
+        ..framing.clone()
+    };
+    assert!(!accepted(Rule::Similar(Strictness::Standard), &relit));
+    assert!(accepted(standard, &relit));
+    // The same picture an hour on is another moment, not another angle.
     let later = Pair {
-        time_delta_seconds: Some(2400.0),
+        time_delta_seconds: Some(3600.0),
         ..framing.clone()
     };
     assert!(!accepted(standard, &later));
