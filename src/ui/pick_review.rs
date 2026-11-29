@@ -1,7 +1,7 @@
 use super::review_card::{Badge, CardEvent, CardPhoto, Fact, GridClick, GroupLink, ReviewCard};
 use super::*;
 use crate::core::pick_review::{Cluster, Reason, Review};
-use crate::core::text::{TO_TRASH, TRASH};
+use crate::core::text::TO_TRASH;
 
 fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
@@ -656,12 +656,6 @@ impl PhotoSortApp {
 
 /// The card's first decision. Its wording matches Accept all suggestions.
 pub(super) const ACCEPT: &str = "Accept suggestion";
-/// The line over the grid while nothing is marked: what to do.
-fn hint() -> String {
-    format!(
-        "Nothing marked yet: accept a group's suggestion, or click the photo to keep and the others go to the {TRASH}."
-    )
-}
 
 impl PhotoSortApp {
     /// Pick Best's only view: a summary with Accept all suggestions, then
@@ -675,11 +669,9 @@ impl PhotoSortApp {
         }
         // Before the deck: a mode or filter chosen here changes the groups
         // the deck and the grid are drawn from this frame.
-        self.pick_modes_bar(ui);
+        self.pick_modes_bar(ui, true);
         ui.add_space(S2);
         self.pick_deck();
-        self.pick_summary(ui);
-        ui.add_space(S2);
         let shown = self.pick_panel && self.pick_current.is_some();
         let layout = super::review_card::panel_layout(
             ui,
@@ -729,9 +721,10 @@ impl PhotoSortApp {
         }
     }
 
-    /// The bar over Pick Best's groups: which kind of group, and the people
-    /// filter, with what that filter cannot tell.
-    pub(super) fn pick_modes_bar(&mut self, ui: &mut egui::Ui) {
+    /// The one bar over Pick Best's groups: which kind of group and the
+    /// filters at the left; with `actions`, the photo size and Accept all
+    /// suggestions at the right.
+    pub(super) fn pick_modes_bar(&mut self, ui: &mut egui::Ui, actions: bool) {
         let height = ui.spacing().interact_size.y;
         let segment = |shown: &str, hover: &str| Segment {
             shown: shown.to_owned(),
@@ -739,105 +732,152 @@ impl PhotoSortApp {
             hover: Some(hover.to_owned()),
         };
         let enabled = self.pick_enabled();
-        let modes = [PickMode::Similar, PickMode::SameSubject];
+        let modes = [PickMode::SameSubject, PickMode::Similar];
         let people = [People::All, People::Without, People::Only];
         let orientations = [Orientation::All, Orientation::Same, Orientation::Mixed];
         let known = self.people_known();
-        let (mut mode, mut filter, mut orientation) = (None, None, None);
-        ui.horizontal_wrapped(|ui| {
-            ui.add_enabled_ui(enabled, |ui| {
-                let selected = modes.iter().position(|m| *m == self.pick_modes.mode);
-                mode = segmented(
-                    ui,
-                    ui.id().with("pick_mode"),
-                    &[
-                        segment(
-                            "Similar",
-                            "For bursts and near-identical shots where only one is worth keeping.",
-                        ),
-                        segment(
-                            "Same subject",
-                            "For whenever you don't need 3 angles of the same stuff.",
-                        ),
-                    ],
-                    selected,
-                    height,
-                );
-            });
-            ui.add_space(S3);
-            ui.add_enabled_ui(enabled && known, |ui| {
-                let selected = people.iter().position(|p| *p == self.pick_modes.people);
-                filter = segmented(
-                    ui,
-                    ui.id().with("pick_people"),
-                    &[
-                        segment("All", "For going through everything, people or not."),
-                        segment(
-                            "Without people",
-                            "For scenery and things, when you don't want to pick between photos of friends.",
-                        ),
-                        segment(
-                            "Only people",
-                            "For when you just want the best shot of your friends and family.",
-                        ),
-                    ],
-                    // Never checked for people: the filter shows every group.
-                    if known { selected } else { Some(0) },
-                    height,
-                );
-            });
-            ui.add_space(S3);
-            ui.add_enabled_ui(enabled, |ui| {
-                let selected = orientations
-                    .iter()
-                    .position(|o| *o == self.pick_modes.orientation);
-                orientation = segmented(
-                    ui,
-                    ui.id().with("pick_orientation"),
-                    &[
-                        segment(
-                            "All",
-                            "For when you don't mind whether the one you keep is tall or wide.",
-                        ),
-                        segment(
-                            "Same orientation",
-                            "For keeping a tall and a wide one of each thing, say one for a story and one for a post.",
-                        ),
-                        segment(
-                            "Mixed only",
-                            "For when you shot the same thing both tall and wide and want to choose a format.",
-                        ),
-                    ],
-                    selected,
-                    height,
-                );
-            });
-            let mut notes = Vec::new();
-            if !known && !self.pick_review.clusters().is_empty() {
-                notes.push("People not detected yet · Analyze again to filter by people".to_owned());
-            } else {
-                let filtered = self.pick_modes.people != People::All;
-                let unchecked = self.pick_modes.unchecked;
-                if filtered && unchecked > 0 {
-                    notes.push(format!(
-                        "{} not checked for people",
-                        count(unchecked, "group", "groups")
-                    ));
-                }
-                let hidden = self.pick_modes.hidden.saturating_sub(if filtered {
-                    unchecked
+        let (mut mode, mut filter, mut orientation, mut accepted) = (None, None, None, None);
+        let area = ui.available_rect_before_wrap();
+        let row = area.with_max_y(area.top() + height);
+        // The right side first, so the switches make room for it and wrap,
+        // never the other way.
+        let right = if actions {
+            let changed = self.grids.pick.changed > 0;
+            ui.scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(row)
+                    .layout(egui::Layout::right_to_left(Align::Center)),
+                |ui| {
+                    accepted = self.accept_or_undo_button(ui, changed, enabled, false);
+                    ui.add_space(S3);
+                    self.size_slider(ui);
+                    ui.min_rect()
+                },
+            )
+            .inner
+        } else {
+            egui::Rect::NOTHING
+        };
+        // Too narrow for even one switch beside them: the switches go
+        // under them.
+        let left = if right.is_positive() && right.left() - S3 - area.left() < 300.0 {
+            row.translate(egui::vec2(0.0, right.height() + S2))
+        } else if right.is_positive() {
+            row.with_max_x(right.left() - S3)
+        } else {
+            row
+        };
+        // A switch that no longer fits starts a new row. Each one's width is
+        // known from the frame before: a wrapping row cannot measure what it
+        // holds in a scope of its own.
+        let fits = |ui: &mut egui::Ui, key: &str| {
+            let id = egui::Id::new(("pick_bar_switch", key));
+            let width: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
+            // A wrapping row's available width is the whole row's.
+            let (at, right) = (ui.cursor().left(), ui.max_rect().right());
+            if at > ui.max_rect().left() + 1.0 {
+                if right - at < S3 + width {
+                    ui.end_row();
                 } else {
-                    0
-                });
-                if hidden > 0 {
-                    notes.push(format!("{} hidden", count(hidden, "group", "groups")));
+                    ui.add_space(S3);
                 }
             }
-            if !notes.is_empty() {
-                ui.add_space(S3);
-                super::review_card::summary_label(ui, &notes.join(" · "));
-            }
-        });
+            id
+        };
+        let measured = |ui: &mut egui::Ui, id: egui::Id, rect: egui::Rect| {
+            ui.data_mut(|d| d.insert_temp(id, rect.width()));
+        };
+        let switches = ui
+            .scope_builder(
+                egui::UiBuilder::new().max_rect(left).layout(
+                    egui::Layout::left_to_right(Align::Center).with_main_wrap(true),
+                ),
+                |ui| {
+                    let id = fits(ui, "mode");
+                    let shown = ui.add_enabled_ui(enabled, |ui| {
+                        let selected = modes.iter().position(|m| *m == self.pick_modes.mode);
+                        mode = segmented_on(
+                            ui,
+                            ui.id().with("pick_mode"),
+                            &[
+                                segment(
+                                    "Same subject",
+                                    "For whenever you don't need 3 angles of the same stuff.",
+                                ),
+                                segment(
+                                    "Similar",
+                                    "For bursts and near-identical shots where only one is worth keeping.",
+                                ),
+                            ],
+                            selected,
+                            height,
+                            SUNKEN,
+                        );
+                    })
+                    .response
+                    .rect;
+                    measured(ui, id, shown);
+                    let id = fits(ui, "people");
+                    let shown = ui.add_enabled_ui(enabled && known, |ui| {
+                        let selected = people.iter().position(|p| *p == self.pick_modes.people);
+                        filter = segmented_on(
+                            ui,
+                            ui.id().with("pick_people"),
+                            &[
+                                segment("All", "For going through everything, people or not."),
+                                segment(
+                                    "Without people",
+                                    "For scenery and things, when you don't want to pick between photos of friends.",
+                                ),
+                                segment(
+                                    "Only people",
+                                    "For when you just want the best shot of your friends and family.",
+                                ),
+                            ],
+                            // Never checked for people: the filter shows every group.
+                            if known { selected } else { Some(0) },
+                            height,
+                            SUNKEN,
+                        );
+                    })
+                    .response
+                    .rect;
+                    measured(ui, id, shown);
+                    let id = fits(ui, "orientation");
+                    let shown = ui.add_enabled_ui(enabled, |ui| {
+                        let selected = orientations
+                            .iter()
+                            .position(|o| *o == self.pick_modes.orientation);
+                        orientation = segmented_on(
+                            ui,
+                            ui.id().with("pick_orientation"),
+                            &[
+                                segment(
+                                    "All",
+                                    "For when you don't mind whether the one you keep is tall or wide.",
+                                ),
+                                segment(
+                                    "Same orientation",
+                                    "For keeping a tall and a wide one of each thing, say one for a story and one for a post.",
+                                ),
+                                segment(
+                                    "Mixed only",
+                                    "For when you shot the same thing both tall and wide and want to choose a format.",
+                                ),
+                            ],
+                            selected,
+                            height,
+                            SUNKEN,
+                        );
+                    })
+                    .response
+                    .rect;
+                    measured(ui, id, shown);
+                },
+            )
+            .response
+            .rect;
+        ui.advance_cursor_after_rect(switches.union(right));
         if let Some(index) = mode {
             self.set_pick_mode(modes[index]);
         }
@@ -846,6 +886,12 @@ impl PhotoSortApp {
         }
         if let Some(index) = orientation {
             self.set_pick_orientation(orientations[index]);
+        }
+        // After the switches: Accept all acts on the groups now shown.
+        match accepted {
+            Some(true) => self.undo_accepted(Step::PickBest),
+            Some(false) => self.accept_pick_defaults(),
+            None => {}
         }
     }
 
@@ -888,67 +934,71 @@ impl PhotoSortApp {
                 "Same subject groups not found yet".into(),
                 "Analyze again to find photos of one subject from other angles.".into(),
             ),
-            (PickMode::SameSubject, Some(Err(error))) => {
-                ("Same subject groups could not be found".into(), error.clone())
-            }
+            (PickMode::SameSubject, Some(Err(error))) => (
+                "Same subject groups could not be found".into(),
+                error.clone(),
+            ),
             (_, _) if filtered => (
                 format!("No groups {shown}"),
-                format!(
-                    "The filters hide {}.",
-                    count(hidden, "group", "groups")
-                ),
+                format!("The filters hide {}.", count(hidden, "group", "groups")),
             ),
             (PickMode::SameSubject, Some(Ok(_))) => (
                 "No subject shot from other angles".into(),
-                "Photos of one subject taken from other angles within 15 minutes show here, when Similar does not group them already.".into(),
+                format!(
+                    "Photos of one subject taken from other angles within {} minutes show here, when Similar does not group them already.",
+                    crate::core::subjects::ANGLE_WINDOW_SECONDS / 60.0
+                ),
             ),
             (PickMode::Similar, _) => ("No similar photos to compare".into(), String::new()),
         }
     }
 
-    /// One line over the grid: what is staged, the photo size, and Accept
-    /// all suggestions.
-    fn pick_summary(&mut self, ui: &mut egui::Ui) {
+    /// What Pick Best says in the footer, only when it has something to
+    /// say: first what the people filter cannot tell and what the filters
+    /// hide, then what is marked. Nothing before its analysis, nor while
+    /// nothing is marked or hidden.
+    pub(super) fn pick_status(&self) -> String {
+        if self.step != Step::PickBest || self.pick_run.is_some() || self.step_unanalysed() {
+            return String::new();
+        }
+        let mut notes = Vec::new();
+        if !self.people_known() && !self.pick_review.clusters().is_empty() {
+            notes.push("People not detected yet · Analyze again to filter by people".to_owned());
+        } else {
+            let filtered = self.pick_modes.people != People::All;
+            let unchecked = self.pick_modes.unchecked;
+            if filtered && unchecked > 0 {
+                notes.push(format!(
+                    "{} not checked for people",
+                    count(unchecked, "group", "groups")
+                ));
+            }
+            let hidden =
+                self.pick_modes
+                    .hidden
+                    .saturating_sub(if filtered { unchecked } else { 0 });
+            if hidden > 0 {
+                notes.push(format!("{} hidden", count(hidden, "group", "groups")));
+            }
+        }
+        // The count is this step's groups: Review's own takes in what other
+        // steps marked, named apart here.
         let deck = &self.grids.pick;
-        let (trash, freed, changed) = (deck.trash, deck.freed, deck.changed);
-        // The line counts this step's groups and says so: Review's own
-        // count takes in what other steps marked, named after it here.
-        let mut summary = format!(
-            "{} in these groups going {TO_TRASH} · frees {}",
-            count(trash, "photo", "photos"),
-            super::review_card::size_text(freed),
-        );
-        if deck.not_shown > 0 {
-            summary.push_str(&format!(" · {} more in groups not shown", deck.not_shown));
+        if deck.trash + deck.not_shown + deck.elsewhere > 0 {
+            notes.push(format!(
+                "{} going {TO_TRASH} · frees {}",
+                count(deck.trash, "photo", "photos"),
+                super::review_card::size_text(deck.freed),
+            ));
+            if deck.not_shown > 0 {
+                notes.push(format!("{} more in groups not shown", deck.not_shown));
+            }
+            if deck.elsewhere > 0 {
+                notes.push(format!("{} more marked in other steps", deck.elsewhere));
+            }
         }
-        if deck.elsewhere > 0 {
-            summary.push_str(&format!(" · {} more marked in other steps", deck.elsewhere));
-        }
-        // Before anything is marked, the line says what to do instead.
-        if trash == 0
-            && deck.elsewhere == 0
-            && deck.not_shown == 0
-            && !self.pick_review.clusters().is_empty()
-        {
-            summary = hint();
-        }
-        ui.horizontal(|ui| {
-            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                match self.accept_or_undo_button(ui, changed > 0, self.pick_enabled()) {
-                    Some(true) => self.undo_accepted(Step::PickBest),
-                    Some(false) => self.accept_pick_defaults(),
-                    None => {}
-                }
-                ui.add_space(S3);
-                self.size_slider(ui);
-                ui.add_space(S3);
-                ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
-                    super::review_card::summary_label(ui, &summary);
-                });
-            });
-        });
+        notes.join(" · ")
     }
-
     /// The selected group's photos, large, beside the grid, with zoom,
     /// Keep/Trash and Undo. The grid is its strip.
     fn pick_compare_panel(&mut self, ui: &mut egui::Ui) {
@@ -973,7 +1023,7 @@ impl PhotoSortApp {
     /// shapes when the groups, the photos shown last or a photo's metadata
     /// changed, and the counts when a decision did. A frame in which none
     /// of that happened looks up the stamps.
-    fn pick_deck(&mut self) {
+    pub(super) fn pick_deck(&mut self) {
         let mut deck = std::mem::take(&mut self.grids.pick);
         let review = self.pick_review.revision();
         let shaped = (
@@ -1447,13 +1497,12 @@ mod tests {
         );
         // Nobody has decided anything: no Keep or Trash on any photo, only
         // the suggested one's star and each group's Accept suggestion, and
-        // the line says what to do. Nothing counts as a change.
+        // the footer has nothing to say. Nothing counts as a change.
         let shown = super::super::review_card::render_grid(&mut app);
         assert!(!shown.contains(&keep) && !shown.contains(&trash), "{shown}");
-        assert!(
-            shown.contains(icon::STAR) && shown.contains(&hint()),
-            "{shown}"
-        );
+        assert!(shown.contains(icon::STAR), "{shown}");
+        assert!(!shown.contains("Nothing marked yet"), "{shown}");
+        assert!(!app.step_footer_status().contains("going"));
         assert_eq!(shown.matches(ACCEPT).count(), 2, "{shown}");
         assert!(trashed(&app).is_empty());
         assert_eq!(app.staged_change_count(), 0);
@@ -1711,8 +1760,23 @@ mod tests {
         assert!(!app.panel_focus && app.pick_group() == Some(1));
         app.pick_card_event(0, CardEvent::Select(0));
         app.view_started = Instant::now() - Duration::from_secs(1);
-        // Out of focus the three sit in one row, two in view at a time,
-        // scrolling sideways: only those in view ask for detail.
+        // Out of focus the three fit the panel side by side, no scrolling:
+        // every one is in view, so each asks for detail past its preview.
+        for n in 1..=3 {
+            let handle = ctx.load_texture(
+                "preview",
+                egui::ColorImage::filled([300, 200], Color32::WHITE),
+                egui::TextureOptions::LINEAR,
+            );
+            app.textures.insert(
+                (MediaId(n), true),
+                Texture {
+                    handle,
+                    bytes: 300 * 200 * 4,
+                    used: 0,
+                },
+            );
+        }
         app.inspection_wanted.clear();
         let _ = ctx.run_test(
             egui::RawInput {
@@ -1726,43 +1790,9 @@ mod tests {
                 egui::CentralPanel::default().show(ui, |ui| app.review_canvas(ui));
             },
         );
-        assert_eq!(app.inspection_wanted.len(), 2);
-        // A two-finger swipe across the row, never quite level, scrolls it
-        // to the third photo and leaves the zoom alone.
-        let zoom = app.view_for(0).zoom;
-        let mut slots = Vec::new();
-        for step in 0..12 {
-            app.inspection_wanted.clear();
-            let events = if step < 4 {
-                vec![
-                    egui::Event::PointerMoved(egui::pos2(900.0, 400.0)),
-                    egui::Event::MouseWheel {
-                        phase: egui::TouchPhase::Move,
-                        unit: egui::MouseWheelUnit::Point,
-                        delta: egui::vec2(-200.0, 30.0),
-                        modifiers: Default::default(),
-                    },
-                ]
-            } else {
-                Vec::new()
-            };
-            let _ = ctx.run_test(
-                egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        egui::vec2(1400.0, 900.0),
-                    )),
-                    events,
-                    ..Default::default()
-                },
-                |ui| {
-                    egui::CentralPanel::default().show(ui, |ui| app.review_canvas(ui));
-                },
-            );
-            slots = app.inspection_wanted.iter().map(|r| r.slot).collect();
-        }
-        assert!(slots.contains(&2), "the row did not scroll: {slots:?}");
-        assert_eq!(app.view_for(0).zoom, zoom, "a sideways swipe zoomed");
+        let mut asked: Vec<u64> = app.inspection_wanted.iter().map(|r| r.slot).collect();
+        asked.sort_unstable();
+        assert_eq!(asked, [0, 1, 2], "a photo of the group was out of view");
         // Arrows move to the next group; Esc closes the panel.
         key(&mut app, egui::Key::ArrowDown, egui::Modifiers::NONE);
         assert_eq!(app.pick_group(), Some(1));
@@ -1794,21 +1824,24 @@ mod tests {
         ] {
             assert!(!shown.contains(text), "{text} in:\n{shown}");
         }
+        // What is marked is said in the footer, not over the grid.
+        let status = app.step_footer_status();
         assert!(
-            shown.contains(&format!("3 photos in these groups going {TO_TRASH}")),
-            "{shown}"
+            status.contains(&format!("3 photos going {TO_TRASH}")),
+            "{status}"
         );
-        assert!(!shown.contains("more marked"), "{shown}");
+        assert!(!status.contains("more marked"), "{status}");
+        assert!(!shown.contains("going"), "{shown}");
         // A photo marked in another step is in no group. The line names it
         // apart, so the two add up to what Review counts.
         app.media.push(photo(6));
         app.index.insert(MediaId(6), 5);
         crate::core::model::update_trash(&mut app.decisions, [(MediaId(6), true)]);
-        let shown = super::super::review_card::render_grid(&mut app);
+        let status = app.step_footer_status();
         assert!(
-            shown.contains(&format!("3 photos in these groups going {TO_TRASH}"))
-                && shown.contains("1 more marked in other steps"),
-            "{shown}"
+            status.contains(&format!("3 photos going {TO_TRASH}"))
+                && status.contains("1 more marked in other steps"),
+            "{status}"
         );
     }
 

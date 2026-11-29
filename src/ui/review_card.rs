@@ -366,11 +366,13 @@ impl PhotoSortApp {
     }
     /// The summary's Accept all suggestions, or, once it has nothing left
     /// to do and what it did is still there, Undo Accept all in its place.
+    /// `short` says only "Accept all", for a bar with little room.
     pub(super) fn accept_or_undo_button(
         &mut self,
         ui: &mut egui::Ui,
         acceptable: bool,
         enabled: bool,
+        short: bool,
     ) -> Option<bool> {
         let undo = self.offers_undo_all(self.step, acceptable);
         let (button, key) = if undo {
@@ -382,12 +384,21 @@ impl PhotoSortApp {
                 "Puts back what Accept all changed; your own choices stay · Shift+U",
             )
         } else {
-            (egui::Button::new("Accept all suggestions"), "Shift+A")
+            let text = if short {
+                "Accept all"
+            } else {
+                "Accept all suggestions"
+            };
+            (egui::Button::new(text), "Shift+A")
         };
-        ui.add_enabled(enabled && (undo || acceptable), button)
-            .on_hover_text(key)
-            .clicked()
-            .then_some(undo)
+        let response = ui.add_enabled(enabled && (undo || acceptable), button);
+        let response = if short && !undo {
+            named(response, egui::WidgetType::Button, "Accept all suggestions")
+                .on_hover_text("Accept all suggestions · Shift+A")
+        } else {
+            response.on_hover_text(key)
+        };
+        response.clicked().then_some(undo)
     }
 }
 
@@ -408,6 +419,36 @@ impl PhotoSortApp {
             self.by_hand.remove(id);
         }
         self.changed_items(photos);
+    }
+}
+
+impl PhotoSortApp {
+    /// Accept all suggestions and the photo size, at the right of the top
+    /// bar of a step with a card grid. A bar with no room (`folded`) keeps
+    /// the slider in a popover and says only "Accept all". What the button
+    /// asked for, as `accept_or_undo_button`.
+    pub(super) fn accept_and_size(
+        &mut self,
+        ui: &mut egui::Ui,
+        acceptable: bool,
+        enabled: bool,
+        folded: bool,
+    ) -> Option<bool> {
+        let asked = self.accept_or_undo_button(ui, acceptable, enabled, folded);
+        ui.add_space(if folded { S1 } else { S3 });
+        if folded {
+            super::top_bar::overflow_popover(
+                ui,
+                egui::Id::new("bar_photo_size"),
+                "Photo size",
+                |ui| {
+                    ui.horizontal(|ui| self.size_slider(ui));
+                },
+            );
+        } else {
+            self.size_slider(ui);
+        }
+        asked
     }
 }
 
@@ -473,6 +514,8 @@ pub(super) struct Grids {
     pub delete: super::delete_review::Deck,
     pub rotation: super::rotation::Deck,
     pub pick: super::pick_review::Deck,
+    /// What the footer last said of the step's own counts and notes.
+    pub footer: String,
 }
 
 /// Where a grid's rows put what: each line's top and height, and each of
@@ -1617,14 +1660,6 @@ pub(super) fn slot_ratio(width: u32, height: u32, orientation: u8) -> f32 {
         (width, height)
     };
     (h as f32 / w as f32).clamp(0.56, 1.5)
-}
-
-/// The one line over a guided step's grid, cut short when the room runs out.
-/// A label that was cut shows its whole text when hovered, by itself: asking
-/// for that here as well showed it twice, and showed it for a line that was
-/// not cut at all.
-pub(super) fn summary_label(ui: &mut egui::Ui, text: &str) {
-    ui.add(egui::Label::new(RichText::new(text).color(INK)).truncate());
 }
 
 pub(super) fn size_text(bytes: u64) -> String {

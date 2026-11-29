@@ -376,16 +376,68 @@ impl PhotoSortApp {
                 }
             });
     }
+    /// What Pick Best, Easy Delete and Fix Rotation say in the footer, from counts
+    /// brought up to date: what is marked and what is hidden. Empty when
+    /// they have nothing to say.
+    fn step_status(&mut self) -> String {
+        match self.step {
+            Step::PickBest if self.pick_run.is_none() => {
+                self.pick_deck();
+                self.pick_status()
+            }
+            Step::EasyDelete => {
+                self.delete_deck();
+                self.delete_status()
+            }
+            Step::Rotation if !self.filtered.is_empty() => {
+                self.rotation_deck();
+                self.rotation_status()
+            }
+            _ => String::new(),
+        }
+    }
+    /// The step's text for the footer, noted: the footer is drawn before
+    /// the grid, so it keeps what it showed.
+    pub(super) fn step_footer_status(&mut self) -> String {
+        let status = self.step_status();
+        self.grids.footer.clone_from(&status);
+        status
+    }
+    /// After the grid: whether what it changed this frame (a choice, Accept
+    /// all, a filter) leaves the footer behind, so it is drawn again.
+    pub(super) fn step_footer_behind(&mut self) -> bool {
+        if !matches!(
+            self.step,
+            Step::PickBest | Step::EasyDelete | Step::Rotation
+        ) {
+            return false;
+        }
+        // Noted here too, so a footer too narrow to draw it costs one
+        // repaint per change, not one every frame.
+        let status = self.step_status();
+        let behind = status != self.grids.footer;
+        self.grids.footer = status;
+        behind
+    }
     /// The status line: what is happening, then the Shortcuts button.
     fn footer_status(&mut self, ui: &mut egui::Ui) {
         let models = self.runtime.model_assets.state();
         let recovery_status = self.model_recovery_status(&models);
         let scoped_status = self.workflow_status();
-        let status = self
+        let mut status = self
             .navigation_notice
             .clone()
             .or(recovery_status.map(str::to_owned))
             .unwrap_or_else(|| scoped_status.into_owned());
+        // The step's own counts and notes, after anything gone wrong.
+        let step = self.step_footer_status();
+        if !step.is_empty() {
+            status = if status.is_empty() {
+                step
+            } else {
+                format!("{status} · {step}")
+            };
+        }
         if self.scanning
             || self.busy
             || self.analysis_run.is_some()
@@ -1056,10 +1108,12 @@ mod step_bar_tests {
         for step in [Step::Rotation, Step::PickBest, Step::Cull] {
             app.set_step(step);
             assert!(app.analysis_run.is_none(), "{step:?}");
-            let analyze = if step == Step::Rotation {
-                "Detect rotations again · Ctrl/Cmd+S"
-            } else {
-                "Analyze library · Ctrl/Cmd+S"
+            // Rotations are detected and Pick Best has a group: Analyze
+            // runs those again.
+            let analyze = match step {
+                Step::Rotation => "Detect rotations again · Ctrl/Cmd+S",
+                Step::PickBest => "Analyze again · Ctrl/Cmd+S",
+                _ => "Analyze library · Ctrl/Cmd+S",
             };
             let bar = [analyze, "Details"];
             for width in [760.0, 1000.0, 1280.0, 1800.0] {
@@ -1093,6 +1147,30 @@ mod step_bar_tests {
                     );
                 }
             }
+            // Pick Best's one bar: the switches give way to the photo size
+            // and Accept all at the right, wrapping in narrow windows.
+            if step == Step::PickBest {
+                for width in [900.0, 1440.0] {
+                    let nodes = rendered(&mut app, &ctx, egui::vec2(width, 800.0));
+                    let one = |name: &str| {
+                        let rects = found(&nodes, name);
+                        assert_eq!(rects.len(), 1, "{name} at {width}: {nodes:?}");
+                        *rects[0]
+                    };
+                    let accept = one("Accept all suggestions");
+                    let size = one("Photo size");
+                    for name in ["Same subject", "Without people", "Mixed only"] {
+                        let rect = one(name);
+                        assert!(
+                            !rect.intersects(size) && !rect.intersects(accept),
+                            "{name} {rect:?} over the actions at {width}"
+                        );
+                        if width > 1000.0 {
+                            assert!((rect.center().y - accept.center().y).abs() < 2.0);
+                        }
+                    }
+                }
+            }
             // While an analysis runs, Cancel analysis takes Analyze's place.
             app.analysis_run = Some(1);
             let nodes = rendered(&mut app, &ctx, egui::vec2(1280.0, 800.0));
@@ -1100,6 +1178,24 @@ mod step_bar_tests {
             assert_eq!(found(&nodes, "Cancel analysis").len(), 1, "{step:?}");
             app.analysis_run = None;
         }
+        // Before Pick Best has found anything, it analyzes for the first time.
+        app.set_step(Step::PickBest);
+        app.pick_review.replace(Vec::new());
+        let nodes = rendered(&mut app, &ctx, egui::vec2(1280.0, 800.0));
+        assert_eq!(found(&nodes, "Analyze library · Ctrl/Cmd+S").len(), 1);
+        assert!(found(&nodes, "Analyze again · Ctrl/Cmd+S").is_empty());
+        assert_eq!(found(&nodes, "Analyze library").len(), 1);
+        // An analysis that found nothing: the bar and the empty view both
+        // offer to run it again.
+        app.view_data_ready.insert(Step::PickBest);
+        let nodes = rendered(&mut app, &ctx, egui::vec2(1280.0, 800.0));
+        assert_eq!(found(&nodes, "Analyze again · Ctrl/Cmd+S").len(), 1);
+        let again = format!(
+            "{}  Analyze again",
+            egui_phosphor::regular::ARROWS_CLOCKWISE
+        );
+        assert_eq!(found(&nodes, &again).len(), 1, "{nodes:?}");
+        assert!(found(&nodes, "Analyze library").is_empty());
         app.runtime.shutdown();
     }
     #[test]

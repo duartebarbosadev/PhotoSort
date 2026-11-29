@@ -1432,7 +1432,7 @@ fn every_photo_of_a_large_pick_best_group_asks_for_detail_focused_first() {
 }
 
 #[test]
-fn two_landscape_photos_go_side_by_side_unless_stacking_shows_them_larger() {
+fn compared_photos_fit_the_panel_in_the_rows_that_show_them_largest() {
     // A wide panel: stacked looked as large on paper, but each slot's label
     // strip and margins leave the photos about 5% smaller than side by side.
     let landscape = 2.0 / 3.0;
@@ -1441,6 +1441,34 @@ fn two_landscape_photos_go_side_by_side_unless_stacking_shows_them_larger() {
     // stacks landscapes.
     assert_eq!(two_photo_columns(1430.0, 965.0, 8.0, 1.5), 2);
     assert_eq!(two_photo_columns(600.0, 1200.0, 8.0, landscape), 1);
+
+    // More photos fit the panel without scrolling. Three landscapes on an
+    // ultrawide: one row (two rows would be barely larger).
+    let lengths = |rows: Option<Vec<Vec<egui::Vec2>>>| {
+        rows.map(|rows| rows.iter().map(Vec::len).collect::<Vec<_>>())
+    };
+    let wide = fit_photo_rows(&[1.5; 3], 1340.0, 660.0, 8.0);
+    assert_eq!(lengths(wide.clone()), Some(vec![3]));
+    let row = &wide.unwrap()[0];
+    assert!(row.iter().map(|s| s.x).sum::<f32>() + 16.0 <= 1340.0);
+    assert!(row[0].y <= 660.0 && row[0].y > MIN_FITTED);
+    // A taller panel: two rows show them far larger, the fuller row first.
+    assert_eq!(
+        lengths(fit_photo_rows(&[1.5; 3], 1000.0, 900.0, 8.0)),
+        Some(vec![2, 1])
+    );
+    // The panel beside the grid in a 1440 px window: two rows, all three
+    // in view, no smaller than the sideways row showed the first two.
+    let panel = fit_photo_rows(&[1.5; 3], 520.0, 500.0, 8.0);
+    assert_eq!(lengths(panel), Some(vec![2, 1]));
+    // A portrait among landscapes keeps its shape in the row.
+    let mixed = fit_photo_rows(&[1.5, 0.667, 1.5], 1340.0, 660.0, 8.0).unwrap();
+    assert_eq!(mixed.len(), 1);
+    assert!(mixed[0][1].x < mixed[0][0].x && mixed[0][1].y == mixed[0][0].y);
+    // Twelve in a small panel would be tiny: the row scrolls instead, and
+    // so does a long burst on a large screen.
+    assert_eq!(fit_photo_rows(&[1.5; 12], 800.0, 500.0, 8.0), None);
+    assert_eq!(fit_photo_rows(&[1.5; 80], 2500.0, 1300.0, 8.0), None);
 }
 
 #[test]

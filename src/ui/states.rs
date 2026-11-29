@@ -202,6 +202,13 @@ impl PhotoSortApp {
                 label.to_owned()
             }
         };
+        // After an analysis that found nothing, the same button runs it
+        // again, with the top bar's icon for that.
+        let analyze_text = if self.step_analyzed() {
+            format!("{}  Analyze again", icon::ARROWS_CLOCKWISE)
+        } else {
+            "Analyze library".to_owned()
+        };
         let waiting_note = "Starts when the AI model download finishes.";
         let mut action = None;
         if self.media.is_empty() {
@@ -258,7 +265,7 @@ impl PhotoSortApp {
             let (title, note) = if unanalysed {
                 ("Find similar photos".to_owned(), String::new())
             } else {
-                self.pick_modes_bar(ui);
+                self.pick_modes_bar(ui, false);
                 self.pick_empty_text()
             };
             let note = if waiting { waiting_note } else { note.as_str() };
@@ -272,7 +279,7 @@ impl PhotoSortApp {
                 } else if ui
                     .add_enabled(
                         can_analyze || waiting,
-                        primary(analyze_label("Analyze library")),
+                        primary(analyze_label(&analyze_text)),
                     )
                     .clicked()
                 {
@@ -310,7 +317,7 @@ impl PhotoSortApp {
                     } else if ui
                         .add_enabled(
                             can_analyze || waiting,
-                            primary(analyze_label("Analyze library")),
+                            primary(analyze_label(&analyze_text)),
                         )
                         .clicked()
                     {

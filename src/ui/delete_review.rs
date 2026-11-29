@@ -1,20 +1,13 @@
 use super::review_card::{
     Badge, CardEvent, CardPhoto, Fact, GridClick, GroupLink, Inset, ReviewCard, size_text,
-    slot_ratio, summary_label,
+    slot_ratio,
 };
 use super::*;
 use crate::core::delete_review::{self, Category, Entry, FormatChoice, Review};
-use crate::core::text::{TO_TRASH, TRASH};
+use crate::core::text::TO_TRASH;
 
 /// How the star on a suggested keeper explains itself.
 pub(super) const SUGGESTED: &str = "Suggested by PhotoSort.";
-/// The line over the grid while nothing is marked: what to do.
-fn hint() -> String {
-    format!(
-        "Nothing marked yet: accept a suggestion, or click the photo to keep and the others go to the {TRASH}."
-    )
-}
-
 /// On a photo PhotoSort suggests moving to Trash and left unmarked: every
 /// other photo of its Pick Best group is going there already.
 pub(super) const LAST_KEPT: &str = "Only photo kept from its group";
@@ -551,8 +544,7 @@ impl PhotoSortApp {
 }
 
 impl PhotoSortApp {
-    /// Easy Delete's only view: a summary with Accept all suggestions, then
-    /// one section per group with its bulk action, and one card per
+    /// Easy Delete's only view: one section per group with its bulk action, and one card per
     /// suggestion, a pair side by side or a single photo. Clicking a card
     /// opens its photos large in a panel beside the grid. The keyboard acts
     /// on the current card in both.
@@ -563,8 +555,6 @@ impl PhotoSortApp {
             self.panel_focus = false;
         }
         let shown = self.delete_deck();
-        self.delete_summary(ui);
-        ui.add_space(S2);
         // The grid takes its final width at once and the panel slides over
         // the room it leaves, in or out: one reflow per open or close, never
         // one per frame of the slide. The grid keeps room for one card.
@@ -655,7 +645,7 @@ impl PhotoSortApp {
     /// the counts and the photos held back when a decision or Pick Best's
     /// groups changed. A frame in which none of that happened looks up the
     /// stamps.
-    fn delete_deck(&mut self) -> std::rc::Rc<Shown> {
+    pub(super) fn delete_deck(&mut self) -> std::rc::Rc<Shown> {
         let mut deck = std::mem::take(&mut self.grids.delete);
         let review = self.delete_review.revision();
         if deck.review != review {
@@ -876,38 +866,32 @@ impl PhotoSortApp {
         }
     }
 
-    /// One line over the grid: what is staged, the photo size, and Accept
-    /// all suggestions.
-    fn delete_summary(&mut self, ui: &mut egui::Ui) {
+    /// What Easy Delete says in the footer once something is marked:
+    /// how many photos go to the Trash and what that frees.
+    pub(super) fn delete_status(&self) -> String {
         let counts = &self.grids.delete.counts;
-        let (trash, freed, changed) = (counts.trash, counts.freed, counts.changed);
-        ui.horizontal(|ui| {
-            // Accept all and the size slider are placed first, from the
-            // right; the summary then gets only the room left and truncates.
-            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                match self.accept_or_undo_button(ui, changed > 0, self.delete_enabled()) {
-                    Some(true) => self.undo_accepted(Step::EasyDelete),
-                    Some(false) => self.accept_delete_defaults(),
-                    None => {}
-                }
-                ui.add_space(S3);
-                self.size_slider(ui);
-                ui.add_space(S3);
-                ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
-                    // Before anything is marked, the line says what to do.
-                    let summary = if trash == 0 && !self.delete_review.entries().is_empty() {
-                        hint()
-                    } else {
-                        format!(
-                            "{} going {TO_TRASH} · frees {}",
-                            count(trash, "photo", "photos"),
-                            size_text(freed),
-                        )
-                    };
-                    summary_label(ui, &summary);
-                });
-            });
-        });
+        if counts.trash == 0 {
+            return String::new();
+        }
+        format!(
+            "{} going {TO_TRASH} · frees {}",
+            count(counts.trash, "photo", "photos"),
+            size_text(counts.freed),
+        )
+    }
+
+    /// Accept all suggestions and the photo size, in the top bar beside the
+    /// group tabs: Easy Delete has no other bar over its grid.
+    pub(super) fn delete_actions(&mut self, ui: &mut egui::Ui, folded: bool) {
+        // The bar is drawn before the grid, so its counts are brought up
+        // to date here.
+        self.delete_deck();
+        let changed = self.grids.delete.counts.changed > 0;
+        match self.accept_and_size(ui, changed, self.delete_enabled(), folded) {
+            Some(true) => self.undo_accepted(Step::EasyDelete),
+            Some(false) => self.accept_delete_defaults(),
+            None => {}
+        }
     }
 
     /// A group's header: its name, and the action for all of it. The tab
@@ -1489,6 +1473,27 @@ mod tests {
         app.set_active(MediaId(1));
         app
     }
+    /// The grid under the top bar's Accept all and photo size, as painted.
+    fn render_with_actions(app: &mut PhotoSortApp, width: f32) -> String {
+        let ctx = egui::Context::default();
+        theme_install(&ctx);
+        let output = ctx.run_test(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 900.0),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    ui.horizontal(|ui| app.delete_actions(ui, false));
+                    app.library(ui);
+                });
+            },
+        );
+        super::super::review_card::painted_text(&output)
+    }
     fn trashed(app: &PhotoSortApp, n: u64) -> bool {
         app.decision(MediaId(n)).rejected
     }
@@ -1634,7 +1639,7 @@ mod tests {
         assert!(app.decisions.values().all(|d| !d.rejected));
         // Nobody has decided anything: no Keep or Trash on any card, each
         // card that suggests a photo for Trash offers to accept it, and the
-        // line says what to do. Two formats suggest keeping both: nothing to
+        // footer has nothing to count. Two formats suggest keeping both: nothing to
         // accept there. Nothing counts as a change.
         let shown = super::super::review_card::render_grid(&mut app);
         let (keep, trash) = (
@@ -1642,7 +1647,8 @@ mod tests {
             format!("{}  Trash", egui_phosphor::regular::TRASH),
         );
         assert!(!shown.contains(&keep) && !shown.contains(&trash), "{shown}");
-        assert!(shown.contains(&hint()), "{shown}");
+        assert!(!shown.contains("Nothing marked yet"), "{shown}");
+        assert!(app.step_footer_status().is_empty());
         assert_eq!(
             shown.matches(super::super::pick_review::ACCEPT).count(),
             2,
@@ -1975,12 +1981,14 @@ mod tests {
             "Accept all · frees 3.0 MB",
             "Keep HEIC · frees 4.0 MB",
             "Keep JPEG · frees 5.0 MB",
-            "Accept all suggestions",
             "HEIC",
-            &format!("2 photos going {TO_TRASH} · frees 4.0 MB"),
         ] {
             assert!(shown.contains(text), "{text} missing from:\n{shown}");
         }
+        // The count is in the footer, not over the grid.
+        let counted = format!("2 photos going {TO_TRASH} · frees 4.0 MB");
+        assert!(!shown.contains(&counted), "{shown}");
+        assert_eq!(app.step_footer_status(), counted);
         // A card under a heading that says what it is has no title of its own.
         for gone in [
             "Provisional",
@@ -2069,7 +2077,10 @@ mod tests {
         // apart, so their card has no line of facts.
         app.media[1].fingerprint.bytes = app.media[0].fingerprint.bytes;
         let shown = render_grid(&mut app);
-        assert!(shown.contains(&format!("2 photos going {TO_TRASH} · frees 4.0 MB")));
+        assert_eq!(
+            app.step_footer_status(),
+            format!("2 photos going {TO_TRASH} · frees 4.0 MB")
+        );
         assert!(!shown.contains("Sharpness"));
         // An analysis tells them apart. The grid does not watch it: the
         // card on screen notices, and its row has the line a frame later.
@@ -2100,8 +2111,11 @@ mod tests {
         assert!(shown.contains("4000×3000") && shown.contains("2000×1500"));
         // A decision made anywhere is counted in the next frame.
         app.decisions.entry(MediaId(5)).or_default().rejected = true;
-        let shown = render_grid(&mut app);
-        assert!(shown.contains(&format!("3 photos going {TO_TRASH} · frees 9.0 MB")));
+        render_grid(&mut app);
+        assert_eq!(
+            app.step_footer_status(),
+            format!("3 photos going {TO_TRASH} · frees 9.0 MB")
+        );
     }
     #[test]
     fn saved_groups_other_than_one_tab_open_on_all_and_tabs_select_one_group() {
@@ -2220,7 +2234,10 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    egui::CentralPanel::default().show(ui, |ui| app.library(ui));
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        ui.horizontal(|ui| app.delete_actions(ui, false));
+                        app.library(ui);
+                    });
                 },
             );
             let mut titles = Vec::new();
@@ -2543,7 +2560,7 @@ mod tests {
         assert!(trashed(&app, 5), "Shift+A leaves a choice made by hand");
         // Undo Accept all then takes its place, and Shift+U takes back
         // what Accept all did and nothing else: the choices made by hand stay.
-        let shown = super::super::review_card::render_grid(&mut app);
+        let shown = render_with_actions(&mut app, 1200.0);
         assert!(shown.contains("Undo Accept all"), "{shown}");
         assert!(!shown.contains("Accept all suggestions"), "{shown}");
         key(&mut app, egui::Key::U, egui::Modifiers::SHIFT);
@@ -2552,7 +2569,7 @@ mod tests {
             trashed(&app, 3) && trashed(&app, 5),
             "a choice made by hand went"
         );
-        let shown = super::super::review_card::render_grid(&mut app);
+        let shown = render_with_actions(&mut app, 1200.0);
         assert!(shown.contains("Accept all suggestions"), "{shown}");
         // Undo all waits while busy, as its button does.
         key(&mut app, egui::Key::A, egui::Modifiers::SHIFT);

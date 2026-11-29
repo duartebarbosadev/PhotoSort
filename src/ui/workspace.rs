@@ -2274,6 +2274,11 @@ impl PhotoSortApp {
                         });
                 }
             });
+        // The footer was drawn before the grid: a choice made in it this
+        // frame shows there on the next.
+        if self.step_footer_behind() {
+            ctx.request_repaint();
+        }
         if self.inspector && self.catalog.is_some() && ctx.content_rect().width() <= 1180.0 {
             self.inspector_drawer(ctx);
         }
