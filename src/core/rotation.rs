@@ -44,6 +44,9 @@ pub struct Review {
     by_hand: HashSet<MediaId>,
     /// The stamp of the last change to the review itself.
     revision: u64,
+    /// The stamp of the last change to `by_hand`, kept apart: a photo
+    /// chosen by hand changes what Accept all would do, not the review.
+    by_hand_revision: u64,
 }
 impl Review {
     pub fn ids(&self) -> &[MediaId] {
@@ -68,9 +71,13 @@ impl Review {
     pub fn by_hand(&self) -> &HashSet<MediaId> {
         &self.by_hand
     }
+    /// Changes whenever `by_hand` does, never with the review.
+    pub fn by_hand_revision(&self) -> u64 {
+        self.by_hand_revision
+    }
     pub fn restore_by_hand(&mut self, ids: HashSet<MediaId>) {
         self.by_hand = ids;
-        self.revision = super::revision::next();
+        self.by_hand_revision = super::revision::next();
     }
     /// The user chose these photos' turns by hand: Accept all suggestions
     /// leaves them as they are from now on.
@@ -78,7 +85,7 @@ impl Review {
         let before = self.by_hand.len();
         self.by_hand.extend(ids);
         if self.by_hand.len() != before {
-            self.revision = super::revision::next();
+            self.by_hand_revision = super::revision::next();
         }
     }
     pub fn replace_suggestions(&mut self, suggestions: Vec<(MediaId, u8)>) {
@@ -105,7 +112,9 @@ impl Review {
     }
     /// Stages the turns of certain suggestions seen for the first time.
     /// Never repeats for a photo: a later detection leaves the user's
-    /// choices alone. Returns the photos turned.
+    /// choices alone, and a photo whose turns were chosen by hand keeps
+    /// them, with Undo still back to how it is on disk. Returns the photos
+    /// turned.
     pub fn stage_new_suggestions(
         &mut self,
         decisions: &mut HashMap<MediaId, Decision>,
@@ -113,7 +122,7 @@ impl Review {
         let mut turned = Vec::new();
         for id in &self.order {
             let suggestion = self.suggestions[id];
-            if !suggestion.uncertain && self.staged.insert(*id) {
+            if !suggestion.uncertain && !self.by_hand.contains(id) && self.staged.insert(*id) {
                 set_turns(decisions, *id, suggestion.turns);
                 turned.push(*id);
             }
@@ -205,6 +214,18 @@ mod tests {
         assert!(decisions.is_empty());
         review.undo(MediaId(1), &mut decisions);
         assert_eq!(turns(&decisions, MediaId(1)), 1);
+        // A photo turned by hand before its suggestion came keeps its
+        // turns, and Undo still puts it back as it is on disk.
+        let mut review = Review::default();
+        let mut decisions = HashMap::new();
+        set_turns(&mut decisions, MediaId(1), 2);
+        review.decided_by_hand([MediaId(1)]);
+        review.replace_predictions(vec![(MediaId(1), 1, false)]);
+        assert!(review.stage_new_suggestions(&mut decisions).is_empty());
+        assert_eq!(turns(&decisions, MediaId(1)), 2);
+        assert!(!review.staged().contains(&MediaId(1)));
+        review.undo(MediaId(1), &mut decisions);
+        assert!(decisions.is_empty());
     }
 
     #[test]

@@ -968,10 +968,15 @@ fn the_review_step_lists_changes_from_every_step_and_undoes_one_or_a_whole_secti
     assert_eq!(undo_all(&nodes), 2);
     // Undo all on Rotating takes back both turns at once, like each photo's
     // Undo: the rating on the turned photo and the Rating section stay.
+    // Both turns are suggestions, and taken back by hand they stay taken
+    // back when Fix Rotation's Accept all comes later.
+    app.rotation_review
+        .replace_suggestions(vec![(ids[4], 1), (ids[6], 1)]);
     let scrolled = app.plan_rows.generation;
     app.review_action = Some(ReviewAction::UndoAll(Section::Rotate));
     let nodes = list(&mut app);
     assert!(app.plan_rows.rotations.is_empty());
+    app.accept_rotation_suggestions();
     assert!(
         [ids[4], ids[6]]
             .iter()

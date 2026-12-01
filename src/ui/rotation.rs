@@ -27,8 +27,9 @@ pub(super) struct Deck {
     sized: Option<(usize, u64)>,
     /// Each photo's width over its height, as it is on disk.
     shapes: Vec<f32>,
-    /// The decisions the turns were counted from.
-    counted: Option<u64>,
+    /// The decisions the turns were counted from, and the photos chosen by
+    /// hand that Accept all leaves alone.
+    counted: Option<(u64, u64)>,
     /// Whether each photo's card shows it twice: as it is, and as a staged
     /// turn or a suggestion not taken yet would leave it.
     paired: Vec<bool>,
@@ -320,6 +321,18 @@ impl PhotoSortApp {
             })
             .collect()
     }
+    /// An unsure suggestion is not taken yet and was not chosen by hand:
+    /// Accept all leaves it to the user.
+    fn rotation_unsure_waiting(&self) -> bool {
+        let by_hand = self.rotation_review.by_hand();
+        self.rotation_review.ids().iter().any(|id| {
+            !by_hand.contains(id)
+                && self
+                    .rotation_review
+                    .suggestion(*id)
+                    .is_some_and(|s| s.uncertain && turns(&self.decisions, *id) != s.turns)
+        })
+    }
     /// Accept all suggestions: every certain suggestion is staged, except
     /// where the user chose the turns by hand.
     pub(super) fn accept_rotation_suggestions(&mut self) {
@@ -334,7 +347,13 @@ impl PhotoSortApp {
             }
         }
         self.note_accepted(Step::Rotation, before);
-        self.accepted_status(ids.len());
+        if ids.is_empty() && self.rotation_unsure_waiting() {
+            self.set_status(
+                "No sure suggestion left to accept · the unsure ones wait for you".into(),
+            );
+        } else {
+            self.accepted_status(ids.len());
+        }
         if !ids.is_empty() {
             self.pending_bookmark = None;
             self.changed_items(ids);
@@ -639,7 +658,10 @@ impl PhotoSortApp {
             deck.sized = Some(metadata);
             deck.stamp = crate::core::revision::next();
         }
-        let decisions = self.decisions.revision();
+        let decisions = (
+            self.decisions.revision(),
+            self.rotation_review.by_hand_revision(),
+        );
         if deck.counted != Some(decisions) {
             // The suggestions come first and may show a preview, as their
             // cards do; the staged turns, which are few, are counted from
@@ -956,10 +978,11 @@ mod tests {
         app.rotation_card_event(MediaId(1), CardEvent::Undo);
         assert!(app.decisions.is_empty());
         // Used and taken back by hand, the suggestion is the user's call:
-        // Accept all leaves it, and the uncertain one too.
+        // Accept all leaves it, and the uncertain one too, which it says
+        // waits for the user.
         app.accept_rotation_suggestions();
         assert_eq!((staged(&app, 1), staged(&app, 2)), (0, 0));
-        assert!(app.status.starts_with("No suggestion left to accept"));
+        assert!(app.status.starts_with("No sure suggestion left to accept"));
         // Undo all takes back the turn Accept all gave, even after a Trash
         // mark made by hand since, which stays.
         let mut app = fixture(false);
@@ -1001,10 +1024,15 @@ mod tests {
             (0, 0, 1)
         );
         assert_eq!(app.staged_change_count(), 1);
-        // Accept all has nothing to do, and does nothing to them.
+        // Accept all has nothing to do, does nothing to them and says the
+        // unsure ones wait: none was chosen by hand.
         assert!(!app.grids.rotation.left);
         app.accept_rotation_suggestions();
         assert_eq!((staged(&app, 1), staged(&app, 2)), (0, 0));
+        assert_eq!(
+            app.status,
+            "No sure suggestion left to accept · the unsure ones wait for you"
+        );
         // Chosen by hand, its turn is staged like any other.
         assert_eq!(
             app.rotation_link(MediaId(1)),
