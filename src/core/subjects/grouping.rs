@@ -1,5 +1,5 @@
 use super::{
-    Artifact, Judged, Links, Pair, Rule,
+    Artifact, Judged, Links, Pair, Patches, People, Rule,
     candidates::candidates_with,
     dot,
     store::{Store, Verdicts},
@@ -88,6 +88,8 @@ pub fn group_with(
         inputs: &inputs,
         store,
         kept: HashMap::new(),
+        parts: HashMap::new(),
+        people: HashMap::new(),
         tick: 0,
         room: 256,
     };
@@ -108,14 +110,16 @@ pub fn group_with(
         }
         let (_, known) = verdicts.as_mut().unwrap();
         let id = Store::pair_id(&inputs[a].key, &inputs[b].key, times[a], times[b]);
-        let pair = match known.get(&id).map(|pair| rule.classify(pair)) {
-            Some(pair) if !rule.needs_geometry(&pair) => pair,
+        let mut pair = match known.get(&id).map(|pair| rule.classify(pair)) {
+            Some(pair) if !rule.needs_evidence(&pair) => pair,
             previous => {
                 let (left, right) = (evidence.load(a)?, evidence.load(b)?);
+                let parts = evidence.parts_for(rule, a, b);
                 let Some(pair) = verdict(
                     previous,
-                    &left,
-                    &right,
+                    (&left, &right),
+                    parts.as_ref().map(|(a, b)| (&**a, &**b)),
+                    None,
                     (times[a], times[b]),
                     rule,
                     &cancelled,
@@ -126,6 +130,13 @@ pub fn group_with(
                 pair
             }
         };
+        if rule.needs_people(&pair)
+            && let Some(alike) = evidence.alike(a, b)
+        {
+            pair.people = Some(alike);
+            pair = rule.classify(&pair);
+            known.insert(id, pair.clone());
+        }
         if cancelled() {
             return Ok(None);
         }
@@ -172,11 +183,14 @@ pub fn group_with(
 }
 
 /// One pair's verdict from its photos' evidence. `previous` is what the
-/// cache held, read under this rule. None when cancelled.
+/// cache held, read under this rule; `parts` are the photos' patches when
+/// the rule may ask for them, and `people` the photos' people. None when
+/// cancelled.
 fn verdict(
     previous: Option<Pair>,
-    left: &Artifact,
-    right: &Artifact,
+    (left, right): (&Artifact, &Artifact),
+    parts: Option<(&Patches, &Patches)>,
+    people: Option<(&People, &People)>,
     times: (Option<i64>, Option<i64>),
     rule: Rule,
     cancelled: impl Fn() -> bool,
@@ -193,9 +207,31 @@ fn verdict(
     };
     let mut pair = previous.unwrap_or_else(|| judge(Default::default()));
     if rule.needs_geometry(&pair) {
-        pair = judge(verify_geometry(left, right, cancelled)?);
+        pair = judge(verify_geometry(left, right, &cancelled)?);
+    }
+    if rule.needs_instance(&pair)
+        && let Some((left, right)) = parts
+    {
+        if cancelled() {
+            return None;
+        }
+        pair.instance = Some(left.matched(right));
+        pair = rule.classify(&pair);
+    }
+    if rule.needs_people(&pair)
+        && let Some(alike) = people.and_then(|(left, right)| left.alike(right))
+    {
+        pair.people = Some(alike);
+        pair = rule.classify(&pair);
     }
     Some(pair)
+}
+
+/// A verdict an earlier run kept for a merge.
+enum Known {
+    Judged(bool),
+    /// Everything but the people is judged.
+    People(Pair),
 }
 
 /// The photos' regional evidence, read when a pair needs it and kept while
@@ -204,6 +240,11 @@ struct Evidence<'a> {
     inputs: &'a [Input],
     store: &'a Store,
     kept: HashMap<usize, (Arc<Artifact>, u64)>,
+    /// The photos' patches, kept the same way.
+    parts: HashMap<usize, (Arc<Patches>, u64)>,
+    /// The photos' people, a few kilobytes each; None where the person
+    /// matching model has not described them.
+    people: HashMap<usize, Option<Arc<People>>>,
     tick: u64,
     room: usize,
 }
@@ -234,6 +275,59 @@ impl Evidence<'_> {
         self.kept.insert(index, (artifact.clone(), self.tick));
         Ok(artifact)
     }
+    /// A photo's patches, which only Pick Best's analysis keeps. None when
+    /// they could not be made: then its pairs go without them.
+    fn parts(&mut self, index: usize) -> Option<Arc<Patches>> {
+        self.tick += 1;
+        if let Some((patches, used)) = self.parts.get_mut(&index) {
+            *used = self.tick;
+            return Some(patches.clone());
+        }
+        let patches = Arc::new(
+            self.store
+                .patches(&Store::patches_key(&self.inputs[index].key))?,
+        );
+        if self.parts.len() >= self.room
+            && let Some(old) = self
+                .parts
+                .iter()
+                .min_by_key(|(_, (_, used))| *used)
+                .map(|(key, _)| *key)
+        {
+            self.parts.remove(&old);
+        }
+        self.parts.insert(index, (patches.clone(), self.tick));
+        Some(patches)
+    }
+    /// A photo's people, read once a run.
+    fn people(&mut self, index: usize) -> Option<Arc<People>> {
+        if let Some(people) = self.people.get(&index) {
+            return people.clone();
+        }
+        let people = self
+            .store
+            .people(&Store::people_key(&self.inputs[index].key))
+            .map(Arc::new);
+        self.people.insert(index, people.clone());
+        people
+    }
+    /// How alike the two photos' main people look, when both were described
+    /// by the same model.
+    fn alike(&mut self, a: usize, b: usize) -> Option<f64> {
+        self.people(a)?.alike(&*self.people(b)?)
+    }
+    /// Both photos' patches when `rule` can ask for them.
+    fn parts_for(
+        &mut self,
+        rule: Rule,
+        a: usize,
+        b: usize,
+    ) -> Option<(Arc<Patches>, Arc<Patches>)> {
+        match rule {
+            Rule::Similar(_) => None,
+            Rule::SameSubject(_) => self.parts(a).zip(self.parts(b)),
+        }
+    }
 }
 
 /// A pair two groups need before they can merge, never judged so far.
@@ -254,8 +348,9 @@ struct Merging<'a, C> {
     threads: usize,
     cancelled: &'a C,
     /// What earlier runs judged, by first photo: whether each pair is
-    /// accepted under this rule. And how many verdicts that is.
-    known: HashMap<usize, HashMap<[u8; 32], bool>>,
+    /// accepted under this rule, or the pair when only its people are still
+    /// to compare. And how many verdicts that is.
+    known: HashMap<usize, HashMap<[u8; 32], Known>>,
     held: usize,
     /// This run's verdicts by first photo, not yet in their records.
     judged: HashMap<usize, Vec<([u8; 32], Pair)>>,
@@ -279,16 +374,36 @@ impl<C: Fn() -> bool> Merging<'_, C> {
                 if self.held < HELD {
                     for (id, pair) in store.merge_pairs(&inputs[a].key).iter() {
                         let pair = rule.classify(pair);
-                        if !rule.needs_geometry(&pair) {
-                            known.insert(*id, pair.accepted);
+                        if rule.needs_evidence(&pair) {
+                            continue;
                         }
+                        let known_pair = if rule.needs_people(&pair) {
+                            Known::People(pair)
+                        } else {
+                            Known::Judged(pair.accepted)
+                        };
+                        known.insert(*id, known_pair);
                     }
                     self.held += known.len();
                 }
                 self.known.insert(a, known);
             }
             let id = Store::pair_id(&inputs[a].key, &inputs[b].key, times[a], times[b]);
-            match self.known[&a].get(&id) {
+            let known = match self.known[&a].get(&id) {
+                Some(Known::People(pair)) => {
+                    let mut pair = pair.clone();
+                    if let Some(alike) = self.evidence.alike(a, b) {
+                        pair.people = Some(alike);
+                        pair = rule.classify(&pair);
+                        self.judged.entry(a).or_default().push((id, pair.clone()));
+                        self.unwritten += 1;
+                    }
+                    Some(pair.accepted)
+                }
+                Some(Known::Judged(accepted)) => Some(*accepted),
+                None => None,
+            };
+            match known {
                 Some(true) => {}
                 Some(false) => return Ok(Judged::Rejected(a, b)),
                 None => open.push(Open {
@@ -299,6 +414,9 @@ impl<C: Fn() -> bool> Merging<'_, C> {
             }
         }
         let mut photos: HashMap<usize, Arc<Artifact>> = HashMap::new();
+        let mut parts: HashMap<usize, Arc<Patches>> = HashMap::new();
+        let mut people: HashMap<usize, Arc<People>> = HashMap::new();
+        let wants_parts = matches!(rule, Rule::SameSubject(_));
         for (n, open) in open.iter_mut().enumerate() {
             if n % 256 == 0 && (self.cancelled)() {
                 return Ok(Judged::Cancelled);
@@ -306,6 +424,12 @@ impl<C: Fn() -> bool> Merging<'_, C> {
             for index in [open.pair.0, open.pair.1] {
                 if let Entry::Vacant(photo) = photos.entry(index) {
                     photo.insert(self.evidence.load(index)?);
+                    if wants_parts && let Some(patches) = self.evidence.parts(index) {
+                        parts.insert(index, patches);
+                    }
+                    if wants_parts && let Some(described) = self.evidence.people(index) {
+                        people.insert(index, described);
+                    }
                 }
             }
             open.scene = dot(&photos[&open.pair.0].global, &photos[&open.pair.1].global);
@@ -331,8 +455,12 @@ impl<C: Fn() -> bool> Merging<'_, C> {
                         let (a, b) = open.pair;
                         judged.push(verdict(
                             None,
-                            &photos[&a],
-                            &photos[&b],
+                            (&photos[&a], &photos[&b]),
+                            parts.get(&a).zip(parts.get(&b)).map(|(a, b)| (&**a, &**b)),
+                            people
+                                .get(&a)
+                                .zip(people.get(&b))
+                                .map(|(a, b)| (&**a, &**b)),
                             (times[a], times[b]),
                             rule,
                             stop,

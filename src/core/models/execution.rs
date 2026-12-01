@@ -165,12 +165,26 @@ fn build(
             }
             // DINO's export has four symbolic axes. One fixed image yields a
             // single Core ML partition; crop batches reuse this same session.
-            if kind == "dinov2" {
+            // Same subject's whole photos have a session per orientation.
+            use crate::core::subjects::Patches;
+            let fixed = match kind {
+                "dinov2" => Some((224, 224)),
+                "dinov2_landscape" => Some(Patches::LANDSCAPE),
+                "dinov2_portrait" => Some(Patches::PORTRAIT),
+                _ => None,
+            };
+            // The person matching model's only symbolic axis is its batch.
+            if kind == "person_reid" {
+                builder = builder
+                    .with_dimension_override("batch_size", 1)
+                    .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+            }
+            if let Some((height, width)) = fixed {
                 for (name, size) in [
                     ("batch_size", 1),
                     ("num_channels", 3),
-                    ("height", 224),
-                    ("width", 224),
+                    ("height", i64::from(height)),
+                    ("width", i64::from(width)),
                 ] {
                     builder = builder
                         .with_dimension_override(name, size)

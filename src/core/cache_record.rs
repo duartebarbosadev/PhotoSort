@@ -31,6 +31,10 @@ pub(crate) enum Kind {
     Duplicates = 14,
     /// The people found in one photo (`core::persons`).
     Persons = 15,
+    /// What each part of one photo shows (`subjects::Patches`).
+    Patches = 16,
+    /// Who the people in one photo are (`subjects::People`).
+    People = 17,
 }
 pub(crate) fn encode(kind: Kind, value: &impl Serialize) -> Result<Vec<u8>> {
     let payload = postcard::to_allocvec(value)?;

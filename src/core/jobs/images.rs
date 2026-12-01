@@ -244,6 +244,7 @@ struct ImageWorker {
     model_signature: String,
     aesthetic_signature: String,
     persons_signature: String,
+    identity_signature: String,
     technical_measurements: u64,
     content_hashes: u64,
     quality_measurements: u64,
@@ -325,6 +326,7 @@ impl ImageWorker {
             model_signature: String::new(),
             aesthetic_signature: String::new(),
             persons_signature: String::new(),
+            identity_signature: String::new(),
             technical_measurements: 0,
             content_hashes: 0,
             quality_measurements: 0,
@@ -795,6 +797,7 @@ impl ImageWorker {
             }
             self.persons_signature = persons;
         }
+        self.identity_signature = models::identity_signature();
         if self.evidence_unavailable(&scope) || scope.cancelled() {
             return;
         }
@@ -1107,6 +1110,8 @@ impl ImageWorker {
         if self.selection.profile == AnalysisProfile::Quality {
             self.aesthetic(&mut it, &store)?;
             self.persons(&mut it, &store)?;
+            self.whole_patches(&mut it, &store)?;
+            self.people(&mut it, &store)?;
         }
         self.publish(&mut it)
     }
@@ -1436,6 +1441,71 @@ impl ImageWorker {
             people
         };
         self.cached_mut(&it.source_key).persons = Some(people);
+        Ok(())
+    }
+
+    /// What each part of the photo shows, for Pick Best's Same subject: in
+    /// the store for the subject worker, which reads it there.
+    fn whole_patches(
+        &mut self,
+        it: &mut Item,
+        store: &subjects::store::Store,
+    ) -> anyhow::Result<()> {
+        let key = subjects::store::Store::patches_key(&subjects::store::Store::key(
+            &Pipeline::key(it.media)?,
+            &self.model_signature,
+        ));
+        // Reading it keeps it in this run's working set.
+        if store.patches(&key).is_none() {
+            let patches = self.models.whole_patches(&it.asset(&mut self.pipeline)?)?;
+            anyhow::ensure!(
+                !it.scope.cancelled() && Pipeline::key(it.media)? == it.source_key,
+                "Photo changed or analysis cancelled"
+            );
+            store.put_patches(&key, &patches)?;
+        }
+        Ok(())
+    }
+
+    /// Who the people the detector counts are, for Same subject to keep
+    /// different people apart.
+    fn people(&mut self, it: &mut Item, store: &subjects::store::Store) -> anyhow::Result<()> {
+        let key = subjects::store::Store::people_key(&subjects::store::Store::key(
+            &Pipeline::key(it.media)?,
+            &self.model_signature,
+        ));
+        if store
+            .people(&key)
+            .is_some_and(|people| people.by(&self.identity_signature))
+        {
+            return Ok(());
+        }
+        let mut boxes: Vec<[f32; 4]> = self
+            .cached_mut(&it.source_key)
+            .persons
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .filter(|person| person.clear())
+            .map(|person| person.bbox)
+            .collect();
+        let area = |b: &[f32; 4]| (b[2] - b[0]) * (b[3] - b[1]);
+        boxes.sort_by(|a, b| area(b).total_cmp(&area(a)));
+        boxes.truncate(subjects::people::MOST);
+        let identities = if boxes.is_empty() {
+            Vec::new()
+        } else {
+            self.models
+                .identities(&it.asset(&mut self.pipeline)?, &boxes)?
+        };
+        anyhow::ensure!(
+            !it.scope.cancelled() && Pipeline::key(it.media)? == it.source_key,
+            "Photo changed or analysis cancelled"
+        );
+        store.put_people(
+            &key,
+            &subjects::People::new(self.identity_signature.clone(), identities),
+        )?;
         Ok(())
     }
 

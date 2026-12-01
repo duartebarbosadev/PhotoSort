@@ -202,6 +202,29 @@ impl Models {
             ort::value::Tensor::from_array(([batch, 3, size, size], input.into_boxed_slice()))?;
         self.run_with_fallback(kind, path, fingerprint, tensor, batch, &cancelled)
     }
+    /// One image `[1, 3, height, width]`, for a model that takes other than
+    /// square images.
+    fn infer_shaped(
+        &mut self,
+        kind: &'static str,
+        path: &Path,
+        (height, width): (usize, usize),
+        input: Vec<f32>,
+    ) -> Result<Vec<f32>> {
+        let run_cancellation = self.cancellation.clone();
+        let cancelled = || run_cancellation.as_ref().is_some_and(|check| check());
+        anyhow::ensure!(!cancelled(), "Inference cancelled");
+        anyhow::ensure!(
+            height > 0 && width > 0 && input.len() == 3 * height * width,
+            "Image tensor length mismatch"
+        );
+        let fingerprint = self.ensure_session(kind, path, &cancelled)?;
+        let tensor =
+            ort::value::Tensor::from_array(([1, 3, height, width], input.into_boxed_slice()))?;
+        Ok(self
+            .run_with_fallback(kind, path, fingerprint, tensor, 1, &cancelled)?
+            .remove(0))
+    }
     /// Points input `[1, count, 2]`, such as Face Mesh landmarks for blendshapes.
     pub(crate) fn infer_points(
         &mut self,
@@ -376,6 +399,83 @@ impl Models {
             "DINOv2-small dense output must contain CLS plus a 16x16 patch grid"
         );
         super::subjects::DenseEmbedding::from_tokens(&tokens, 384)
+    }
+    /// What each part of the whole photo shows, for Same subject. DINO sees
+    /// the photo at its own shape here, not the square centre the global
+    /// vector comes from, so the sides of a landscape photo count too.
+    pub fn whole_patches(&mut self, asset: &Asset) -> Result<super::subjects::Patches> {
+        use super::subjects::Patches;
+        let path = model_path("dinov2-small.onnx")
+            .context("DINOv2 is not installed in resources/models")?;
+        let (w, h) = asset.pixels.dimensions();
+        anyhow::ensure!(w > 0 && h > 0, "Empty image");
+        let ([left, top, crop_width, crop_height], (height, width)) = Patches::input_for(w, h);
+        let crop = image::imageops::crop_imm(&*asset.pixels, left, top, crop_width, crop_height)
+            .to_image();
+        let resized = image::imageops::resize(&crop, width, height, FilterType::CatmullRom);
+        let input = nchw(
+            &DynamicImage::ImageRgba8(resized),
+            [0.485, 0.456, 0.406],
+            [0.229, 0.224, 0.225],
+        );
+        // One fixed shape each, so Core ML prepares each once.
+        let kind = if width >= height {
+            "dinov2_landscape"
+        } else {
+            "dinov2_portrait"
+        };
+        let tokens = self.infer_shaped(kind, &path, (height as usize, width as usize), input)?;
+        let (columns, rows) = Patches::grid(height, width);
+        anyhow::ensure!(
+            tokens.len() == (1 + columns * rows) * 384,
+            "DINOv2-small must return CLS plus one token per patch"
+        );
+        Patches::from_tokens(&tokens[384..], columns, rows)
+    }
+    /// The person matching model's description of each person in `boxes`
+    /// (left, top, right, bottom from 0 to 1 of the photo), in order.
+    pub fn identities(&mut self, asset: &Asset, boxes: &[[f32; 4]]) -> Result<Vec<Vec<f32>>> {
+        use super::subjects::people::{INPUT, WIDTH};
+        let path = model_path(super::model_assets::Id::Identity.asset().name)
+            .context("The person matching model is not installed")?;
+        let (w, h) = asset.pixels.dimensions();
+        let mut identities = Vec::with_capacity(boxes.len());
+        for [left, top, right, bottom] in boxes {
+            let x = ((left.clamp(0.0, 1.0) * w as f32) as u32).min(w - 1);
+            let y = ((top.clamp(0.0, 1.0) * h as f32) as u32).min(h - 1);
+            let crop_width = ((right.clamp(0.0, 1.0) * w as f32) as u32)
+                .saturating_sub(x)
+                .max(1);
+            let crop_height = ((bottom.clamp(0.0, 1.0) * h as f32) as u32)
+                .saturating_sub(y)
+                .max(1);
+            let crop = image::imageops::crop_imm(
+                &*asset.pixels,
+                x,
+                y,
+                crop_width.min(w - x),
+                crop_height.min(h - y),
+            )
+            .to_image();
+            let resized = image::imageops::resize(&crop, INPUT.1, INPUT.0, FilterType::Triangle);
+            let input = nchw(
+                &DynamicImage::ImageRgba8(resized),
+                [0.485, 0.456, 0.406],
+                [0.229, 0.224, 0.225],
+            );
+            let values = self.infer_shaped(
+                "person_reid",
+                &path,
+                (INPUT.0 as usize, INPUT.1 as usize),
+                input,
+            )?;
+            anyhow::ensure!(
+                values.len() == WIDTH && values.iter().all(|v| v.is_finite()),
+                "The person matching model must return 768 finite values"
+            );
+            identities.push(values);
+        }
+        Ok(identities)
     }
     /// The shared whole-image inference supplies region zero. Five crops use a
     /// bounded native batch through the existing DINO session and canonical pixels.
@@ -779,6 +879,13 @@ pub fn analysis_signature() -> String {
 }
 pub fn aesthetic_signature() -> String {
     model_signature(&["aesthetic.onnx"])
+}
+pub fn identity_signature() -> String {
+    format!(
+        "{}:{}",
+        super::subjects::people::RECIPE,
+        model_signature(&[super::model_assets::Id::Identity.asset().name])
+    )
 }
 pub fn persons_signature() -> String {
     format!(

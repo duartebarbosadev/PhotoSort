@@ -21,6 +21,7 @@ pub enum Id {
     Blendshapes,
     People,
     Persons,
+    Identity,
     Rotation,
 }
 #[derive(Clone, Copy)]
@@ -44,7 +45,7 @@ pub struct Asset {
     /// Rotation) rather than by the analysis most steps share.
     pub optional: bool,
 }
-pub const ALL: [Asset; 8] = [
+pub const ALL: [Asset; 9] = [
     Asset {
         id: Id::Scene,
         name: "dinov2-small.onnx",
@@ -65,7 +66,7 @@ pub const ALL: [Asset; 8] = [
         // Basic-level ORT folding of the pinned export (examples/fold_model.rs),
         // then Gemm weights stored pre-transposed (scripts/transpose_gemm_weights.py).
         bytes: 534_515_718,
-        url: "https://github.com/duartebarbosadev/PhotoSort/releases/download/models-2/aesthetic.onnx",
+        url: "https://github.com/duartebarbosadev/PhotoSort/releases/download/models-4/aesthetic.onnx",
         license: "AGPL-3.0 model card",
         download_note: Some(
             "This model is licensed under AGPL-3.0, unlike the others. Its licence and model card are on its Source page.",
@@ -80,7 +81,7 @@ pub const ALL: [Asset; 8] = [
         name: "face_detector.onnx",
         title: "Face detection",
         bytes: 425_659,
-        url: "https://github.com/duartebarbosadev/PhotoSort/releases/download/models-2/face_detector.onnx",
+        url: "https://github.com/duartebarbosadev/PhotoSort/releases/download/models-4/face_detector.onnx",
         license: "MediaPipe / Apache-2.0",
         download_note: None,
         page: "https://github.com/google-ai-edge/mediapipe",
@@ -94,7 +95,7 @@ pub const ALL: [Asset; 8] = [
         title: "Face landmarks",
         // Pooling pads made explicit for Core ML (scripts/explicit_pads.py).
         bytes: 4_996_107,
-        url: "https://github.com/duartebarbosadev/PhotoSort/releases/download/models-2/face_landmarks_detector.onnx",
+        url: "https://github.com/duartebarbosadev/PhotoSort/releases/download/models-4/face_landmarks_detector.onnx",
         license: "MediaPipe / Apache-2.0",
         download_note: None,
         page: "https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Face%20Mesh%20V2.pdf",
@@ -108,7 +109,7 @@ pub const ALL: [Asset; 8] = [
         title: "Eye openness",
         // MediaPipe face_blendshapes.tflite via scripts/convert_blendshapes.py.
         bytes: 1_884_171,
-        url: "https://github.com/duartebarbosadev/PhotoSort/releases/download/models-2/face_blendshapes.onnx",
+        url: "https://github.com/duartebarbosadev/PhotoSort/releases/download/models-4/face_blendshapes.onnx",
         license: "MediaPipe / Apache-2.0",
         download_note: None,
         page: "https://github.com/google-ai-edge/mediapipe",
@@ -140,6 +141,20 @@ pub const ALL: [Asset; 8] = [
         page: "https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0",
         origin: "Megvii YOLOX-nano (COCO object detector), unmodified 0.1.1rc0 release asset",
         about: "Finds the people in each photo, also seen from behind, for Pick Best's people filter.",
+        optional: false,
+    },
+    Asset {
+        id: Id::Identity,
+        name: "person_reid.onnx",
+        title: "Person matching",
+        // OpenCV Zoo YoutuReID in half precision (scripts/convert_person_reid.py).
+        bytes: 53_466_391,
+        url: "https://github.com/duartebarbosadev/PhotoSort/releases/download/models-4/person_reid.onnx",
+        license: "Apache-2.0",
+        download_note: None,
+        page: "https://github.com/opencv/opencv_zoo/tree/953d93cef45b6532d5fcdced815e6b5dae898d93/models/person_reid_youtureid",
+        origin: "OpenCV Zoo YoutuReID (Tencent Youtu Lab), stored in half precision for this app",
+        about: "Tells two people apart without their faces, so Pick Best's Same subject keeps photos of different people apart.",
         optional: false,
     },
     Asset {
@@ -197,6 +212,7 @@ pub fn required(profile: super::jobs::AnalysisProfile) -> &'static [Id] {
             Id::Landmarks,
             Id::Blendshapes,
             Id::Persons,
+            Id::Identity,
         ],
     }
 }
@@ -824,13 +840,19 @@ mod tests {
             assert!(a.url.starts_with("https://"));
         }
         // The converted exports have no upstream file; they are this
-        // repository's release assets, published under their own names.
-        for id in [Id::Aesthetic, Id::Detector, Id::Landmarks, Id::Blendshapes] {
+        // repository's release assets, all on one release under their own names.
+        for id in [
+            Id::Aesthetic,
+            Id::Detector,
+            Id::Landmarks,
+            Id::Blendshapes,
+            Id::Identity,
+        ] {
             let asset = id.asset();
             assert_eq!(
                 asset.url,
                 format!(
-                    "https://github.com/duartebarbosadev/PhotoSort/releases/download/models-2/{}",
+                    "https://github.com/duartebarbosadev/PhotoSort/releases/download/models-4/{}",
                     asset.name
                 )
             );
@@ -847,6 +869,7 @@ mod tests {
         assert_eq!(required(Visual), required(Mixed));
         assert_eq!(required(Duplicates), required(Subjects));
         assert!(required(Quality).contains(&Id::Aesthetic));
+        assert!(required(Quality).contains(&Id::Identity));
         assert!(!required(Faces).contains(&Id::Scene));
         assert!(preflight(&[]).is_empty());
     }

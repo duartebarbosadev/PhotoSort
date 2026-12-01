@@ -19,6 +19,12 @@ struct Policy {
     /// How alike the whole picture must be for one subject from another
     /// angle; see `Pair::same_subject`.
     angle: f64,
+    /// How much of the two photos must match part for part when they were
+    /// not taken within `MOMENT_SECONDS`; see `Pair::same_subject`.
+    instance: f64,
+    /// Below this the main people of two photos taken within a moment are
+    /// different people; see `Pair::same_subject`.
+    people: f64,
 }
 impl Strictness {
     fn policy(self) -> Policy {
@@ -35,6 +41,22 @@ impl Strictness {
             Self::Standard => 0.70,
             Self::Broad => 0.66,
         };
+        // One subject seen again, also in other light, matched 0.21 and
+        // more (a beach umbrella from afternoon to sunset, a sunset over
+        // 40 minutes); another building of one temple or another street
+        // walked to at most 0.18.
+        let instance = match self {
+            Self::Conservative => 0.215,
+            Self::Standard => 0.20,
+            Self::Broad => 0.185,
+        };
+        // Within a moment one person matched 0.53 and more, a woman and a
+        // man taking turns on one court at most 0.37.
+        let people = match self {
+            Self::Conservative => 0.50,
+            Self::Standard => 0.45,
+            Self::Broad => 0.40,
+        };
         Policy {
             subject,
             scene,
@@ -43,6 +65,8 @@ impl Strictness {
             geometry_subject,
             geometry_scene,
             angle,
+            instance,
+            people,
         }
     }
 }
@@ -54,6 +78,14 @@ pub struct Pair {
     pub complete: bool,
     pub geometry: Geometry,
     pub time_delta_seconds: Option<f64>,
+    /// The share of the photos' parts that match one to one
+    /// (`Patches::matched`), measured only when Same subject needs it.
+    #[serde(default)]
+    pub instance: Option<f64>,
+    /// How alike the photos' main people look (`People::alike`), measured
+    /// only when Same subject needs it and both photos' people are described.
+    #[serde(default)]
+    pub people: Option<f64>,
     pub confidence: f64,
     pub accepted: bool,
     pub reason: String,
@@ -115,6 +147,12 @@ impl Pair {
 /// 0.91 alike over 27 minutes.
 pub const ANGLE_WINDOW_SECONDS: f64 = 45.0 * 60.0;
 
+/// Photos taken within this of each other are one subject reframed or
+/// zoomed, as the photographer is still where they were: Same subject asks
+/// them for no match part for part. Two buildings of one temple were taken
+/// 2.2 minutes apart at the closest.
+pub const MOMENT_SECONDS: f64 = 120.0;
+
 /// What a pair must show to share a group.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rule {
@@ -151,6 +189,40 @@ impl Rule {
     pub fn needs_geometry(self, pair: &Pair) -> bool {
         pair.needs_geometry(self.strictness())
     }
+    /// Whether a classified pair still needs its parts matched: Same
+    /// subject's other angle, where only that is missing.
+    pub fn needs_instance(self, pair: &Pair) -> bool {
+        match self {
+            Self::Similar(_) => false,
+            Self::SameSubject(strictness) => {
+                !pair.accepted
+                    && pair.instance.is_none()
+                    && !pair.within_moment()
+                    && pair.angle(strictness)
+            }
+        }
+    }
+    /// Whether a classified pair still needs its people compared: Same
+    /// subject's other angle within a moment. Without the person matching
+    /// model this stays so, and the pair goes without.
+    pub fn needs_people(self, pair: &Pair) -> bool {
+        match self {
+            Self::Similar(_) => false,
+            // Accepted as another angle until its people are compared; a
+            // pair Similar accepts is the same picture and keeps its people.
+            Self::SameSubject(strictness) => {
+                pair.people.is_none()
+                    && pair.within_moment()
+                    && pair.angle(strictness)
+                    && !pair.with_strictness(strictness).accepted
+            }
+        }
+    }
+    /// Whether a classified pair needs its photos' evidence again: its
+    /// geometry, or its parts. People come from small records of their own.
+    pub fn needs_evidence(self, pair: &Pair) -> bool {
+        self.needs_geometry(pair) || self.needs_instance(pair)
+    }
 }
 impl Pair {
     /// One subject seen from another angle or framing. Another angle changes
@@ -158,8 +230,22 @@ impl Pair {
     /// nor the geometry are asked for: the whole picture must still read as
     /// alike, the photos must be taken within `ANGLE_WINDOW_SECONDS`, and
     /// the same people must be in both. Without a capture time on both the
-    /// picture must be more alike still.
+    /// picture must be more alike still. Past `MOMENT_SECONDS` a walk
+    /// through one place gives many photos that read alike as a whole, so
+    /// their parts must also match one to one. Within it, people taking
+    /// turns on one spot read alike as a whole and part for part, so their
+    /// main people must not be plainly different people.
     fn same_subject(&self, strictness: Strictness) -> bool {
+        let p = strictness.policy();
+        self.angle(strictness)
+            && if self.within_moment() {
+                self.people.is_none_or(|v| v >= p.people)
+            } else {
+                self.instance.is_some_and(|v| v >= p.instance)
+            }
+    }
+    /// Everything `same_subject` asks but the parts.
+    fn angle(&self, strictness: Strictness) -> bool {
         let p = strictness.policy();
         let face_safe = self.face_similarity.is_none_or(|v| v >= p.subject);
         let floor = match self.time_delta_seconds {
@@ -168,6 +254,10 @@ impl Pair {
             None => p.angle + 0.08,
         };
         self.complete && face_safe && self.scene_similarity >= floor
+    }
+    fn within_moment(&self) -> bool {
+        self.time_delta_seconds
+            .is_some_and(|apart| apart <= MOMENT_SECONDS)
     }
 }
 
@@ -197,6 +287,8 @@ pub fn verify_pair(
         complete: complete_subjects && complete_faces,
         geometry,
         time_delta_seconds,
+        instance: None,
+        people: None,
         confidence: (0.68 * subject_similarity
             + 0.22 * scene_similarity
             + 0.10 * geometry_score

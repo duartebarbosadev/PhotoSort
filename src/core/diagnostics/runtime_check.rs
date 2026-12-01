@@ -18,14 +18,16 @@ enum Check {
     Recognition,
     Persons,
     Orientation,
+    Matching,
 }
-const CHECKS: [Check; 6] = [
+const CHECKS: [Check; 7] = [
     Check::Scene,
     Check::Aesthetic,
     Check::Faces,
     Check::Recognition,
     Check::Persons,
     Check::Orientation,
+    Check::Matching,
 ];
 impl Check {
     fn name(self) -> &'static str {
@@ -36,6 +38,7 @@ impl Check {
             Self::Recognition => "face_recognition",
             Self::Persons => "person_detection",
             Self::Orientation => "orientation",
+            Self::Matching => "person_matching",
         }
     }
 }
@@ -217,7 +220,13 @@ impl Engine {
             match check {
                 Check::Scene => {
                     self.models.dense_embedding(&self.asset)?;
-                    Ok("Validated 384-dimensional CLS and pooled spatial evidence".into())
+                    let parts = self.models.whole_patches(&self.asset)?;
+                    ensure!(
+                        parts.valid() && parts.matched(&parts) > 0.5,
+                        "Whole-photo parts do not match themselves"
+                    );
+                    Ok("Validated 384-dimensional CLS, pooled spatial evidence and whole-photo parts"
+                        .into())
                 }
                 Check::Aesthetic => {
                     let score = self.models.aesthetic(&self.asset)?;
@@ -265,6 +274,16 @@ impl Engine {
                         "Validated 3549-cell person detection output; {} found",
                         people.len()
                     ))
+                }
+                Check::Matching => {
+                    let identities = self
+                        .models
+                        .identities(&self.asset, &[[0.2, 0.0, 0.8, 1.0]])?;
+                    ensure!(
+                        identities.len() == 1,
+                        "The person matching model described no one"
+                    );
+                    Ok("Validated a 768-value person description".into())
                 }
                 Check::Orientation => {
                     let path =
@@ -316,9 +335,16 @@ mod tests {
     }
     #[test]
     fn runtime_success_requires_real_second_pass_session_reuse() {
-        // Initializations after the first and second pass: eight models, or
-        // eight plus one accelerator replaced by a CPU fallback in the first pass.
-        for (first, second, reuse) in [(8, 8, true), (8, 16, false), (9, 9, true), (9, 10, false)] {
+        // Initializations after the first and second pass: one per model and
+        // Same subject's whole-photo pass, or that plus one accelerator
+        // replaced by a CPU fallback in the first pass.
+        let sessions = crate::core::model_assets::ALL.len() + 1;
+        for (first, second, reuse) in [
+            (sessions, sessions, true),
+            (sessions, 2 * sessions, false),
+            (sessions + 1, sessions + 1, true),
+            (sessions + 1, sessions + 2, false),
+        ] {
             let mut calls = 0;
             let report = run(
                 report(),
@@ -326,13 +352,17 @@ mod tests {
                     calls += 1;
                     Outcome {
                         result: Ok("valid".into()),
-                        initializations: if calls <= 6 { first } else { second },
+                        initializations: if calls <= CHECKS.len() as u64 {
+                            first
+                        } else {
+                            second
+                        },
                         inferences: calls * 2,
                     }
                 },
                 &|| false,
             );
-            assert_eq!(calls, 12);
+            assert_eq!(calls, 2 * CHECKS.len() as u64);
             assert_eq!(report.passed, reuse, "{first} then {second}");
             assert_eq!(report.sessions_reused, reuse);
             assert_eq!(report.diagnostics.runtime.load_verified, reuse);
@@ -357,7 +387,7 @@ mod tests {
             },
             &|| false,
         );
-        assert_eq!(calls, 6);
+        assert_eq!(calls, CHECKS.len() as u64);
         assert!(
             !report.passed && !report.sessions_reused && !report.diagnostics.runtime.load_verified
         );
@@ -381,7 +411,7 @@ mod completion_tests {
             super::tests::report(),
             |_| {
                 calls += 1;
-                if calls == 12 {
+                if calls == 2 * CHECKS.len() as u64 {
                     cancelled.set(true);
                 }
                 Outcome {
@@ -392,7 +422,7 @@ mod completion_tests {
             },
             &|| cancelled.get(),
         );
-        assert_eq!(calls, 12);
+        assert_eq!(calls, 2 * CHECKS.len() as u64);
         assert!(report.cancelled && !report.passed && !report.diagnostics.runtime.load_verified);
     }
 }

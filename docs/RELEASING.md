@@ -92,22 +92,26 @@ checksums and notes as `release`, for 14 days. It creates no commit, tag or rele
 
 ## Converted models
 
-`aesthetic.onnx`, `face_detector.onnx`, `face_landmarks_detector.onnx` and
-`face_blendshapes.onnx` have no upstream download (see
+`aesthetic.onnx`, `face_detector.onnx`, `face_landmarks_detector.onnx`,
+`face_blendshapes.onnx` and `person_reid.onnx` have no upstream download (see
 [resources/ASSETS.md](../resources/ASSETS.md)). Release builds and the app download them from
-this repository's `models-2` prerelease and check them against `resources/SHA256SUMS`.
+this repository's `models-4` prerelease and check them against `resources/SHA256SUMS`.
 Create a models prerelease from a folder of files that match those pins:
 
 ```sh
-gh release create models-2 --repo duartebarbosadev/PhotoSort --target main --prerelease \
-  --title "Converted models 2" \
-  --notes "Converted ONNX models for release builds; provenance and licenses in resources/ASSETS.md. aesthetic.onnx is AGPL-3.0." \
-  aesthetic.onnx face_detector.onnx face_landmarks_detector.onnx face_blendshapes.onnx
+gh release create models-4 --repo duartebarbosadev/PhotoSort --target main --prerelease \
+  --title "Converted models 4" --notes-file notes.md \
+  aesthetic.onnx face_detector.onnx face_landmarks_detector.onnx face_blendshapes.onnx \
+  person_reid.onnx
 ```
+
+The notes list each file with what it does, its source and conversion, its licence and its
+SHA-256 (see the `models-4` notes). Published releases are immutable: their files cannot be
+added to or replaced, only their notes edited.
 
 Keep it a prerelease, since the app reads the latest release. Its tag must not start with
 `v`, or it starts the release workflow. To change a converted model, publish the next
-prerelease (`models-3`) with all four files. Then update the pins in `resources/SHA256SUMS`,
+prerelease (`models-5`) with all five files. Then update the pins in `resources/SHA256SUMS`,
 the URLs and sizes in [src/core/model_assets.rs](../src/core/model_assets.rs) and
 `MODELS_RELEASE` in the workflow. Leave older prereleases in place so older tags still
 build.

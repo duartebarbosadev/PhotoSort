@@ -622,6 +622,8 @@ pub(super) struct PrepNote {
 fn model_name(kind: &str) -> &str {
     match kind {
         "dinov2" => "similarity",
+        "dinov2_landscape" | "dinov2_portrait" => "same subject",
+        "person_reid" => "person matching",
         "aesthetic" => "aesthetic scoring",
         "face_detector" => "face detection",
         "face_landmarks" => "face landmarks",

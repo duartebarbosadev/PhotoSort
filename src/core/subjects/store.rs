@@ -1,5 +1,5 @@
 //! Shared model evidence, keyed by source fingerprint and model recipe.
-use super::{DenseEmbedding, Evidence, Pair};
+use super::{DenseEmbedding, Evidence, Pair, Patches, People};
 use crate::core::cache_record as codec;
 use crate::core::faces::Faces;
 use anyhow::Result;
@@ -367,16 +367,43 @@ impl Store {
         );
         self.write(key, Kind::Persons, &value)
     }
+    /// Where a photo's parts are kept, from its subject evidence key: the
+    /// same photo seen by the same model.
+    pub fn patches_key(subject: &str) -> String {
+        blake3::hash(format!("subject-patches:{}:{subject}", super::patches::RECIPE).as_bytes())
+            .to_hex()
+            .to_string()
+    }
+    pub fn patches(&self, key: &str) -> Option<Patches> {
+        self.read(key, Kind::Patches, Patches::valid)
+    }
+    pub fn put_patches(&self, key: &str, value: &Patches) -> Result<()> {
+        anyhow::ensure!(value.valid(), "Invalid subject parts");
+        self.write(key, Kind::Patches, value)
+    }
+    /// Where a photo's people are kept, from its subject evidence key.
+    pub fn people_key(subject: &str) -> String {
+        blake3::hash(format!("subject-people:{}:{subject}", super::people::RECIPE).as_bytes())
+            .to_hex()
+            .to_string()
+    }
+    pub fn people(&self, key: &str) -> Option<People> {
+        self.read(key, Kind::People, People::valid)
+    }
+    pub fn put_people(&self, key: &str, value: &People) -> Result<()> {
+        anyhow::ensure!(value.valid(), "Invalid people evidence");
+        self.write(key, Kind::People, value)
+    }
     /// One pair inside the first photo's `pairs` record.
     pub fn pair_id(a: &str, b: &str, ta: Option<i64>, tb: Option<i64>) -> [u8; 32] {
-        *blake3::hash(format!("subject-pair-v2:{a}:{b}:{ta:?}:{tb:?}").as_bytes()).as_bytes()
+        *blake3::hash(format!("subject-pair-v4:{a}:{b}:{ta:?}:{tb:?}").as_bytes()).as_bytes()
     }
     /// The same-subject verdicts `first` has with later photos; empty when
     /// none were kept. Read once per grouping and then held in memory, so the
     /// record is not pinned.
     pub fn pairs(&self, first: &str) -> Verdicts<Pair> {
         self.verdicts(
-            format!("subject-pairs-v2:{first}"),
+            format!("subject-pairs-v4:{first}"),
             Kind::Pairs,
             Self::valid_pair,
             Verdicts::<Pair>::KEPT_UNUSED,
@@ -393,6 +420,8 @@ impl Store {
         ]
         .iter()
         .all(|v| v.is_finite())
+            && p.instance.is_none_or(|v| (0.0..=1.0).contains(&v))
+            && p.people.is_none_or(|v| (-1.0..=1.0).contains(&v))
     }
     /// The verdicts `first` has with later photos that were not among its
     /// nearest: judged when two groups could merge only if they were
@@ -402,7 +431,7 @@ impl Store {
     /// every verdict it holds.
     pub fn merge_pairs(&self, first: &str) -> Verdicts<Pair> {
         self.verdicts(
-            format!("subject-merge-pairs-v2:{first}"),
+            format!("subject-merge-pairs-v4:{first}"),
             Kind::Pairs,
             Self::valid_pair,
             Verdicts::<Pair>::KEPT,
@@ -616,6 +645,8 @@ mod tests {
             complete: true,
             geometry: Geometry::default(),
             time_delta_seconds: None,
+            instance: None,
+            people: None,
             confidence: 0.7,
             accepted: true,
             reason: String::new(),
