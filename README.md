@@ -139,6 +139,9 @@ All analysis runs on your computer, with no account. Every step also works by ha
 - **Faces and closed eyes** (Organize, Easy Delete, Pick Best): MediaPipe face models, and
   OpenCV's SFace to recognize the same person across photos.
 - **Best shot** (Pick Best): an aesthetic model, combined with sharpness and open eyes.
+- **People and Same subject** (Pick Best): Megvii's YOLOX finds the people in each photo, also
+  seen from behind, and Tencent Youtu Lab's YoutuReID (from OpenCV Zoo) tells two people apart
+  without their faces.
 - **Rotation** (Fix Rotation): [deep-image-orientation-detection](https://github.com/duartebarbosadev/deep-image-orientation-detection).
 - Blur, exposure and exact duplicates use plain image measurements, not AI.
 

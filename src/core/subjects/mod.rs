@@ -5,11 +5,15 @@ pub use candidates::{candidates, candidates_with};
 mod extraction;
 mod geometry;
 pub mod grouping;
+mod patches;
+pub mod people;
 mod policy;
 pub mod store;
 pub use extraction::DenseEmbedding;
 pub use geometry::verify_geometry;
-pub use policy::{ANGLE_WINDOW_SECONDS, Pair, Rule, Strictness, verify_pair};
+pub use patches::Patches;
+pub use people::People;
+pub use policy::{ANGLE_WINDOW_SECONDS, MOMENT_SECONDS, Pair, Rule, Strictness, verify_pair};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 

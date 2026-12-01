@@ -1,5 +1,6 @@
 use photosort::core::subjects::{
-    Artifact, Geometry, Pair, Rule, Strictness, candidates, clusters, verify_geometry, verify_pair,
+    Artifact, Geometry, MOMENT_SECONDS, Pair, Patches, People, Rule, Strictness, candidates,
+    clusters, verify_geometry, verify_pair,
 };
 use serde::Deserialize;
 use std::{cell::Cell, collections::BTreeMap};
@@ -257,7 +258,8 @@ fn dense_pooling_matches_python_on_square_irregular_and_zero_patch_grids() {
 #[test]
 fn same_subject_joins_another_framing_taken_soon_after_that_similar_keeps_apart() {
     // Two framings of one tower at night, eight minutes apart, as the
-    // sample photos measured: unlike enough that Similar keeps them apart.
+    // sample photos measured: unlike enough that Similar keeps them apart,
+    // and their parts match one to one.
     let framing = Pair {
         subject_similarity: 0.60,
         face_similarity: None,
@@ -265,6 +267,8 @@ fn same_subject_joins_another_framing_taken_soon_after_that_similar_keeps_apart(
         complete: true,
         geometry: Geometry::default(),
         time_delta_seconds: Some(475.0),
+        instance: Some(0.33),
+        people: None,
         confidence: 0.58,
         accepted: false,
         reason: String::new(),
@@ -277,6 +281,10 @@ fn same_subject_joins_another_framing_taken_soon_after_that_similar_keeps_apart(
     ] {
         assert!(!accepted(Rule::Similar(strictness), &framing));
         assert!(accepted(Rule::SameSubject(strictness), &framing));
+        assert!(!Rule::Similar(strictness).needs_evidence(&Pair {
+            instance: None,
+            ..framing.clone()
+        }));
     }
     let standard = Rule::SameSubject(Strictness::Standard);
     // A subject shot again as the light changes, as a beach umbrella in
@@ -285,10 +293,57 @@ fn same_subject_joins_another_framing_taken_soon_after_that_similar_keeps_apart(
         subject_similarity: 0.55,
         scene_similarity: 0.851,
         time_delta_seconds: Some(1620.0),
+        instance: Some(0.22),
         ..framing.clone()
     };
     assert!(!accepted(Rule::Similar(Strictness::Standard), &relit));
     assert!(accepted(standard, &relit));
+    // Another building of the same temple ten minutes on reads as alike as
+    // a whole, but its parts do not match: not the same subject.
+    let neighbour = Pair {
+        scene_similarity: 0.895,
+        time_delta_seconds: Some(636.0),
+        instance: Some(0.18),
+        ..framing.clone()
+    };
+    assert!(!accepted(standard, &neighbour));
+    // Until its parts are matched it is held back, and asks for them.
+    let unmatched = Pair {
+        instance: None,
+        ..neighbour.clone()
+    };
+    assert!(!accepted(standard, &unmatched));
+    assert!(standard.needs_evidence(&standard.classify(&unmatched)));
+    // Reframed or zoomed within a moment, the parts are not asked for.
+    let reframed = Pair {
+        time_delta_seconds: Some(MOMENT_SECONDS),
+        ..unmatched
+    };
+    assert!(accepted(standard, &reframed));
+    assert!(!standard.needs_evidence(&standard.classify(&reframed)));
+    // Two people taking turns on one spot read alike as a whole: their
+    // people are asked for, and plainly different people stay apart.
+    assert!(standard.needs_people(&standard.classify(&reframed)));
+    let turns = Pair {
+        people: Some(0.35),
+        ..reframed.clone()
+    };
+    assert!(!accepted(standard, &turns));
+    let same_person = Pair {
+        people: Some(0.6),
+        ..reframed.clone()
+    };
+    assert!(accepted(standard, &same_person));
+    // The same picture again keeps its people, and beyond a moment the parts
+    // decide alone.
+    let again = Pair {
+        subject_similarity: 0.95,
+        scene_similarity: 0.95,
+        confidence: 0.95,
+        ..reframed.clone()
+    };
+    assert!(!standard.needs_people(&standard.classify(&again)));
+    assert!(!standard.needs_people(&standard.classify(&framing)));
     // The same picture an hour on is another moment, not another angle.
     let later = Pair {
         time_delta_seconds: Some(3600.0),
@@ -307,4 +362,65 @@ fn same_subject_joins_another_framing_taken_soon_after_that_similar_keeps_apart(
         ..framing
     };
     assert!(!accepted(standard, &unrelated));
+}
+
+#[test]
+fn parts_match_one_subject_seen_again_but_not_another_of_its_kind() {
+    // A grid of patch tokens, 8 by 6, each mostly its own direction with a
+    // shared "kind of scene" direction mixed in.
+    let token = |seed: usize, kind: f32| {
+        let mut token = vec![0.0f32; 384];
+        token[seed % 384] = 1.0;
+        token[(seed * 7 + 3) % 384] += 0.5;
+        token[383] += kind;
+        token
+    };
+    let photo = |offset: usize, kind: f32| -> Vec<f32> {
+        (0..48).flat_map(|i| token(i + offset, kind)).collect()
+    };
+    let subject = Patches::from_tokens(&photo(0, 0.4), 8, 6).unwrap();
+    // The same subject again, in other light: the same parts, scaled.
+    let relit: Vec<f32> = photo(0, 0.4).iter().map(|v| v * 0.3).collect();
+    let relit = Patches::from_tokens(&relit, 8, 6).unwrap();
+    // Another subject of the same kind: other parts, the same shared mix.
+    let other = Patches::from_tokens(&photo(200, 0.4), 8, 6).unwrap();
+    assert!(subject.valid() && relit.valid() && other.valid());
+    assert_eq!(subject.matched(&relit), 1.0);
+    assert_eq!(subject.matched(&other), 0.0);
+    assert!(Patches::from_tokens(&photo(0, 0.4)[..384 * 47], 8, 6).is_err());
+
+    // People: each photo's largest person against whoever looks most like
+    // them in the other, so a passer-by in one photo does not count.
+    let person = |seed: usize| {
+        let mut v = vec![0.0f32; 768];
+        v[seed] = 1.0;
+        v[seed + 1] = 0.5;
+        v
+    };
+    let model = || "model".to_string();
+    let her = People::new(model(), vec![person(10)]);
+    let her_and_passer_by = People::new(model(), vec![person(10), person(500)]);
+    let him = People::new(model(), vec![person(300)]);
+    assert!(her.alike(&her_and_passer_by).unwrap() > 0.99);
+    assert!(her.alike(&him).unwrap() < 0.01);
+    // Nobody to tell apart, or described by another model.
+    assert_eq!(her.alike(&People::new(model(), Vec::new())), Some(1.0));
+    assert_eq!(
+        her.alike(&People::new("other".into(), vec![person(10)])),
+        None
+    );
+
+    // The model sees the photo's centre at the input's shape, by orientation.
+    assert_eq!(
+        Patches::input_for(6000, 4000),
+        ([0, 0, 6000, 4000], Patches::LANDSCAPE)
+    );
+    assert_eq!(
+        Patches::input_for(4000, 3000),
+        ([0, 167, 4000, 2666], Patches::LANDSCAPE)
+    );
+    assert_eq!(
+        Patches::input_for(3000, 4000),
+        ([167, 0, 2666, 4000], Patches::PORTRAIT)
+    );
 }

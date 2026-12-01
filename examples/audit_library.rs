@@ -34,6 +34,7 @@ fn run(
     let deadline = Instant::now() + Duration::from_secs(1800);
     let mut values = BTreeMap::new();
     let mut groups = Value::Null;
+    let mut same_subject = Value::Null;
     let mut errors = BTreeMap::new();
     let names: HashMap<MediaId, String> = media
         .iter()
@@ -89,6 +90,20 @@ fn run(
                         .collect::<BTreeMap<_, _>>(),
                 )?;
             }
+            Event::SameSubjectGroups {
+                run,
+                groups: labels,
+            } if run == accepted => {
+                same_subject = match labels {
+                    Ok(labels) => serde_json::to_value(
+                        labels
+                            .iter()
+                            .map(|(id, g)| (names[id].clone(), *g))
+                            .collect::<BTreeMap<_, _>>(),
+                    )?,
+                    Err(error) => json!({ "error": error }),
+                };
+            }
             Event::MixedGroups { run, labels } if run == accepted => {
                 groups = serde_json::to_value(
                     labels
@@ -113,7 +128,7 @@ fn run(
                 );
                 return Ok((
                     stats,
-                    json!({"photos":values,"groups":groups,"errors":errors}),
+                    json!({"photos":values,"groups":groups,"same_subject":same_subject,"errors":errors}),
                 ));
             }
             _ => {}

@@ -7,18 +7,19 @@ each file, and the app verifies against it.
 Large ONNX weights and native runtime libraries are not stored in Git (see `.gitignore`).
 A fresh clone gets them in one of four ways:
 
-- **In the app.** Menu → AI models downloads all seven models: DINOv2, SFace and orientation
-  from their pinned upstream files, and the aesthetic and MediaPipe exports from this
-  repository's `models-2` prerelease. Downloads stream into private temporary files and are
-  installed only after their exact size and SHA-256 match. Nothing is downloaded
+- **In the app.** Menu → AI models downloads all nine models: DINOv2, SFace, YOLOX and
+  orientation from their pinned upstream files, and the aesthetic, MediaPipe and person matching
+  exports from this repository's `models-4` prerelease. Downloads stream into private temporary
+  files and are installed only after their exact size and SHA-256 match. Nothing is downloaded
   automatically.
 - **Import.** The same panel imports a prepared ONNX file and verifies it against
   `SHA256SUMS` (for example, from another copy of a full app bundle).
-- **Download the converted exports.** The aesthetic and MediaPipe files that release
-  builds ship are assets of the
-  [`models-2` prerelease](https://github.com/duartebarbosadev/PhotoSort/releases/tag/models-2);
+- **Download the converted exports.** The aesthetic, MediaPipe and person matching files that
+  release builds ship are assets of the
+  [`models-4` prerelease](https://github.com/duartebarbosadev/PhotoSort/releases/tag/models-4);
   check them with `shasum -a 256 -c --ignore-missing SHA256SUMS` from `resources/`.
-- **Recreate.** The aesthetic and MediaPipe exports can be rebuilt with the recipes below.
+- **Recreate.** The aesthetic and MediaPipe exports can be rebuilt with the recipes below, and
+  the person matching file with the one in [Person matching model](#person-matching-model).
 
 ONNX Runtime is a separate download; see [ONNX Runtime](#onnx-runtime).
 
@@ -31,6 +32,7 @@ ONNX Runtime is a separate download; see [ONNX Runtime](#onnx-runtime).
 | `models/face_blendshapes.onnx` | MediaPipe `face_blendshapes.tflite` from the same `face_landmarker.task` (52 expression scores from 146 Face Mesh points); `scripts/convert_blendshapes.py` with TensorFlow 2.16.2 and tf2onnx 1.16.1, opset 17, explicit convolution pads; verified against TFLite within 3e-6 | Apache-2.0 (MediaPipe) |
 | `models/face_recognition_sface.onnx` | OpenCV Zoo `face_recognition_sface_2021dec.onnx`, unmodified (see below) | Apache-2.0; `licenses/APACHE-2.0.txt` |
 | `models/person_detector.onnx` | YOLOX-nano `yolox_nano.onnx` from the YOLOX 0.1.1rc0 release, unmodified (see below) | Apache-2.0; `licenses/APACHE-2.0.txt` |
+| `models/person_reid.onnx` | OpenCV Zoo YoutuReID `person_reid_youtu_2021nov.onnx` stored in half precision with `scripts/convert_person_reid.py` (see below) | Apache-2.0; `licenses/APACHE-2.0.txt` |
 | `runtime/libonnxruntime.dylib` | ONNX Runtime 1.29.0 shared library, unmodified from the official macOS arm64 release archive (see below) | MIT; `licenses/ONNXRUNTIME-MIT.txt` |
 | `runtime/onnxruntime.dll`, `runtime/onnxruntime_providers_shared.dll` | ONNX Runtime 1.29.0, unmodified from the official Windows x64 release archive (see below) | MIT; `licenses/ONNXRUNTIME-MIT.txt` |
 | `locations.tsv` | 155,210 latitude/longitude/country/region/city records converted from reverse_geocode 1.6.6's GeoNames dataset | GeoNames CC BY 4.0, `licenses/GEONAMES-CC-BY-4.0.txt`; reverse_geocode package LGPL |
@@ -58,7 +60,7 @@ source of the shipped file, which is the pinned upstream revision plus
 `scripts/export_aesthetic.py`, `examples/fold_model.rs` and
 `scripts/transpose_gemm_weights.py`. A release that cannot meet those terms should leave the model
 out; Pick Best then ranks without aesthetic scores. The same terms cover the copy that the
-app downloads from the `models-2` prerelease, whose notes name the licence; the model panel
+app downloads from the `models-4` prerelease, whose notes name the licence; the model panel
 states it beside the download.
 
 PhotoSort links Exiv2, which is GPL-2.0-or-later (see
@@ -163,6 +165,35 @@ Only its person class is read (`src/core/persons.rs`): the photo is letterboxed 
 people Pick Best's people filter counts, seen from any side, where the face detector finds faces only.
 The pinned file can be restored from
 https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_nano.onnx.
+
+## Person matching model
+
+`models/person_reid.onnx` is OpenCV Zoo's YoutuReID person re-identification model (provided by
+Tencent Youtu Lab) at revision `953d93cef45b6532d5fcdced815e6b5dae898d93`,
+`person_reid_youtu_2021nov.onnx`, 106,878,407 bytes, SHA-256
+`0579683334d4b9440221606dcb461656dd0dc64143b18f48faedaced9b4f580d`.
+[Upstream model and Apache-2.0 license](https://github.com/opencv/opencv_zoo/tree/953d93cef45b6532d5fcdced815e6b5dae898d93/models/person_reid_youtureid):
+the folder's README licenses all its files under Apache 2.0. It does not name the data the model
+was trained on; person re-identification models are commonly trained on research datasets with
+their own terms, so distributors should review that question for their use.
+
+`scripts/convert_person_reid.py` stores its weights and arithmetic in float16 with
+onnxconverter-common 1.16.0 (onnx 1.23.2, onnxruntime 1.32.0, numpy 2.5.5), keeping float32
+input and output, and writes the file only after ONNX Runtime gives the same 768-value
+descriptors as the original (cosine at least 0.9999). The result is 53,466,391 bytes; two runs
+give the same SHA-256. It is published as `person_reid.onnx` on the `models-4` prerelease.
+
+The app crops each person the person detector counts, resizes the crop to 128x256 RGB with
+ImageNet normalization, and compares descriptors by cosine (`src/core/subjects/people.rs`).
+Pick Best needs it, like the person detector.
+
+The pinned source can be restored from
+https://media.githubusercontent.com/media/opencv/opencv_zoo/953d93cef45b6532d5fcdced815e6b5dae898d93/models/person_reid_youtureid/person_reid_youtu_2021nov.onnx
+and converted with:
+
+```sh
+python scripts/convert_person_reid.py person_reid_youtu_2021nov.onnx resources/models/person_reid.onnx
+```
 
 ## Orientation model
 
