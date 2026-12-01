@@ -2203,6 +2203,8 @@ impl PhotoSortApp {
         for &id in &rotate {
             crate::core::rotation::set_turns(&mut self.decisions, id, 0);
         }
+        // Taken back by hand: Accept all suggestions leaves them as they are.
+        self.rotation_review.decided_by_hand(rotate.iter().copied());
         for &id in &rate {
             if let Some(decision) = self.decisions.get_mut(&id) {
                 decision.rating = None;
