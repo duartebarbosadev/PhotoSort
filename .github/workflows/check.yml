@@ -91,11 +91,8 @@ jobs:
       - run: python -B -m unittest discover -s scripts -p 'test_package_windows.py'
       - run: cargo nextest run --locked --lib --bins --tests --no-fail-fast
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      # The adapter's own tests link GStreamer's GLib directly, without the app's delay-load.
-      - run: |
-          $env:PATH = "C:\Program Files\gstreamer\1.0\msvc_x86_64\bin;$env:PATH"
-          cargo test --locked -p photosort-imaging-vips
-          if ($LASTEXITCODE -ne 0) { throw 'adapter tests failed' }
+      # Without GStreamer on PATH, as on a developer's PC: the adapter's tests find its GLib.
+      - run: cargo test --locked -p photosort-imaging-vips
   linux:
     name: Linux
     timeout-minutes: 60

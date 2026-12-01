@@ -128,6 +128,9 @@ fn error_text(error: &[u8]) -> Error {
 static INIT: OnceLock<Result<(), Error>> = OnceLock::new();
 fn initialize() -> Result<(), Error> {
     INIT.get_or_init(|| {
+        // The application points Windows at GStreamer's GLib itself (see build.rs).
+        #[cfg(all(test, windows))]
+        tests::locate_glib();
         let mut error = [0u8; 2048];
         // SAFETY: the writable error buffer remains alive for the native call.
         let result = unsafe { photosort_vips_init(error.as_mut_ptr().cast(), error.len()) };
