@@ -585,7 +585,16 @@ fn model_panel_groups_models_and_links_every_source() {
         assert!(Instant::now() < until);
         std::thread::sleep(Duration::from_millis(1));
     }
-    let state = app.runtime.model_assets.state();
+    let mut state = app.runtime.model_assets.state();
+    // The runtime is looked for machine-wide (the checkout's resources, beside
+    // the executable, ORT_DYLIB_PATH), not under the test's folder; this test
+    // is about a computer without one.
+    Arc::make_mut(state.snapshot.as_mut().unwrap()).runtime = None;
+    // An NVIDIA driver adds the GPU support card: one more Missing and link.
+    let gpu = usize::from(
+        model_assets::runtime::info(model_assets::runtime::Package::Cuda).is_some()
+            && model_assets::runtime::nvidia_driver_present(),
+    );
     let ctx = egui::Context::default();
     theme_install(&ctx);
     ctx.enable_accesskit();
@@ -628,9 +637,10 @@ fn model_panel_groups_models_and_links_every_source() {
         assert!(labels.iter().any(|l| l == group), "{group}: {labels:?}");
     }
     assert_eq!(labels.iter().filter(|l| *l == "Needed now").count(), 2);
-    assert_eq!(labels.iter().filter(|l| *l == "Missing").count(), 8);
+    assert_eq!(labels.iter().filter(|l| *l == "Missing").count(), 8 + gpu);
     let runtime = model_assets::runtime::info(model_assets::runtime::Package::Cpu);
     // Every model downloads from its pinned file; Import stays in Details.
+    // GPU support's download is in GB, so it is not among these.
     let count = |pred: &dyn Fn(&str) -> bool| labels.iter().filter(|l| pred(l)).count();
     let total = model_assets::ALL.len() + usize::from(runtime.is_some());
     assert_eq!(
@@ -649,7 +659,11 @@ fn model_panel_groups_models_and_links_every_source() {
         .iter()
         .filter(|(role, _)| *role == egui::accesskit::Role::Link)
         .count();
-    assert_eq!(links, model_assets::ALL.len() + 1, "and the runtime's");
+    assert_eq!(
+        links,
+        model_assets::ALL.len() + 1 + gpu,
+        "and the runtime's"
+    );
     for asset in model_assets::ALL {
         assert!(asset.page.starts_with("https://"));
         let name = format!("Source page for {}", asset.title);
