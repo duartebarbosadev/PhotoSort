@@ -3,6 +3,27 @@ use image::{ImageEncoder, Rgba, RgbaImage};
 use std::{fs::File, sync::atomic::AtomicUsize};
 #[path = "tiff_fixture.rs"]
 mod tiff_fixture;
+/// Windows: GLib is delay-loaded (see build.rs), so point Windows at GStreamer's, as
+/// `core::playback::locate_runtime` does for the application, before libvips starts.
+#[cfg(windows)]
+pub(super) fn locate_glib() {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn SetDllDirectoryW(path: *const u16) -> i32;
+    }
+    let root = std::env::var_os("GSTREAMER_1_0_ROOT_MSVC_X86_64")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Program Files\gstreamer\1.0\msvc_x86_64"));
+    let bin = root.join("bin");
+    let wide: Vec<u16> = bin.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: the string is NUL-terminated and outlives the call.
+    assert!(
+        unsafe { SetDllDirectoryW(wide.as_ptr()) } != 0,
+        "Could not use GStreamer's GLib in {}",
+        bin.display()
+    );
+}
 fn rgba(image: Image) -> Vec<u8> {
     match image.pixels {
         Pixels::U8(pixels) => pixels,

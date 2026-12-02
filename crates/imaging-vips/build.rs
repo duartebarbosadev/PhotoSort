@@ -265,6 +265,14 @@ mod msvc {
             .compile("photosort_glib_data");
         println!("cargo:rustc-link-lib=static:+whole-archive=photosort_glib_data");
         modules.link();
+        // This crate's own test programs delay-load GLib like the application does (see
+        // the root build.rs), so they start without GStreamer on PATH; the tests point
+        // Windows at it before libvips starts. These arguments reach only this package's
+        // own programs, not the application.
+        for dll in ["gobject-2.0-0.dll", "glib-2.0-0.dll", "gio-2.0-0.dll"] {
+            println!("cargo:rustc-link-arg=/DELAYLOAD:{dll}");
+        }
+        println!("cargo:rustc-link-arg=delayimp.lib");
     }
 
     #[derive(Clone, Copy, PartialEq)]
