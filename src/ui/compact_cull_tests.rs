@@ -838,3 +838,40 @@ fn a_folder_clicked_in_the_navigator_scrolls_the_bottom_filmstrip() {
     assert!(!strip(&mut app));
     app.runtime.shutdown();
 }
+
+#[test]
+fn the_review_bar_is_one_row_until_it_moves_a_whole_group_to_the_next() {
+    let (_temp, mut app) = fixture();
+    app.review = true;
+    app.navigator.enabled = false;
+    app.inspector = false;
+    app.active = Some(app.media[0].id);
+    let ctx = egui::Context::default();
+    theme_install(&ctx);
+    ctx.enable_accesskit();
+    let rows = |app: &mut PhotoSortApp, width: f32| {
+        let nodes = rendered(app, &ctx, egui::vec2(width, 900.));
+        ["Rate 1 star", "Rate 5 stars", "Fit", "Zoom"].map(|label| {
+            nodes
+                .iter()
+                .find(|(l, _)| l == label)
+                .unwrap_or_else(|| panic!("{label} at {width}: {nodes:?}"))
+                .1
+                .center()
+                .y
+                .round()
+        })
+    };
+    let [first, fifth, fit, zoom] = rows(&mut app, 1440.);
+    assert!(
+        first == fifth && fifth == fit && fit == zoom,
+        "{first} {fit}"
+    );
+    // Narrow: the view controls start the next row together; the stars stay
+    // on theirs.
+    let [first, fifth, fit, zoom] = rows(&mut app, 480.);
+    assert_eq!(first, fifth);
+    assert_eq!(fit, zoom);
+    assert!(fit > first, "{first} {fit}");
+    app.runtime.shutdown();
+}
