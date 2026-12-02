@@ -463,9 +463,11 @@ impl PhotoSortApp {
                 // are switched by a click on the photo, as these are too.
                 // In a group or card nobody has decided yet they say
                 // so, not Keep: nothing is chosen until the user does.
+                // A press sends that photo to Trash and keeps the others.
                 let undecided = self.panel_undecided();
                 for (side, id) in ids.iter().enumerate().take(9) {
-                    let keep = (!undecided).then(|| !self.decision(*id).rejected);
+                    let kept = !self.decision(*id).rejected;
+                    let keep = (!undecided).then_some(kept);
                     let name = format!(
                         "Photo {}: {}",
                         side + 1,
@@ -480,12 +482,13 @@ impl PhotoSortApp {
                         egui::WidgetType::Button,
                         &name,
                     )
+                    .on_hover_text(super::review_card::keep_text(kept, side))
                     .clicked()
                     {
                         if self.step == Step::EasyDelete {
-                            self.keep_delete_candidate(side);
+                            self.press_delete_candidate(side);
                         } else {
-                            self.keep_pick(*id);
+                            self.press_pick(*id);
                         }
                     }
                 }
@@ -1560,10 +1563,10 @@ impl PhotoSortApp {
             self.slot_stars(ui, rect, id);
         }
         if pan.is_none() && response.clicked() && self.step == Step::EasyDelete {
-            self.keep_delete_candidate(slot as usize);
+            self.press_delete_candidate(slot as usize);
         }
         if pan.is_none() && response.clicked() && self.step == Step::PickBest {
-            self.keep_pick(id);
+            self.press_pick(id);
         }
         if response.clicked() {
             self.pending_bookmark = None;

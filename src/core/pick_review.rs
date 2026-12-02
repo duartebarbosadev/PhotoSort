@@ -268,12 +268,6 @@ impl Review {
             update_trash(decisions, [(id, kept(decisions, id))]);
         }
     }
-    /// Keeps only this photo of its group.
-    pub fn keep_only(&self, id: MediaId, decisions: &mut HashMap<MediaId, Decision>) {
-        if let Some(cluster) = self.cluster_of(id) {
-            update_trash(decisions, cluster.ordered.iter().map(|o| (*o, *o != id)));
-        }
-    }
     /// The one photo still kept in each group whose others are all marked
     /// for Trash: marking it too would send the whole group there.
     pub fn last_kept(&self, decisions: &HashMap<MediaId, Decision>) -> HashSet<MediaId> {
@@ -838,8 +832,8 @@ mod tests {
         review.toggle(MediaId(3), &mut decisions);
         assert!(!review.changed(0, &decisions));
         // Undo puts any change back to the suggestion.
-        review.keep_only(MediaId(1), &mut decisions);
-        assert_eq!(trashed(&decisions), vec![2, 3]);
+        review.toggle(MediaId(1), &mut decisions);
+        assert_eq!(trashed(&decisions), vec![3]);
         assert!(review.changed(0, &decisions));
         review.accept(&[0], &HashSet::new(), &mut decisions);
         assert_eq!(trashed(&decisions), vec![1, 3]);

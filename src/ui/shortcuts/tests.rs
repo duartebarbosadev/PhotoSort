@@ -817,17 +817,17 @@ fn guided_keys_match_their_cards_and_trash_keys_only_mark_where_marks_show() {
     }]);
     app.delete_current = Some(MediaId(1));
     app.delete_panel = true;
-    // 3 keeps the third and sends the others to Trash; then 4 brings the
-    // fourth back.
+    // 3 sends the third to Trash and keeps the others; then 4 sends the
+    // fourth too.
     let marked = |app: &PhotoSortApp| {
         (1..=4)
             .map(|n| app.decision(MediaId(n)).rejected)
             .collect::<Vec<_>>()
     };
     press(&mut app, egui::Key::Num3);
-    assert_eq!(marked(&app), [true, true, false, true]);
+    assert_eq!(marked(&app), [false, false, true, false]);
     press(&mut app, egui::Key::Num4);
-    assert_eq!(marked(&app), [true, true, false, false]);
+    assert_eq!(marked(&app), [false, false, true, true]);
     // The card shows none of its photos as the active one, so it has no
     // toolbar stars, and the rating and rotation keys change no photo.
     let rate = |app: &mut PhotoSortApp| {

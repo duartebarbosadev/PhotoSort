@@ -52,7 +52,7 @@ fn a_new_analysis_never_touches_staged_choices() {
 fn undo_and_accept_all_restore_the_suggestions() {
     let r = review(vec![cluster(1, &[1, 2, 3]), cluster(2, &[4, 5])]);
     let mut d = HashMap::new();
-    r.keep_only(id(1), &mut d);
+    r.toggle(id(3), &mut d);
     r.toggle(id(5), &mut d);
     assert_eq!(r.changed_count(&[0, 1], &d), 2);
     r.accept(&[0], &Default::default(), &mut d);

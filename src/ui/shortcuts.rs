@@ -253,7 +253,7 @@ impl PhotoSortApp {
             [id] if toggle || !self.decision(*id).rejected => self.reject(*id),
             [_] => {}
             _ => self.set_status(
-                "This card has several photos: click the one to keep, or open the card, press F, then D to send the one shown to Trash"
+                "This card has several photos: click one or press its number to send it to Trash, or open the card, press F, then D for the one shown"
                     .into(),
             ),
         }
@@ -297,7 +297,7 @@ impl PhotoSortApp {
                     && !repeat
                     && let Some(slot) = digit
                 {
-                    self.keep_pick_slot(slot);
+                    self.press_pick_slot(slot);
                 }
             }
             // In focus the arrows flip between the group's photos.
@@ -338,7 +338,7 @@ impl PhotoSortApp {
         match pressed {
             _ if photo.is_some() => {
                 if decides && let Some(photo) = photo {
-                    self.keep_delete_candidate(photo - 1);
+                    self.press_delete_candidate(photo - 1);
                 }
             }
             egui::Key::U if modifiers.shift && repeat => {}
