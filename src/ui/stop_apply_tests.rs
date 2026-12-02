@@ -475,8 +475,8 @@ fn retry_from_the_dialog(app: &mut PhotoSortApp, ctx: &egui::Context) {
 
 /// Two moves were left unfinished. Retry runs them and is stopped after the
 /// first; a second Retry finishes. While Retry works the page says so
-/// instead of "did not finish"; what is left is one number in the status
-/// bar, on the card and in the list; and a Retry that finishes ends with
+/// instead of "did not finish"; what is left is one number on the top bar's
+/// button, on the card and in the list, and the status bar does not repeat it; and a Retry that finishes ends with
 /// what it did, not with "Nothing to apply yet".
 #[test]
 fn retry_shows_it_is_running_counts_what_is_left_once_and_ends_with_a_result() {
@@ -489,17 +489,17 @@ fn retry_shows_it_is_running_counts_what_is_left_once_and_ends_with_a_result() {
     app.retry_plan = app.plan.clone();
     let left = |app: &mut PhotoSortApp| {
         let unfinished = app.unfinished().unwrap();
-        (unfinished.status(), unfinished.sentence())
+        (unfinished.label(), unfinished.sentence())
     };
     assert_eq!(
         left(&mut app),
         (
-            "2 unfinished changes · Review changes to resolve".to_owned(),
+            "Resolve 2 unfinished changes".to_owned(),
             "2 changes did not finish. Retry the rest, choose another destination or discard them."
                 .to_owned()
         )
     );
-    // The Review tab in the footer says that number too.
+    // The top bar's button counts what is left.
     assert_eq!(app.staged_change_count(), 2);
     let shown = page(&mut app, &ctx);
     assert!(
@@ -520,9 +520,18 @@ fn retry_shows_it_is_running_counts_what_is_left_once_and_ends_with_a_result() {
     settle(&mut app);
     // One photo moved and one is left: the same count everywhere.
     assert_eq!(app.retry_plan.as_ref().unwrap().actions.len(), 1);
-    let (status, sentence) = left(&mut app);
-    assert_eq!(status, "1 unfinished change · Review changes to resolve");
-    assert_eq!(app.status, status);
+    let (label, sentence) = left(&mut app);
+    assert_eq!(label, "Resolve 1 unfinished change");
+    assert!(!app.status.contains("unfinished change"), "{}", app.status);
+    // On another step the top bar's button says it, under its own name.
+    app.step = Step::Cull;
+    let bar: Vec<String> = texts(&mut app, &ctx, Vec::new(), |app, ui| app.header(ui))
+        .into_iter()
+        .map(|(text, _)| text)
+        .collect();
+    app.step = Step::Review;
+    assert!(bar.contains(&label), "{bar:?}");
+    assert!(!bar.iter().any(|t| t.starts_with("Review 1")), "{bar:?}");
     assert_eq!(app.staged_change_count(), 1);
     assert_eq!(
         sentence,

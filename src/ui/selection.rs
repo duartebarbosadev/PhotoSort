@@ -362,7 +362,7 @@ impl PhotoSortApp {
         }
         self.review = true;
     }
-    /// Review from the grid compares a 2–9 photo selection directly.
+    /// The Viewer from the grid compares a 2–9 photo selection directly.
     pub(super) fn open_review(&mut self) {
         if self.step == Step::Cull
             && !self.review

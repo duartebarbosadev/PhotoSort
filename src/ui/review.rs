@@ -238,16 +238,21 @@ impl PhotoSortApp {
         let show_filmstrip = !side_strip && !beside_grid && ui.available_height() >= 360.0;
         let filmstrip_height = FILMSTRIP + 26.0 + if self.strip_names() { STRIP_NAME } else { 0.0 };
         let short = ui.ctx().content_rect().height() < 760.0;
+        // What the floating bar holds: a card of another size or one with
+        // stars gets a bar of its own width and height.
+        let stars = self.bar_stars_shown(active);
+        let shape = (compact, self.step, ids.len().min(10), stars);
         // The floating bar's height as last drawn: in a narrow panel its
-        // controls can wrap to a third row.
-        let bar_key = egui::Id::new(("review_bar_height", compact, self.step));
-        let controls_height =
-            ui.data(|d| d.get_temp::<f32>(bar_key))
-                .unwrap_or(match (compact, short) {
-                    (true, true) => 80.0,
-                    (true, false) => 100.0,
-                    (false, _) => 60.0,
-                });
+        // controls can wrap to another row. Beside a grid it is one row
+        // until the panel is too narrow for that.
+        let bar_key = egui::Id::new(("review_bar_height", shape));
+        let controls_height = ui.data(|d| d.get_temp::<f32>(bar_key)).unwrap_or(
+            match (compact && !beside_grid, short) {
+                (true, true) => 80.0,
+                (true, false) => 100.0,
+                (false, _) => 60.0,
+            },
+        );
         let height = (ui.available_height()
             - controls_height
             - if show_filmstrip {
@@ -406,80 +411,90 @@ impl PhotoSortApp {
         }
         let bar_top = ui.cursor().top();
         ui.add_space(S1);
-        floating_bar(
-            ui,
-            egui::Id::new(("review_bar", compact, self.step)),
-            |ui| {
-                use egui_phosphor::regular as icon;
-                const NAVIGATION: &str = "Hold Ctrl or Cmd to include marked photos";
-                if icon_button(
-                    ui,
-                    icon::CARET_LEFT,
-                    &format!("Previous photo · Up\n{NAVIGATION}"),
-                )
-                .clicked()
-                {
-                    self.navigate_selection(
-                        -1,
-                        false,
-                        ui.input(|i| i.modifiers.command || i.modifiers.ctrl),
+        // The bar's groups share one row, with a rule between them, and a
+        // narrow panel moves a whole group to the next row: never a lone star
+        // or the zoom slider apart from Fit. The bar keeps a width per number
+        // of rows, so neither a first frame of one long row nor a window made
+        // narrower leaves it wider than its rows.
+        let groups_key = egui::Id::new(("review_bar_groups", shape));
+        let rows = ui.data(|d| {
+            d.get_temp::<(Vec<f32>, Vec<f32>)>(groups_key)
+                .map_or(0, |(_, rows)| rows.len())
+        });
+        floating_bar(ui, egui::Id::new(("review_bar", shape, rows)), |ui| {
+            use egui_phosphor::regular as icon;
+            let mut groups = BarGroups::new(ui, groups_key);
+            const NAVIGATION: &str = "Hold Ctrl or Cmd to include marked photos";
+            if icon_button(
+                ui,
+                icon::CARET_LEFT,
+                &format!("Previous photo · Up\n{NAVIGATION}"),
+            )
+            .clicked()
+            {
+                self.navigate_selection(
+                    -1,
+                    false,
+                    ui.input(|i| i.modifiers.command || i.modifiers.ctrl),
+                );
+            }
+            if icon_button(
+                ui,
+                icon::CARET_RIGHT,
+                &format!("Next photo · Down\n{NAVIGATION}"),
+            )
+            .clicked()
+            {
+                self.navigate_selection(
+                    1,
+                    false,
+                    ui.input(|i| i.modifiers.command || i.modifiers.ctrl),
+                );
+            }
+            groups.end(ui);
+            // Fix Rotation's Rotate and its link are on the card.
+            let actions = self.step != Step::Rotation || !self.comparison.is_empty();
+            if actions {
+                groups.start(ui);
+            }
+            if matches!(self.step, Step::EasyDelete | Step::PickBest) {
+                // A Keep/Trash switch per photo, labelled with its number
+                // key. A long burst has more photos than keys: the rest
+                // are switched by a click on the photo, as these are too.
+                // In a group or card nobody has decided yet they say
+                // so, not Keep: nothing is chosen until the user does.
+                // A press sends that photo to Trash and keeps the others.
+                let undecided = self.panel_undecided();
+                for (side, id) in ids.iter().enumerate().take(9) {
+                    let kept = !self.decision(*id).rejected;
+                    let keep = (!undecided).then_some(kept);
+                    let name = format!(
+                        "Photo {}: {}",
+                        side + 1,
+                        match keep {
+                            None => "not decided",
+                            Some(true) => "Keep",
+                            Some(false) => "Trash",
+                        }
                     );
-                }
-                if icon_button(
-                    ui,
-                    icon::CARET_RIGHT,
-                    &format!("Next photo · Down\n{NAVIGATION}"),
-                )
-                .clicked()
-                {
-                    self.navigate_selection(
-                        1,
-                        false,
-                        ui.input(|i| i.modifiers.command || i.modifiers.ctrl),
-                    );
-                }
-                if matches!(self.step, Step::EasyDelete | Step::PickBest) {
-                    // A Keep/Trash switch per photo, labelled with its number
-                    // key. A long burst has more photos than keys: the rest
-                    // are switched by a click on the photo, as these are too.
-                    // In a group or card nobody has decided yet they say
-                    // so, not Keep: nothing is chosen until the user does.
-                    // A press sends that photo to Trash and keeps the others.
-                    let undecided = self.panel_undecided();
-                    for (side, id) in ids.iter().enumerate().take(9) {
-                        let kept = !self.decision(*id).rejected;
-                        let keep = (!undecided).then_some(kept);
-                        let name = format!(
-                            "Photo {}: {}",
-                            side + 1,
-                            match keep {
-                                None => "not decided",
-                                Some(true) => "Keep",
-                                Some(false) => "Trash",
-                            }
-                        );
-                        if named(
-                            ui.add(decision_button(side, keep)),
-                            egui::WidgetType::Button,
-                            &name,
-                        )
-                        .on_hover_text(super::review_card::keep_text(kept, side))
-                        .clicked()
-                        {
-                            if self.step == Step::EasyDelete {
-                                self.press_delete_candidate(side);
-                            } else {
-                                self.press_pick(*id);
-                            }
+                    if named(
+                        ui.add(decision_button(side, keep)),
+                        egui::WidgetType::Button,
+                        &name,
+                    )
+                    .on_hover_text(super::review_card::keep_text(kept, side))
+                    .clicked()
+                    {
+                        if self.step == Step::EasyDelete {
+                            self.press_delete_candidate(side);
+                        } else {
+                            self.press_pick(*id);
                         }
                     }
-                    divider(ui);
-                    if self.step == Step::EasyDelete {
-                        self.delete_undo_button(ui);
-                    } else {
-                        self.pick_undo_button(ui);
-                    }
-                    if ids.len() > 1
+                }
+                // Accept and Undo are on the card beside the panel,
+                // which stays in view: not here too.
+                if ids.len() > 1
                         && ui
                             .selectable_label(self.panel_focus, "Focus")
                             .on_hover_text(
@@ -489,36 +504,36 @@ impl PhotoSortApp {
                     {
                         self.panel_focus ^= true;
                     }
-                } else if self.step == Step::Rotation {
-                    self.rotation_bar_buttons(ui);
-                } else {
-                    let (all, rejected) = self.trash_button_state(active);
-                    let (label, hover) = selection::trash_button_text(all, rejected, ids.len() > 1);
-                    // Every label gets the widest one's width so toggling never
-                    // resizes the bar.
-                    let wide = selection::trash_button_width(ui, self.selection_compared());
-                    if icon_text_button_min(ui, true, rejected, icon::TRASH, label, wide)
-                        .on_hover_text(hover)
-                        .clicked()
-                    {
-                        self.trash_button_clicked(active);
-                    }
+            } else if self.step != Step::Rotation {
+                let (all, rejected) = self.trash_button_state(active);
+                let (label, hover) = selection::trash_button_text(all, rejected, ids.len() > 1);
+                // Every label gets the widest one's width so toggling never
+                // resizes the bar.
+                let wide = selection::trash_button_width(ui, self.selection_compared());
+                if icon_text_button_min(ui, true, rejected, icon::TRASH, label, wide)
+                    .on_hover_text(hover)
+                    .clicked()
+                {
+                    self.trash_button_clicked(active);
                 }
-                if !self.comparison.is_empty() && ui.small_button("End comparison").clicked() {
-                    self.comparison.clear();
-                    self.focused_slot = 0;
-                }
-                if compact {
-                    ui.end_row();
-                }
-                // Fix Rotation stages turns only: no stars.
-                if self.step == Step::Rotation {
-                    self.review_view_controls(ui);
-                } else {
-                    self.review_ratings(ui, active);
-                }
-            },
-        );
+            }
+            if !self.comparison.is_empty() && ui.small_button("End comparison").clicked() {
+                self.comparison.clear();
+                self.focused_slot = 0;
+            }
+            if actions {
+                groups.end(ui);
+            }
+            if stars {
+                groups.start(ui);
+                self.review_stars(ui, active);
+                groups.end(ui);
+            }
+            groups.start(ui);
+            self.review_view_controls(ui);
+            groups.end(ui);
+            groups.store(ui);
+        });
         // Room for the bar as drawn now, from the next frame; a different
         // height redraws at once.
         let used = (ui.cursor().top() - bar_top).ceil();
@@ -533,24 +548,27 @@ impl PhotoSortApp {
         }
     }
     pub(super) fn review_ratings(&mut self, ui: &mut egui::Ui, active: MediaId) {
-        if self
-            .index
-            .get(&active)
-            .is_some_and(|i| self.media[*i].kind == MediaKind::Video)
-        {
-            self.review_view_controls(ui);
-            return;
+        if self.bar_stars_shown(active) {
+            ui.add_space(S2);
+            self.review_stars(ui, active);
         }
-        // A comparison rates each photo from its own stars on the canvas. An
-        // Easy Delete or Pick Best card of several has no stars: it shows no
-        // photo as the one they would rate.
-        if (matches!(self.step, Step::Cull | Step::Organize) && self.comparison_ids().len() > 1)
-            || self.unmarked_active()
-        {
-            self.review_view_controls(ui);
-            return;
-        }
-        ui.add_space(S2);
+        self.review_view_controls(ui);
+    }
+    /// Whether the review bar rates `active`. Fix Rotation stages turns
+    /// only, and a video has no stars. A comparison rates each photo from
+    /// its own stars on the canvas, and an Easy Delete or Pick Best card of
+    /// several shows no photo as the one they would rate.
+    fn bar_stars_shown(&self, active: MediaId) -> bool {
+        !(self.step == Step::Rotation
+            || self
+                .index
+                .get(&active)
+                .is_some_and(|i| self.media[*i].kind == MediaKind::Video)
+            || (matches!(self.step, Step::Cull | Step::Organize)
+                && self.comparison_ids().len() > 1)
+            || self.unmarked_active())
+    }
+    fn review_stars(&mut self, ui: &mut egui::Ui, active: MediaId) {
         let rating = self.selected_rating(active);
         for star in 1..=5 {
             let name = if star == 1 {
@@ -581,7 +599,6 @@ impl PhotoSortApp {
                 self.rating(active, if rating == star { 0 } else { star });
             }
         }
-        self.review_view_controls(ui);
     }
     fn review_view_controls(&mut self, ui: &mut egui::Ui) {
         if self
@@ -599,14 +616,11 @@ impl PhotoSortApp {
             );
             return;
         }
-        if ui.small_button("Fit").clicked() {
+        // Full-height buttons, so a row they start lines up with Sync.
+        if ui.button("Fit").clicked() {
             self.fit_view();
         }
-        if ui
-            .small_button("1:1")
-            .on_hover_text("Actual pixels")
-            .clicked()
-        {
+        if ui.button("1:1").on_hover_text("Actual pixels").clicked() {
             self.actual_size();
         }
         // A single photo has nothing to sync with. Fix Rotation always shows
@@ -626,32 +640,49 @@ impl PhotoSortApp {
         ui.spacing_mut().slider_width = 60.0;
         // A small handle suits the floating bar.
         ui.spacing_mut().interact_size.y = 14.0;
-        // In a wrapping row the slider, its caption and the percentage move
-        // to the next line together rather than run past the edge.
+        // In a wrapping row the slider and its percentage move to the next
+        // line together rather than run past the edge.
         let caption = ui
             .painter()
             .layout_no_wrap(
-                "Zoom 100%".into(),
-                egui::TextStyle::Body.resolve(ui.style()),
+                "100%".into(),
+                egui::TextStyle::Small.resolve(ui.style()),
                 MUTED,
             )
             .size()
             .x;
         // (A wrapping row reports its whole width as available.)
         let left = ui.max_rect().right() - ui.cursor().left();
-        if ui.layout().main_wrap && left < 60.0 + caption + 3.0 * ui.spacing().item_spacing.x {
+        if ui.layout().main_wrap && left < 60.0 + caption + 2.0 * ui.spacing().item_spacing.x {
             ui.end_row();
         }
-        // The slider's lowest position is Fit.
-        if ui
-            .add(
-                egui::Slider::new(&mut view.zoom, lowest..=InspectionView::MAX_ZOOM)
-                    .logarithmic(true)
-                    .text("Zoom")
-                    .show_value(false),
-            )
-            .changed()
-        {
+        // The slider's lowest position is Fit. Its rail is drawn a step
+        // above the bar, so it reads as a slider rather than a lone circle.
+        let zoomed = ui
+            .scope(|ui| {
+                let visuals = ui.visuals_mut();
+                for state in [
+                    &mut visuals.widgets.inactive,
+                    &mut visuals.widgets.hovered,
+                    &mut visuals.widgets.active,
+                ] {
+                    state.bg_fill = SELECTED;
+                }
+                visuals.selection.bg_fill = FAINT;
+                named(
+                    ui.add(
+                        egui::Slider::new(&mut view.zoom, lowest..=InspectionView::MAX_ZOOM)
+                            .logarithmic(true)
+                            .show_value(false),
+                    ),
+                    egui::WidgetType::Slider,
+                    "Zoom",
+                )
+                .on_hover_text("Zoom")
+                .changed()
+            })
+            .inner;
+        if zoomed {
             self.set_view(self.focused_slot, view.clamped(fit));
         }
         ui.label(
@@ -1846,6 +1877,83 @@ const SLOT_LABEL: f32 = 28.0;
 const SLOT_MARGIN: f32 = 8.0;
 /// The gap between rows of compared photos.
 const ROW_GAP: f32 = 10.0;
+
+/// Groups of controls in a wrapping floating bar. Each group starts on the
+/// current row after a rule when its width as last drawn fits there, and on
+/// the next row otherwise. Rows of different widths are centred under each
+/// other.
+struct BarGroups {
+    key: egui::Id,
+    /// Group and row widths as last drawn.
+    last: (Vec<f32>, Vec<f32>),
+    groups: Vec<f32>,
+    rows: Vec<f32>,
+    group_start: egui::Pos2,
+    /// Where the current row's controls start, after its centring space.
+    row_start: f32,
+    indent: f32,
+}
+impl BarGroups {
+    /// The rule between two groups.
+    const RULE: f32 = 11.0;
+    fn new(ui: &mut egui::Ui, key: egui::Id) -> Self {
+        let mut groups = Self {
+            key,
+            last: ui.data(|d| d.get_temp(key)).unwrap_or_default(),
+            groups: Vec::new(),
+            rows: Vec::new(),
+            group_start: ui.cursor().min,
+            row_start: 0.0,
+            indent: 0.0,
+        };
+        groups.indent_row(ui);
+        groups
+    }
+    fn indent_row(&mut self, ui: &mut egui::Ui) {
+        let rows = &self.last.1;
+        let widest = rows.iter().copied().fold(0.0, f32::max);
+        self.indent = match rows.get(self.rows.len()) {
+            Some(width) if rows.len() > 1 => ((widest - width) / 2.0).floor().max(0.0),
+            _ => 0.0,
+        };
+        ui.add_space(self.indent);
+        self.row_start = ui.cursor().left();
+    }
+    fn start(&mut self, ui: &mut egui::Ui) {
+        let width = self.last.0.get(self.groups.len()).copied().unwrap_or(0.0);
+        // Room as if the row were not indented, so centring never moves a
+        // group to another row. (A wrapping row reports its whole width as
+        // available.)
+        let left = ui.max_rect().right() - ui.cursor().left() + self.indent;
+        if width + Self::RULE + ui.spacing().item_spacing.x > left {
+            self.rows.push(ui.cursor().left() - self.row_start);
+            ui.end_row();
+            self.indent_row(ui);
+        } else {
+            divider(ui);
+        }
+        self.group_start = ui.cursor().min;
+    }
+    fn end(&mut self, ui: &egui::Ui) {
+        let end = ui.cursor().min;
+        // A group that wrapped inside itself needs a row of its own.
+        self.groups.push(if end.y > self.group_start.y + 0.5 {
+            ui.max_rect().width()
+        } else {
+            (end.x - self.group_start.x).max(0.0)
+        });
+    }
+    fn store(mut self, ui: &egui::Ui) {
+        self.rows.push(ui.cursor().left() - self.row_start);
+        let same = |a: &[f32], b: &[f32]| {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() <= 0.5)
+        };
+        if !same(&self.groups, &self.last.0) || !same(&self.rows, &self.last.1) {
+            ui.data_mut(|d| d.insert_temp(self.key, (self.groups, self.rows)));
+            ui.ctx().request_repaint();
+        }
+    }
+}
 
 /// Two photos in the panel beside a grid: side by side (2 columns) or
 /// stacked (1), whichever shows them larger once each slot's label strip and

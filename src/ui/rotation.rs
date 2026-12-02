@@ -155,7 +155,7 @@ impl PhotoSortApp {
                 self.analysis_failures.clear();
                 self.analysis_successes = 0;
                 self.progress = Some((0, self.media.len()));
-                // The progress card says what runs.
+                // The footer says what runs.
                 self.set_status(String::new());
             }
             Err(error) => self.error = Some(error),
@@ -412,32 +412,6 @@ impl PhotoSortApp {
         } else {
             vec![id]
         }
-    }
-    /// Rotate and Undo in the floating bar under the panel's photos.
-    pub(super) fn rotation_bar_buttons(&mut self, ui: &mut egui::Ui) {
-        use egui_phosphor::regular as icon;
-        let Some(id) = self.active else {
-            return;
-        };
-        let enabled = self.rotation_enabled();
-        ui.add_enabled_ui(enabled, |ui| {
-            if icon_button(ui, icon::ARROW_COUNTER_CLOCKWISE, "Rotate left · Shift+R").clicked() {
-                self.rotate_card(id, 3);
-            }
-            if icon_button(ui, icon::ARROW_CLOCKWISE, "Rotate right · R").clicked() {
-                self.rotate_card(id, 1);
-            }
-            if let Some(link) = self.rotation_link(id) {
-                let (label, hover) = self.rotation_link_text(id, link);
-                let mut response = ui.button(format!("{}  {label}", link.icon()));
-                if !hover.is_empty() {
-                    response = response.on_hover_text(hover);
-                }
-                if response.clicked() {
-                    self.follow_rotation_link(id, link);
-                }
-            }
-        });
     }
 }
 
@@ -1214,6 +1188,12 @@ mod tests {
         app.rotation_card_event(MediaId(2), CardEvent::Open(0));
         assert!(app.rotation_panel && !app.review);
         assert_eq!(app.active, Some(MediaId(2)));
+        // Rotate and the link are on each card, and not again in the
+        // panel's bar.
+        let shown = super::super::review_card::render_grid(&mut app);
+        assert_eq!(shown.matches("Use suggestion").count(), 1, "{shown}");
+        let left = egui_phosphor::regular::ARROW_COUNTER_CLOCKWISE;
+        assert_eq!(shown.matches(left).count(), 2, "{shown}");
         // The panel shows the suggestion beside the photo before it is
         // used, then the staged turn.
         assert_eq!(

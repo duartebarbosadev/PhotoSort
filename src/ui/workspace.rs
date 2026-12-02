@@ -510,8 +510,8 @@ impl PhotoSortApp {
             self.unfinished.set(Some(before));
         }
         self.recovery_ticket = self.retry_plan.as_ref().map(|_| restored.ticket);
-        if let Some(unfinished) = self.unfinished() {
-            self.set_status(unfinished.status());
+        // The top bar's button says what is left to resolve.
+        if self.unfinished().is_some() {
             let mut details = restored.errors;
             // These are steps of the saved plan, not the changes counted
             // above: one photo's move can be one of several.
@@ -2257,15 +2257,14 @@ impl PhotoSortApp {
                                     "Updating the view",
                                     "Applying the search and filters.",
                                 );
-                            } else if self.media.is_empty() || self.filtered.is_empty() {
-                                self.empty_state(ui);
                             } else {
                                 // Organize shows it above its board, between the panels.
-                                if self.step != Step::Organize && self.analysis_run.is_some() {
+                                if self.step != Step::Organize {
                                     self.analysis_banner(ui);
-                                    ui.add_space(S2);
                                 }
-                                if self.review && self.step != Step::Organize {
+                                if self.media.is_empty() || self.filtered.is_empty() {
+                                    self.empty_state(ui);
+                                } else if self.review && self.step != Step::Organize {
                                     self.review_canvas(ui);
                                 } else {
                                     self.library(ui);
