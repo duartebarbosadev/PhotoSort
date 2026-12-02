@@ -95,45 +95,18 @@ impl PhotoSortApp {
         })
     }
 
-    /// The progress card's contents for the current run.
-    fn activity(&self, title: &str, detail: &str) -> Activity {
-        let analyzing = self.analysis_run.is_some();
-        let organize_faces = self
-            .analysis_run
-            .is_some_and(|run| self.organize_run == Some((run, GroupMode::Faces)));
-        Activity {
-            title: title.to_owned(),
-            detail: detail.to_owned(),
-            count: self.progress.map(|(done, total)| {
-                let mut line = if analyzing {
-                    format!(
-                        "{done} of {total} {}",
-                        if total == 1 { "photo" } else { "photos" }
-                    )
-                } else {
-                    format!("{done} of {total}")
-                };
-                if let Some(timing) = self.progress_timing() {
-                    line.push_str(" · ");
-                    line.push_str(&timing);
-                }
-                line
-            }),
-            fraction: self
-                .progress
-                .map(|(done, total)| done as f32 / total.max(1) as f32),
-            // Some passes end with a step that has no count of its own.
-            phase: (analyzing && self.progress.is_none()).then(|| {
-                if organize_faces {
-                    "Grouping the faces found into people…".to_owned()
-                } else {
-                    "Comparing the analyzed photos…".to_owned()
-                }
-            }),
-            preparing: self.prep_note(),
-            running_on: self.running_on(),
-            cancellable: analyzing,
+    /// What a running analysis is doing between counts: some passes end
+    /// with a step that has no count of its own.
+    pub(super) fn analysis_phase(&self) -> Option<&'static str> {
+        let run = self.analysis_run?;
+        if self.progress.is_some() {
+            return None;
         }
+        Some(if self.organize_run == Some((run, GroupMode::Faces)) {
+            "Grouping the faces found into people…"
+        } else {
+            "Comparing the analyzed photos…"
+        })
     }
 
     /// Where the running analysis's models run, resolved per model: "Running
@@ -145,23 +118,70 @@ impl PhotoSortApp {
         Some(self.runtime.processing.placement()?.label())
     }
 
-    /// Analysis or preparation running for this step, filling the panel.
+    /// The step whose run the running analysis is, the one that shows it
+    /// on screen. Elsewhere, and for a run no step owns, the footer does.
+    pub(super) fn analysis_step(&self) -> Option<Step> {
+        let run = self.analysis_run?;
+        match self.organize_run {
+            Some((owner, _)) if owner == run => Some(Step::Organize),
+            _ if self.rotation_run == Some(run) => Some(Step::Rotation),
+            _ if self.delete_run == Some(run) => Some(Step::EasyDelete),
+            _ if self.pick_run == Some(run) => Some(Step::PickBest),
+            _ if self.cull_group_run == Some(run) => Some(Step::Cull),
+            _ => None,
+        }
+    }
+
+    /// Whether this step shows the running analysis itself, as a card in
+    /// its panel or a banner above its content; then the footer does not.
+    pub(super) fn analysis_here(&self) -> bool {
+        self.analysis_step() == Some(self.step)
+    }
+
+    /// The progress card's contents for the running analysis.
+    fn activity(&self, ctx: &egui::Context, title: &str, detail: &str) -> Activity {
+        // Nothing spins while the count stands still (a model being
+        // prepared): the clocks still tick once a second.
+        ctx.request_repaint_after(Duration::from_secs(1));
+        Activity {
+            title: title.to_owned(),
+            detail: detail.to_owned(),
+            count: self.progress,
+            timing: self.progress_timing(),
+            phase: self.analysis_phase(),
+            preparing: self.prep_note(),
+            running_on: self.running_on(),
+        }
+    }
+
+    /// Work this step waits for, filling the panel so it is not blank. On
+    /// the step that runs the analysis, it also has its progress and Cancel;
+    /// elsewhere those are in the footer.
     pub(super) fn working_state(&mut self, ui: &mut egui::Ui, title: &str, detail: &str) {
-        let activity = self.activity(title, detail);
-        if progress_card(ui, &activity, true) {
+        let glyph = self.step.icon();
+        if !self.analysis_here() {
+            return state_card(ui, glyph, title, detail, |_| {});
+        }
+        let activity = self.activity(ui.ctx(), title, detail);
+        if progress_state(ui, glyph, &activity) {
             self.cancel_analysis();
         }
     }
 
-    /// The running analysis as a card above content that stays usable.
+    /// The running analysis above content that stays usable, on the step
+    /// that runs it.
     pub(super) fn analysis_banner(&mut self, ui: &mut egui::Ui) {
+        if !self.analysis_here() {
+            return;
+        }
         let Some((title, detail)) = self.analysis_owner() else {
             return;
         };
-        let activity = self.activity(title, detail);
-        if progress_card(ui, &activity, false) {
+        let activity = self.activity(ui.ctx(), title, detail);
+        if progress_banner(ui, &activity) {
             self.cancel_analysis();
         }
+        ui.add_space(S2);
     }
 
     /// The folder has no photos, or this step's view is empty.
@@ -412,157 +432,215 @@ pub(super) fn state_card(
 struct Activity {
     title: String,
     detail: String,
-    /// "27 of 502 photos · 0:40 elapsed · about 12 min left".
-    count: Option<String>,
-    fraction: Option<f32>,
+    /// Photos done and in all.
+    count: Option<(usize, usize)>,
+    /// "0:40 elapsed · about 12 min left".
+    timing: Option<String>,
     /// What a pass without a count is doing.
-    phase: Option<String>,
+    phase: Option<&'static str>,
     /// The model being prepared and its current step.
     preparing: Option<PrepNote>,
-    /// Where the ready models run: "Running on NVIDIA CUDA".
+    /// Where the ready models run: "Running on Apple Core ML".
     running_on: Option<String>,
-    cancellable: bool,
 }
 
-/// What an Organize grouping is doing, as the progress card's title.
+impl Activity {
+    /// "27 of 502 photos".
+    fn count_line(&self) -> Option<String> {
+        let (done, total) = self.count?;
+        Some(format!(
+            "{done} of {total} {}",
+            if total == 1 { "photo" } else { "photos" }
+        ))
+    }
+}
+
+/// A progress bar whose empty track shows against any surface.
+pub(super) fn progress_track(ui: &mut egui::Ui, fraction: f32, size: egui::Vec2) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let radius = size.y / 2.0;
+    let painter = ui.painter();
+    painter.rect_filled(rect, radius, SELECTED);
+    let fraction = fraction.clamp(0.0, 1.0);
+    if fraction > 0.0 {
+        let mut fill = rect;
+        fill.set_width((rect.width() * fraction).max(size.y));
+        painter.rect_filled(fill, radius, ACCENT);
+    }
+    response
+}
+
+/// The model being prepared: its headline, its current step, and what can
+/// be done when it is slow, with the rest on hover.
+fn preparing_lines(ui: &mut egui::Ui, note: &PrepNote) {
+    let details = note.details();
+    ui.add(
+        egui::Label::new(
+            RichText::new(format!("{}  {}", icon::GEAR, note.headline))
+                .small()
+                .color(ACCENT),
+        )
+        .wrap(),
+    )
+    .on_hover_text(details);
+    if let Some(step) = &note.step {
+        ui.add(
+            egui::Label::new(RichText::new(step).small().color(if note.slow {
+                ACCENT
+            } else {
+                MUTED
+            }))
+            .wrap(),
+        );
+    }
+    if let Some(advice) = note.advice {
+        ui.add(egui::Label::new(RichText::new(advice).small().color(MUTED)).wrap());
+    }
+}
+
+/// The running analysis in the empty panel of the step that runs it, in
+/// the empty states' own words: the step's glyph and title, the bar with
+/// one line under it, and Cancel. The model being prepared says its step;
+/// the elapsed time and where it runs are on hover. Returns whether
+/// Cancel was pressed.
+fn progress_state(ui: &mut egui::Ui, glyph: &str, activity: &Activity) -> bool {
+    let mut cancel = false;
+    state_frame(ui, |ui| {
+        ui.label(RichText::new(glyph).size(40.0).color(FAINT));
+        ui.add_space(S3);
+        ui.label(RichText::new(&activity.title).font(semibold(18.0)));
+        if !activity.detail.is_empty() {
+            ui.add_space(S1);
+            ui.add(egui::Label::new(RichText::new(&activity.detail).color(MUTED)).wrap());
+        }
+        ui.add_space(S4);
+        let hover = activity
+            .timing
+            .iter()
+            .chain(&activity.running_on)
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let line = if let Some((done, total)) = activity.count {
+            let width = ui.available_width().min(320.0);
+            progress_track(
+                ui,
+                done as f32 / total.max(1) as f32,
+                egui::vec2(width, 6.0),
+            );
+            ui.add_space(S2);
+            let left = activity
+                .timing
+                .as_deref()
+                .and_then(|timing| timing.split(" · ").find(|part| part.ends_with("left")));
+            activity.count_line().map(|count| match left {
+                Some(left) => format!("{count} · {left}"),
+                None => count,
+            })
+        } else {
+            activity.phase.map(str::to_owned)
+        };
+        if let Some(line) = line {
+            let label = ui.label(RichText::new(line).color(MUTED));
+            if !hover.is_empty() {
+                label.on_hover_text(&hover);
+            }
+        }
+        if let Some(note) = &activity.preparing {
+            ui.add_space(S1);
+            let line = match &note.step {
+                Some(step) => format!("{} · {step}", note.headline),
+                None => note.headline.clone(),
+            };
+            ui.add(
+                egui::Label::new(RichText::new(line).small().color(if note.slow {
+                    ACCENT
+                } else {
+                    FAINT
+                }))
+                .wrap(),
+            )
+            .on_hover_text(note.details());
+        }
+        ui.add_space(S4);
+        cancel = ui
+            .button("Cancel")
+            .on_hover_text("Cancel analysis · completed results are kept")
+            .clicked();
+    });
+    cancel
+}
+
+/// The same progress as a banner above content that stays usable: what
+/// runs and Cancel, the bar, then the count and time. Where it runs is on
+/// hover. Returns whether Cancel was pressed.
+fn progress_banner(ui: &mut egui::Ui, activity: &Activity) -> bool {
+    let mut cancel = false;
+    let hover = std::iter::once(activity.detail.as_str())
+        .chain(activity.running_on.as_deref())
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    egui::Frame::new()
+        .fill(ELEVATED)
+        .stroke(Stroke::new(1.0, LINE))
+        .corner_radius(R_SURFACE)
+        .inner_margin(egui::Margin::symmetric(S4 as i8, S3 as i8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = S2;
+            ui.horizontal(|ui| {
+                ui.set_height(24.0);
+                // The button first, so a long title truncates instead of
+                // running under it.
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    cancel = icon_text_button(ui, true, false, icon::X_CIRCLE, "Cancel")
+                        .on_hover_text("Cancel analysis · completed results are kept")
+                        .clicked();
+                    if let Some(timing) = &activity.timing {
+                        ui.label(RichText::new(timing).small().color(FAINT));
+                    }
+                    ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
+                        let title = ui.add(
+                            egui::Label::new(RichText::new(&activity.title).font(semibold(14.0)))
+                                .truncate(),
+                        );
+                        if !hover.is_empty() {
+                            title.on_hover_text(&hover);
+                        }
+                        if let Some(line) = activity.count_line() {
+                            ui.label(RichText::new(line).small().color(MUTED));
+                        }
+                    });
+                });
+            });
+            if let Some((done, total)) = activity.count {
+                let width = ui.available_width();
+                progress_track(
+                    ui,
+                    done as f32 / total.max(1) as f32,
+                    egui::vec2(width, 6.0),
+                );
+            } else if let Some(phase) = activity.phase {
+                ui.horizontal(|ui| {
+                    ui.add(egui::Spinner::new().size(12.0).color(ACCENT));
+                    ui.label(RichText::new(phase).small().color(MUTED));
+                });
+            }
+            if let Some(note) = &activity.preparing {
+                preparing_lines(ui, note);
+            }
+        });
+    cancel
+}
+
+/// What an Organize grouping is doing, as its title.
 pub(super) fn organize_activity(mode: GroupMode) -> &'static str {
     match mode {
         GroupMode::Faces => "Finding faces",
         GroupMode::Mixed => "Grouping by date and similarity",
         _ => "Grouping by visual similarity",
     }
-}
-
-/// The one progress card every step uses: centred in an empty panel, or
-/// as a banner above content that stays usable. Returns whether Cancel
-/// was pressed.
-fn progress_card(ui: &mut egui::Ui, activity: &Activity, centred: bool) -> bool {
-    let mut cancel = false;
-    let preparing = |ui: &mut egui::Ui, note: &PrepNote| {
-        ui.add(
-            egui::Label::new(
-                RichText::new(match &note.ready {
-                    Some(ready) => format!("{}  {} · {ready}", icon::GEAR, note.headline),
-                    None => format!("{}  {}", icon::GEAR, note.headline),
-                })
-                .small()
-                .color(ACCENT),
-            )
-            .wrap(),
-        )
-        .on_hover_text(&note.hover);
-        if let Some(step) = &note.step {
-            ui.add(
-                egui::Label::new(RichText::new(step).small().color(if note.slow {
-                    ACCENT
-                } else {
-                    MUTED
-                }))
-                .wrap(),
-            );
-        }
-        if let Some(advice) = note.advice {
-            ui.add(egui::Label::new(RichText::new(advice).small().color(MUTED)).wrap());
-        }
-    };
-    if centred {
-        state_frame(ui, |ui| {
-            ui.add(egui::Spinner::new().size(28.0).color(ACCENT));
-            ui.add_space(S3);
-            ui.label(RichText::new(&activity.title).font(semibold(18.0)));
-            if !activity.detail.is_empty() {
-                ui.add_space(S1);
-                ui.add(egui::Label::new(RichText::new(&activity.detail).color(MUTED)).wrap());
-            }
-            if let Some(fraction) = activity.fraction {
-                ui.add_space(S4);
-                ui.add(
-                    egui::ProgressBar::new(fraction)
-                        .desired_width(320.0)
-                        .desired_height(8.0)
-                        .fill(ACCENT),
-                );
-            }
-            if let Some(line) = activity.count.as_ref().or(activity.phase.as_ref()) {
-                ui.add_space(S1);
-                ui.label(RichText::new(line).small().color(MUTED));
-            }
-            if let Some(text) = &activity.running_on {
-                ui.label(
-                    RichText::new(format!("{}  {text}", icon::CPU))
-                        .small()
-                        .color(FAINT),
-                );
-            }
-            if let Some(model) = &activity.preparing {
-                ui.add_space(S2);
-                preparing(ui, model);
-            }
-            if activity.cancellable {
-                ui.add_space(S4);
-                cancel = ui
-                    .button("Cancel")
-                    .on_hover_text("Cancel analysis · completed results are kept")
-                    .clicked();
-            }
-        });
-        return cancel;
-    }
-    egui::Frame::new()
-        .fill(ELEVATED)
-        .corner_radius(R_SURFACE)
-        .inner_margin(S3)
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = S1;
-            ui.horizontal(|ui| {
-                ui.set_height(26.0);
-                // The button first, so a long title truncates instead of
-                // running under it.
-                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    if activity.cancellable {
-                        cancel = icon_text_button(ui, true, false, icon::X_CIRCLE, "Cancel")
-                            .on_hover_text("Cancel analysis · completed results are kept")
-                            .clicked();
-                    }
-                    ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
-                        ui.add(egui::Spinner::new().size(16.0).color(ACCENT));
-                        let title = ui.add(
-                            egui::Label::new(RichText::new(&activity.title).font(semibold(14.0)))
-                                .truncate(),
-                        );
-                        if !activity.detail.is_empty() {
-                            title.on_hover_text(&activity.detail);
-                        }
-                    });
-                });
-            });
-            if let Some(fraction) = activity.fraction {
-                ui.add(
-                    egui::ProgressBar::new(fraction)
-                        .desired_width(ui.available_width())
-                        .desired_height(6.0)
-                        .fill(ACCENT),
-                );
-            }
-            if let Some(line) = activity.count.as_ref().or(activity.phase.as_ref()) {
-                ui.add(egui::Label::new(RichText::new(line).small().color(MUTED)).wrap());
-            }
-            if let Some(text) = &activity.running_on {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(format!("{}  {text}", icon::CPU))
-                            .small()
-                            .color(FAINT),
-                    )
-                    .wrap(),
-                );
-            }
-            if let Some(model) = &activity.preparing {
-                preparing(ui, model);
-            }
-        });
-    cancel
 }
 
 /// A card above content saying why something has not happened yet, with
@@ -601,12 +679,12 @@ pub(super) fn notice_card(
     clicked
 }
 
-/// What the card and status bar say about one model being prepared.
+/// What the progress card or status bar says about one model being prepared.
 #[derive(Debug)]
 pub(super) struct PrepNote {
     /// "Preparing the aesthetic scoring model".
     pub headline: String,
-    /// "2 other models ready", for the card only.
+    /// "2 other models ready", on hover.
     pub ready: Option<String>,
     /// "Optimizing for this computer · 1:12 · about 40 s left".
     pub step: Option<String>,
@@ -616,6 +694,20 @@ pub(super) struct PrepNote {
     pub advice: Option<&'static str>,
     /// The model's file name and where it runs.
     pub hover: String,
+}
+
+impl PrepNote {
+    /// What shows on hover: the other models ready, what
+    /// can be done about a slow step, and the model file and where it runs.
+    pub(super) fn details(&self) -> String {
+        self.ready
+            .iter()
+            .map(String::as_str)
+            .chain(self.advice)
+            .chain(std::iter::once(self.hover.as_str()))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
 }
 
 /// The model in the words the models dialog uses.

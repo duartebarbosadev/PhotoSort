@@ -171,11 +171,10 @@ fn wide_review_gives_photos_space_and_reuses_the_existing_filter_panel() {
     assert!(
         nodes
             .iter()
-            .any(|(label, _)| label == "Cancel metadata reading")
+            .any(|(label, _)| label.starts_with("Reading metadata"))
     );
     assert!(!app.browse_filters_open);
-    click_label(&mut app, &ctx, size, "Cancel metadata reading");
-    assert!(app.metadata_run.is_none());
+    (app.metadata_run, app.metadata_progress) = (None, None);
     // Return to the wide browser: the same panel and its filter survive.
     app.show_grid();
     let nodes = rendered(&mut app, &ctx, size);
@@ -358,7 +357,7 @@ fn compact_filter_panel_keeps_nested_rating_folder_choices_and_keyboard_ownershi
 }
 
 #[test]
-fn compact_navigator_selects_scope_and_metadata_cancel_stays_outside_filters() {
+fn compact_navigator_selects_scope_and_metadata_reading_stays_outside_filters() {
     let (_temp, mut app) = fixture();
     let catalog = app.catalog.clone().unwrap();
     let ctx = egui::Context::default();
@@ -407,18 +406,18 @@ fn compact_navigator_selects_scope_and_metadata_cancel_stays_outside_filters() {
     app.metadata_progress = Some((1, 9));
     let nodes = rendered(&mut app, &ctx, size);
     assert!(!app.browse_filters_open);
+    // It lives in the status bar, fully inside the window, and cannot be
+    // cancelled: Cull needs it.
     let b = nodes
         .iter()
-        .find(|(s, _)| s == "Cancel metadata reading")
+        .find(|(s, _)| s.starts_with("Reading metadata"))
         .unwrap()
         .1;
-    // It lives in the status bar, so it must be fully inside the window.
     assert!(
         b.top() >= size.y - navigation::STATUS_HEIGHT && b.bottom() <= size.y,
-        "Metadata cancellation is outside the status bar: {b:?}"
+        "Metadata reading is outside the status bar: {b:?}"
     );
-    click_label(&mut app, &ctx, size, "Cancel metadata reading");
-    assert!(app.metadata_run.is_none());
+    assert!(!nodes.iter().any(|(s, _)| s.contains("Cancel metadata")));
     assert_eq!(app.filtered.len(), 9);
     assert!(Arc::ptr_eq(&catalog, app.catalog.as_ref().unwrap()));
     assert!(app.decisions.is_empty());
@@ -625,7 +624,7 @@ fn status_bar_metadata_controls_never_overlap_the_status_text() {
             })
             .collect();
         assert!(
-            bar.iter().any(|(l, _)| l == "Cancel metadata reading"),
+            bar.iter().any(|(l, _)| l.starts_with("Reading metadata")),
             "{width}: {bar:?}"
         );
         for (i, (a, ra)) in bar.iter().enumerate() {

@@ -299,7 +299,7 @@ impl PhotoSortApp {
                     ui.set_clip_rect(clip.intersect(ui.clip_rect()));
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                     let before = self.view_state();
-                    ui.add_enabled_ui(!self.busy, |ui| self.step_controls(ui));
+                    self.step_controls(ui);
                     changed |= self.view_state() != before;
                 },
             )
@@ -513,45 +513,36 @@ impl PhotoSortApp {
         }
     }
 
-    /// The step's own controls at the left of the bar.
+    /// The step's own controls at the left of the bar. A group update
+    /// disables them, never the Cancel buttons.
     fn step_controls(&mut self, ui: &mut egui::Ui) {
-        use egui_phosphor::regular as icon;
+        // The same at every fit: a part that comes and goes with the fit
+        // would flip the bar between fits every frame and lose its clicks.
         if self.group_task.is_some() {
             ui.spinner();
-            if self.bar_fit < Fit::Tight {
-                ui.label(RichText::new("Updating groups…").color(MUTED));
-            }
             if ui.button("Cancel group update").clicked() {
                 self.cancel_group_edit();
             }
         }
-        match self.step {
-            Step::Organize => self.organize_controls(ui),
-            Step::EasyDelete => self.delete_controls(ui),
-            Step::Rotation => self.rotation_controls(ui),
-            Step::PickBest | Step::Review => {}
-            Step::Cull => self.browse_controls(ui),
-        }
-        if self.analysis_run.is_some() {
-            let cancel = if self.bar_fit >= Fit::Icons {
-                bar_icon(ui, true, false, icon::X_CIRCLE, "Cancel analysis")
-                    .on_hover_text("Cancel analysis")
-            } else {
-                icon_text_button(ui, true, false, icon::X_CIRCLE, "Cancel analysis")
-            };
-            if cancel.clicked() {
-                self.cancel_analysis();
-            }
+        if !matches!(self.step, Step::PickBest | Step::Review) {
+            ui.add_enabled_ui(!self.busy, |ui| match self.step {
+                Step::Organize => self.organize_controls(ui),
+                Step::EasyDelete => self.delete_controls(ui),
+                Step::Rotation => self.rotation_controls(ui),
+                Step::PickBest | Step::Review => {}
+                Step::Cull => self.browse_controls(ui),
+            });
         }
         // Organize searches from its board, over the photos; Cull's search
         // leads its own controls.
         if matches!(self.step, Step::EasyDelete | Step::Rotation) {
-            self.search_field(ui);
+            ui.add_enabled_ui(!self.busy, |ui| self.search_field(ui));
         }
     }
 
     /// Analyze as a row-high icon in the bar, so its buttons stay on one
-    /// line. While analysis runs, Cancel analysis takes its place on the left.
+    /// line. While analysis runs it is hidden: the footer shows the run and
+    /// its Cancel.
     fn analyze_icon_button(&mut self, ui: &mut egui::Ui) {
         if self.analysis_run.is_some() {
             return;
