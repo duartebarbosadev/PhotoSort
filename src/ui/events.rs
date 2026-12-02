@@ -375,9 +375,6 @@ impl PhotoSortApp {
                 }
             }
         }
-        if let Some(unfinished) = self.unfinished() {
-            self.set_status(unfinished.status());
-        }
         if !self.manual_groups.is_empty() {
             self.resolve_groups(
                 self.automatic_groups.clone(),

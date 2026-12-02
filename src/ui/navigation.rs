@@ -24,23 +24,19 @@ const STEP_HEIGHT: f32 = 28.0;
 /// Inset between the step control's container and its segments.
 const STEP_INSET: f32 = 3.0;
 /// A step's label in the bottom bar: its name, or its icon when narrow.
-/// Review adds how many changes wait for it.
-fn step_label(step: Step, compact: bool, pending: usize) -> String {
-    let label = if compact { step.icon() } else { step.title() };
-    if step == Step::Review && pending > 0 {
-        format!("{label} · {pending}")
-    } else {
-        label.to_owned()
-    }
+/// Review shows no count: the top bar's Review button says how many changes
+/// wait for it.
+fn step_label(step: Step, compact: bool) -> &'static str {
+    if compact { step.icon() } else { step.title() }
 }
 /// Widths of the step control's segments.
-fn step_tab_widths(ui: &egui::Ui, steps: &[Step], compact: bool, pending: usize) -> Vec<f32> {
+fn step_tab_widths(ui: &egui::Ui, steps: &[Step], compact: bool) -> Vec<f32> {
     steps
         .iter()
         .map(|step| {
             let text = ui
                 .painter()
-                .layout_no_wrap(step_label(*step, compact, pending), semibold(11.5), INK)
+                .layout_no_wrap(step_label(*step, compact).to_owned(), semibold(11.5), INK)
                 .size()
                 .x;
             text + 2.0 * if compact { S2 + 2.0 } else { S3 + 2.0 }
@@ -48,11 +44,8 @@ fn step_tab_widths(ui: &egui::Ui, steps: &[Step], compact: bool, pending: usize)
         .collect()
 }
 /// The whole step control's width, container included.
-fn step_bar_width(ui: &egui::Ui, steps: &[Step], compact: bool, pending: usize) -> f32 {
-    step_tab_widths(ui, steps, compact, pending)
-        .iter()
-        .sum::<f32>()
-        + 2.0 * STEP_INSET
+fn step_bar_width(ui: &egui::Ui, steps: &[Step], compact: bool) -> f32 {
+    step_tab_widths(ui, steps, compact).iter().sum::<f32>() + 2.0 * STEP_INSET
 }
 
 impl PhotoSortApp {
@@ -61,9 +54,8 @@ impl PhotoSortApp {
     /// step that slides to the next one when the step changes.
     fn step_tabs(&mut self, ui: &mut egui::Ui, area: egui::Rect, compact: bool) {
         let steps = self.navigation_steps();
-        let pending = self.staged_change_count();
-        let widths = step_tab_widths(ui, &steps, compact, pending);
-        let total = step_bar_width(ui, &steps, compact, pending);
+        let widths = step_tab_widths(ui, &steps, compact);
+        let total = step_bar_width(ui, &steps, compact);
         let time = ui.style().animation_time;
         let container = egui::Rect::from_center_size(
             egui::pos2(area.center().x, area.center().y),
@@ -82,14 +74,7 @@ impl PhotoSortApp {
             x += width;
             let active = *step == self.step;
             let enabled = active || !(self.busy || applying);
-            let tip = if enabled && *step == Step::Review && pending > 0 {
-                format!(
-                    "Review {pending} {} · Ctrl/Cmd+{}+{}",
-                    if pending == 1 { "change" } else { "changes" },
-                    super::dialogs::ALT,
-                    step.index() + 1
-                )
-            } else if enabled {
+            let tip = if enabled {
                 format!(
                     "{} · Ctrl/Cmd+{}+{}",
                     step.title(),
@@ -175,7 +160,7 @@ impl PhotoSortApp {
             } else {
                 medium(11.5)
             };
-            let text = painter.layout_no_wrap(step_label(step, compact, pending), font, color);
+            let text = painter.layout_no_wrap(step_label(step, compact).to_owned(), font, color);
             painter.galley(rect.center() - text.size() / 2.0, text, color);
         }
     }
@@ -185,10 +170,10 @@ impl PhotoSortApp {
     /// applies. A photo marked for Trash that also moves counts once, as the
     /// Review step lists it, and a folder the Trash marks leave with only
     /// leftover files counts too. While that list is on screen the count is the
-    /// list's own, so the badge, the sentence and the Apply button always
-    /// say the same number. While an Apply that did not finish waits to be
-    /// resolved, the count is what it left to do, as the status bar and the
-    /// Review step say it: nothing else is applied before that.
+    /// list's own, so the top bar's button, the sentence and the Apply button
+    /// always say the same number. While an Apply that did not finish waits to
+    /// be resolved, the count is what it left to do, as the top bar's button
+    /// and the Review step say it: nothing else is applied before that.
     pub(super) fn staged_change_count(&self) -> usize {
         // Counted once per plan, not on every frame: see `unfinished`.
         if let Some(unfinished) = self.unfinished() {
@@ -345,13 +330,12 @@ impl PhotoSortApp {
                 let mut left_edge = right_edge;
                 if self.root.is_some() {
                     let steps = self.navigation_steps();
-                    let pending = self.staged_change_count();
                     let mid = ui.ctx().content_rect().center().x;
-                    let labelled = step_bar_width(ui, &steps, false, pending);
+                    let labelled = step_bar_width(ui, &steps, false);
                     let compact = mid + labelled / 2.0 > right_edge
                         || mid - labelled / 2.0 < full.left() + 140.0;
                     let width = if compact {
-                        step_bar_width(ui, &steps, true, pending)
+                        step_bar_width(ui, &steps, true)
                     } else {
                         labelled
                     };
@@ -1051,10 +1035,12 @@ mod step_bar_tests {
         let size = egui::vec2(1800.0, 900.0);
         let nodes = rendered(&mut app, &ctx, size);
         for step in Step::ALL {
-            // Cull's Grid and Review view switch shares the Review step's name.
-            let expected = if step == Step::Review { 2 } else { 1 };
-            assert_eq!(found(&nodes, step.title()).len(), expected, "{step:?}");
+            // Cull's Grid and Viewer switch no longer shares the Review
+            // step's name.
+            assert_eq!(found(&nodes, step.title()).len(), 1, "{step:?}");
         }
+        assert_eq!(app.step, Step::Cull);
+        assert_eq!(found(&nodes, "Viewer").len(), 1);
         let steps = found(&nodes, "Organize")[0].left();
         assert!(found(&nodes, "Keyboard shortcuts")[0].right() < steps);
         assert!(!app.help);
@@ -1209,7 +1195,7 @@ mod step_bar_tests {
         for gone in ["Confirm all suggestions", "Grid"] {
             assert!(found(&nodes, gone).is_empty(), "{gone}");
         }
-        // Only the Review step's tab: no Grid and Review view switch.
+        // Only the Review step's tab: no Grid and Viewer switch.
         assert_eq!(found(&nodes, "Review").len(), 1);
         assert_eq!(found(&nodes, "Suggestions only").len(), 1);
         assert_eq!(app.decision(ids[0]).turns, 1);

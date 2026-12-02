@@ -730,7 +730,7 @@ impl PhotoSortApp {
                 }
                 return;
             }
-            if ui.button("Review photo").clicked() {
+            if ui.button("View photo").clicked() {
                 self.set_active(id);
                 self.review = true;
                 ui.close();

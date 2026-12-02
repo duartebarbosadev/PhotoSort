@@ -74,7 +74,7 @@ impl PhotoSortApp {
         }
         true
     }
-    /// Leaves Review for the grid.
+    /// Leaves the Viewer for the grid.
     pub(super) fn show_grid(&mut self) {
         self.review = false;
         self.library_reveal = true;

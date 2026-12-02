@@ -415,7 +415,9 @@ impl PhotoSortApp {
     }
 
     /// Review changes, the bar's primary action, while there is a library
-    /// or a plan to retry. True when it was shown.
+    /// or a plan to retry. True when it was shown. It is the one place
+    /// outside the Review step that counts the staged changes, and after an
+    /// Apply that did not finish it says what is left to resolve.
     fn review_button(&mut self, ui: &mut egui::Ui, fit: Fit) -> bool {
         // On the Review step the page itself has the list and Apply.
         if (self.catalog.is_none() && self.retry_plan.is_none()) || self.step == Step::Review {
@@ -424,18 +426,30 @@ impl PhotoSortApp {
         // Accent only when there is something to review, so the bar
         // doubles as the staged-change indicator.
         let staged = self.staged_change_count();
-        let name = if staged > 0 {
-            format!(
-                "Review {staged} {}",
-                if staged == 1 { "change" } else { "changes" }
-            )
+        let tight = fit >= Fit::Tight;
+        let (name, shown) = if let Some(unfinished) = self.unfinished() {
+            let name = unfinished.label();
+            let shown = match (tight, unfinished.left) {
+                (true, 0) => "Resolve".into(),
+                (true, left) => format!("Resolve {left}"),
+                (false, _) => name.clone(),
+            };
+            (name, shown)
         } else {
-            "Review changes".into()
-        };
-        let shown = match (fit >= Fit::Tight, staged) {
-            (true, 0) => "Review".into(),
-            (true, _) => format!("Review {staged}"),
-            (false, _) => name.clone(),
+            let name = if staged > 0 {
+                format!(
+                    "Review {staged} {}",
+                    if staged == 1 { "change" } else { "changes" }
+                )
+            } else {
+                "Review changes".into()
+            };
+            let shown = match (tight, staged) {
+                (true, 0) => "Review".into(),
+                (true, _) => format!("Review {staged}"),
+                (false, _) => name.clone(),
+            };
+            (name, shown)
         };
         let button = if staged > 0 || self.retry_plan.is_some() {
             primary(shown)
@@ -629,7 +643,7 @@ impl PhotoSortApp {
         use egui_phosphor::regular as icon;
         let views = [
             (false, icon::SQUARES_FOUR, "Grid"),
-            (true, icon::IMAGE, "Review"),
+            (true, icon::IMAGE, "Viewer"),
         ];
         let (_, glyph, title) = views[usize::from(self.review)];
         let menu = ui.menu_button(
@@ -657,13 +671,13 @@ impl PhotoSortApp {
         );
     }
 
-    /// One segmented view switch: Grid, then Review. `narrow` shows icons
+    /// One segmented view switch: Grid, then Viewer. `narrow` shows icons
     /// only; names stay for tooltips and AT.
     fn view_switch(&mut self, ui: &mut egui::Ui, narrow: bool) {
         use egui_phosphor::regular as icon;
         let segments: Vec<Segment> = [
             (icon::SQUARES_FOUR, "Grid", None),
-            (icon::IMAGE, "Review", None),
+            (icon::IMAGE, "Viewer", None),
         ]
         .into_iter()
         .map(
