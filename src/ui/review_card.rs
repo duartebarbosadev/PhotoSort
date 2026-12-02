@@ -167,16 +167,14 @@ impl GroupLink {
     }
 }
 
-/// What a click on a card's photo, or its number, does: on a card nobody
-/// has started, keep it and send the others to Trash; once started, switch
-/// it between Keep and Trash. U starts the card over.
-pub(super) fn keep_text(started: bool, keep: bool, side: usize) -> String {
-    let what = if !started {
-        "Keep this one, the others to Trash"
-    } else if keep {
+/// What a click on a card's photo, or its number, does: switch it between
+/// Keep and Trash. A photo on a card nobody has started counts as kept, so
+/// the first press sends it to Trash. U starts the card over.
+pub(super) fn keep_text(keep: bool, side: usize) -> String {
+    let what = if keep {
         "Move to Trash"
     } else {
-        "Keep this one too"
+        "Keep this one"
     };
     // Only the first nine photos have a number key.
     if side < 9 {
@@ -207,9 +205,8 @@ type Restore = (MediaId, Option<bool>, Option<u8>);
 impl PhotoSortApp {
     /// Whether a card is under way: any of its photos chosen by hand, or
     /// marked for Trash, by its Accept, Accept all or a suggestion applied
-    /// on its own. Its photos' numbers then switch only their own photo;
-    /// only an untouched card keeps one and sends the rest to Trash. Its
-    /// Undo (U) starts it over.
+    /// on its own. The first number pressed on an untouched card also marks
+    /// its other photos Keep by hand. Its Undo (U) starts it over.
     pub(super) fn card_started(&self, photos: &[MediaId]) -> bool {
         photos
             .iter()

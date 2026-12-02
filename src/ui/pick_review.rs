@@ -482,10 +482,11 @@ impl PhotoSortApp {
         self.set_active(id);
         self.changed_items([id]);
     }
-    /// A photo's number, or a click on it: in a group nobody has started by
-    /// hand, that photo is kept and the others go to Trash; once the group is
-    /// started, it switches that photo between Keep and Trash. U starts over.
-    pub(super) fn keep_pick(&mut self, id: MediaId) {
+    /// A photo's number, or a click on it: switches that photo between Keep
+    /// and Trash. In a group nobody has started, the first press sends it to
+    /// Trash and keeps the others, so the whole group counts as decided. U
+    /// starts over.
+    pub(super) fn press_pick(&mut self, id: MediaId) {
         if !self.pick_enabled() {
             return;
         }
@@ -497,23 +498,23 @@ impl PhotoSortApp {
             self.set_active(id);
             return;
         }
-        if self.card_started(&members) {
-            let kept = !self.decision(id).rejected;
-            crate::core::model::update_trash(&mut self.decisions, [(id, kept)]);
-            self.by_hand.insert(id);
-            self.note_pick_hand([id]);
-        } else {
-            self.pick_review.keep_only(id, &mut self.decisions);
+        // An untouched group has every photo kept: the others stay so, now
+        // by hand.
+        if !self.card_started(&members) {
             self.by_hand.extend(members.iter().copied());
             self.note_pick_hand(members.iter().copied());
         }
+        let trash = !self.decision(id).rejected;
+        crate::core::model::update_trash(&mut self.decisions, [(id, trash)]);
+        self.by_hand.insert(id);
+        self.note_pick_hand([id]);
         self.set_active(id);
         self.changed_items(members);
     }
     /// The number keys: the nth photo of the group shown beside the grid.
-    pub(super) fn keep_pick_slot(&mut self, slot: usize) {
+    pub(super) fn press_pick_slot(&mut self, slot: usize) {
         if let Some(id) = self.pick_panel_ids().get(slot).copied() {
-            self.keep_pick(id);
+            self.press_pick(id);
         }
     }
     /// The selected group's Accept or Undo: one group, asked for by hand.
@@ -1154,7 +1155,6 @@ impl PhotoSortApp {
         let cluster = &self.pick_review.clusters()[group];
         let enabled = self.pick_enabled();
         let undecided = self.pick_undecided(group);
-        let started = self.card_started(&cluster.ordered);
         let order = self.pick_order(cluster);
         // Every photo of the group, best first: a burst of many makes a
         // wide card, which its row shrinks to fit.
@@ -1188,7 +1188,7 @@ impl PhotoSortApp {
                     trash: !keep,
                     dimmed: self.trashed_elsewhere(*id),
                     inset: None,
-                    toggle: enabled.then(|| super::review_card::keep_text(started, keep, side)),
+                    toggle: enabled.then(|| super::review_card::keep_text(keep, side)),
                 }
             })
             .collect();
@@ -1248,7 +1248,7 @@ impl PhotoSortApp {
             }
             CardEvent::Toggle(side) => {
                 if let Some(id) = ordered.get(side) {
-                    self.keep_pick(*id);
+                    self.press_pick(*id);
                 }
             }
             CardEvent::Undo => self.undo_pick_group(group),
@@ -1421,8 +1421,8 @@ mod tests {
         app.set_pick_people(People::All);
         assert_eq!(trashed(&app), vec![4]);
 
-        // Photo 2 chosen by hand in Similar: 1 goes to Trash.
-        app.keep_pick(MediaId(2));
+        // Photo 1 pressed in Similar: it goes to Trash, 2 is kept by hand.
+        app.press_pick(MediaId(1));
         assert_eq!(trashed(&app), vec![1, 4]);
         app.set_pick_mode(PickMode::SameSubject);
         assert_eq!(shown(&app), vec![vec![1, 2, 3], vec![4, 5, 6]]);
@@ -1587,7 +1587,7 @@ mod tests {
     }
 
     #[test]
-    fn a_click_keeps_that_photo_and_undo_restores_the_suggestion() {
+    fn a_click_trashes_that_photo_and_undo_restores_the_suggestion() {
         let mut app = app();
         // Its suggestion is applied (3, the best, kept; 1 and 2 in Trash):
         // a click switches only its photo, and the others stay as accepted.
@@ -1596,22 +1596,19 @@ mod tests {
         app.pick_card_event(0, CardEvent::Toggle(1));
         assert_eq!(trashed(&app), vec![1, 2, 4]);
         // A group nobody has touched (suggestions off, Undo clears it): a
-        // click keeps that photo and sends the others to Trash.
+        // click sends that photo to Trash and keeps the others, by hand.
         app.preferences.pick_best_auto = false;
         app.pick_card_event(0, CardEvent::Undo);
         assert_eq!(trashed(&app), vec![4]);
         app.pick_card_event(0, CardEvent::Toggle(1));
-        assert_eq!(trashed(&app), vec![1, 3, 4], "Photo 2 alone is kept");
+        assert_eq!(trashed(&app), vec![2, 4], "Photo 2 alone goes to Trash");
         assert_eq!(app.pick_group(), Some(0));
         assert!(app.pick_review.changed(0, &app.decisions));
-        // Once started, a click switches that photo: back from Trash, then
-        // to Trash again.
-        app.pick_card_event(0, CardEvent::Toggle(0));
-        assert_eq!(trashed(&app), vec![1, 4], "Photo 3 is kept too");
-        app.pick_card_event(0, CardEvent::Toggle(0));
-        assert_eq!(trashed(&app), vec![1, 3, 4], "a second click trashes it");
+        assert!([1, 3].iter().all(|n| app.by_hand.contains(&MediaId(*n))));
+        // A second click brings it back; the group stays decided.
         app.pick_card_event(0, CardEvent::Toggle(1));
-        assert_eq!(trashed(&app), vec![1, 2, 3, 4], "so does one on photo 2");
+        assert_eq!(trashed(&app), vec![4], "a second click keeps it");
+        assert!(!app.pick_undecided(0));
         // Undo starts the group over, as suggested.
         app.preferences.pick_best_auto = true;
         app.pick_card_event(0, CardEvent::Undo);

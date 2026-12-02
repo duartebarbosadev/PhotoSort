@@ -34,7 +34,7 @@ const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
         "Easy Delete",
         &[
             ("Left / Right", "Previous / next"),
-            ("1–9", "Keep it, trash the rest"),
+            ("1–9", "Switch Keep / Trash"),
             ("F", "Focus one, arrows flip"),
             ("D / Delete", "Trash a lone or focused photo"),
             ("A", "Accept suggestion"),
@@ -61,7 +61,7 @@ const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
         "Pick Best",
         &[
             ("Left / Right", "Previous / next"),
-            ("1–9", "Keep it, trash the rest"),
+            ("1–9", "Switch Keep / Trash"),
             ("F", "Focus one, arrows flip"),
             ("D / Delete", "Trash the focused photo"),
             ("A", "Accept suggestion"),

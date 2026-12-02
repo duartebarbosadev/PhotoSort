@@ -238,10 +238,11 @@ impl PhotoSortApp {
     pub(super) fn delete_enabled(&self) -> bool {
         !self.busy && self.delete_run.is_none()
     }
-    /// A photo's number, or a click on it: on a card nobody has started by
-    /// hand, that photo is kept and the others go to Trash; once the card is
-    /// started, it switches that photo between Keep and Trash. U starts over.
-    pub(super) fn keep_delete_candidate(&mut self, side: usize) {
+    /// A photo's number, or a click on it: switches that photo between Keep
+    /// and Trash. On a card nobody has started, the first press sends it to
+    /// Trash and keeps the others, so the whole card counts as decided. U
+    /// starts over.
+    pub(super) fn press_delete_candidate(&mut self, side: usize) {
         if !self.delete_enabled() {
             return;
         }
@@ -261,19 +262,14 @@ impl PhotoSortApp {
             self.focused_slot = side as u64;
             return;
         }
-        // A photo alone on its card has no others to send to Trash: its
-        // number or a click switches it, as on a card under way.
-        if self.card_started(&candidates) || candidates.len() == 1 {
-            let kept = !self.decision(chosen).rejected;
-            crate::core::model::update_trash(&mut self.decisions, [(chosen, kept)]);
-            self.by_hand.insert(chosen);
-        } else {
-            crate::core::model::update_trash(
-                &mut self.decisions,
-                candidates.iter().map(|c| (*c, *c != chosen)),
-            );
+        // An untouched card has every photo kept: the others stay so, now by
+        // hand.
+        if !self.card_started(&candidates) {
             self.by_hand.extend(candidates.iter().copied());
         }
+        let trash = !self.decision(chosen).rejected;
+        crate::core::model::update_trash(&mut self.decisions, [(chosen, trash)]);
+        self.by_hand.insert(chosen);
         self.active = Some(chosen);
         self.focused_slot = side as u64;
         self.changed_items(candidates);
@@ -1263,8 +1259,6 @@ impl PhotoSortApp {
         // Nobody has decided it yet: no Keep or Trash, only the suggestion.
         let undecided = self.delete_undecided(subject);
         let leaders = entry.candidates();
-        // A photo alone on its card switches from the first click.
-        let started = self.card_started(&leaders) || leaders.len() == 1;
         let mut facts = self.delete_facts(entry, &leaders);
         // A suggestion held back says why, first, where it is not cut off.
         for held in self
@@ -1314,7 +1308,7 @@ impl PhotoSortApp {
                     facts,
                     trash: !keep,
                     dimmed: self.trashed_elsewhere(*id),
-                    toggle: enabled.then(|| super::review_card::keep_text(started, keep, side)),
+                    toggle: enabled.then(|| super::review_card::keep_text(keep, side)),
                     inset: insets[side].take(),
                 }
             })
@@ -1399,7 +1393,7 @@ impl PhotoSortApp {
                 // A click shows the card's photos large beside the grid.
                 self.delete_panel = true;
             }
-            CardEvent::Toggle(side) => self.keep_delete_candidate(side),
+            CardEvent::Toggle(side) => self.press_delete_candidate(side),
             CardEvent::Undo => self.undo_delete(),
             CardEvent::Button(_) => {}
         }
@@ -2153,9 +2147,9 @@ mod tests {
         app.delete_card_event(MediaId(3), CardEvent::Toggle(0));
         assert_eq!(app.delete_current, Some(MediaId(3)));
         assert!(!trashed(&app, 3));
-        // A click on the pair's HEIC keeps it and sends the JPEG to Trash.
+        // A click on the pair's HEIC sends it to Trash and keeps the JPEG.
         app.delete_card_event(MediaId(4), CardEvent::Toggle(1));
-        assert!(trashed(&app, 4) && !trashed(&app, 5));
+        assert!(!trashed(&app, 4) && trashed(&app, 5));
         app.delete_card_event(MediaId(3), CardEvent::Undo);
         assert!(trashed(&app, 3));
         // Pills act on their card without opening the panel.
@@ -2536,7 +2530,8 @@ mod tests {
         assert!(!trashed(&app, 1), "Enter accepted the card");
         assert_eq!(app.delete_current, Some(MediaId(4)), "Enter moves on");
         assert!(app.delete_panel);
-        key(&mut app, egui::Key::Num1, none);
+        // 2 on an untouched card sends the second to Trash, the other kept.
+        key(&mut app, egui::Key::Num2, none);
         assert!(!trashed(&app, 4) && trashed(&app, 5));
         key(&mut app, egui::Key::ArrowDown, none);
         assert_eq!(app.delete_current, Some(MediaId(3)));
@@ -2548,8 +2543,8 @@ mod tests {
             key(&mut app, egui::Key::Delete, none);
             assert!(trashed(&app, 3), "Delete marks it");
         }
-        // Untouched again (U, suggestions off), its 1 marks it at once: a
-        // photo alone has no others to send to Trash instead.
+        // Untouched again (U, suggestions off), its 1 marks it, as on any
+        // card.
         key(&mut app, egui::Key::U, none);
         assert!(!trashed(&app, 3));
         key(&mut app, egui::Key::Num1, none);
@@ -2557,7 +2552,10 @@ mod tests {
         key(&mut app, egui::Key::ArrowUp, none);
         key(&mut app, egui::Key::A, egui::Modifiers::SHIFT);
         assert!(trashed(&app, 1), "Shift+A accepts the undecided card");
-        assert!(trashed(&app, 5), "Shift+A leaves a choice made by hand");
+        assert!(
+            trashed(&app, 5) && !trashed(&app, 4),
+            "Shift+A leaves a choice made by hand"
+        );
         // Undo Accept all then takes its place, and Shift+U takes back
         // what Accept all did and nothing else: the choices made by hand stay.
         let shown = render_with_actions(&mut app, 1200.0);
