@@ -155,7 +155,7 @@ impl PhotoSortApp {
                 self.analysis_failures.clear();
                 self.analysis_successes = 0;
                 self.progress = Some((0, self.media.len()));
-                // The progress card says what runs.
+                // The footer says what runs.
                 self.set_status(String::new());
             }
             Err(error) => self.error = Some(error),

@@ -304,48 +304,58 @@ impl PhotoSortApp {
             )
             .show(root, |ui| {
                 ui.spacing_mut().button_padding = egui::vec2(S2, 2.0);
-                let narrow = ui.ctx().content_rect().width() < 900.0;
                 let full = ui.max_rect();
-                // Reserve controls at the right edge first: Stop must remain
-                // reachable even with long paths in small windows.
-                let right = ui
-                    .scope_builder(
-                        egui::UiBuilder::new()
-                            .max_rect(full)
-                            .layout(egui::Layout::right_to_left(Align::Center)),
-                        |ui| {
-                            self.footer_controls(ui, narrow);
-                            ui.min_rect()
-                        },
-                    )
-                    .inner;
-                let right_edge = if right.width() > 0.5 {
-                    right.left() - S3
-                } else {
-                    full.right()
-                };
                 // The pages sit centred in the window, like an editing suite's
-                // page bar; they shift left or drop their labels before they
-                // would collide with the controls on the right.
-                let mut left_edge = right_edge;
-                if self.root.is_some() {
+                // page bar, and do not move for what runs at the right: that
+                // says less instead. They drop their labels when even its
+                // tightest form would not fit beside them.
+                let mut right_left = full.left();
+                let mut left_edge = full.right();
+                let tabs = self.root.is_some().then(|| {
                     let steps = self.navigation_steps();
                     let mid = ui.ctx().content_rect().center().x;
+                    let tightest = pieces_width(ui, &self.footer_pieces(FOOTER_TIGHTEST));
                     let labelled = step_bar_width(ui, &steps, false);
-                    let compact = mid + labelled / 2.0 > right_edge
+                    let compact = mid + labelled / 2.0 + S3 + tightest > full.right()
                         || mid - labelled / 2.0 < full.left() + 140.0;
                     let width = if compact {
                         step_bar_width(ui, &steps, true)
                     } else {
                         labelled
                     };
+                    // Only a window too narrow for even the tightest right
+                    // side moves them, as little as it needs.
                     let center = mid
-                        .min(right_edge - width / 2.0)
+                        .min(full.right() - S3 - tightest - width / 2.0)
                         .max(full.left() + width / 2.0);
                     let area = egui::Rect::from_center_size(
                         egui::pos2(center, full.center().y),
                         egui::vec2(width, full.height()),
                     );
+                    (area, compact)
+                });
+                if let Some((area, _)) = tabs {
+                    right_left = area.right() + S3;
+                }
+                // Stop must remain reachable even with long paths in small
+                // windows: the right side is laid out first.
+                let right_rect = full.with_min_x(right_left.min(full.right()));
+                let right = ui
+                    .scope_builder(
+                        egui::UiBuilder::new()
+                            .max_rect(right_rect)
+                            .layout(egui::Layout::right_to_left(Align::Center)),
+                        |ui| {
+                            ui.set_clip_rect(right_rect.intersect(ui.clip_rect()));
+                            self.footer_controls(ui, right_rect.width());
+                            ui.min_rect()
+                        },
+                    )
+                    .inner;
+                if right.width() > 0.5 {
+                    left_edge = right.left() - S3;
+                }
+                if let Some((area, compact)) = tabs {
                     self.step_tabs(ui, area, compact);
                     left_edge = area.left() - S3;
                 }
@@ -422,12 +432,10 @@ impl PhotoSortApp {
                 format!("{status} · {step}")
             };
         }
-        if self.scanning
-            || self.busy
-            || self.analysis_run.is_some()
-            || !self.requested.is_empty()
-            || self.browse_run.is_some()
-        {
+        // Previews loading, the folder scan and a view update spin here. A
+        // running analysis has its own bar at the right, and a group update
+        // its spinner in the top bar.
+        if self.scanning || self.browse_run.is_some() || !self.requested.is_empty() {
             ui.add(egui::Spinner::new().size(12.0));
         }
         // A download whose panel was closed stays in sight here.
@@ -445,8 +453,20 @@ impl PhotoSortApp {
         let shortcuts = self.root.is_some() && room >= shortcuts_button_width(ui, false) + gap;
         let labelled = shortcuts && room > 260.0;
         if !status.is_empty() {
-            ui.add(egui::Label::new(RichText::new(&status).small().color(MUTED)).truncate())
-                .on_hover_text(&status);
+            // A model being prepared says more on hover, and stands out
+            // once it takes longer than it should.
+            let prep = self.prep_note();
+            let color = if prep.as_ref().is_some_and(|note| note.slow) {
+                ACCENT
+            } else {
+                MUTED
+            };
+            let hover = match prep.map(|note| note.details()) {
+                Some(details) if !details.is_empty() => format!("{status}\n{details}"),
+                _ => status.clone(),
+            };
+            ui.add(egui::Label::new(RichText::new(&status).small().color(color)).truncate())
+                .on_hover_text(hover);
         }
         if shortcuts {
             self.shortcuts_button(ui, labelled);
@@ -475,9 +495,42 @@ impl PhotoSortApp {
             self.help = true;
         }
     }
-    /// Stop and cancel controls, progress and the photo count, added right
-    /// to left so the changing text never moves the buttons.
-    fn footer_controls(&mut self, ui: &mut egui::Ui, narrow: bool) {
+    /// Stop and cancel controls, then what runs in the background, added
+    /// right to left so the changing text never moves the buttons. They
+    /// get the room right of the steps, which never move for them: what
+    /// runs says less, step by step, until it fits.
+    fn footer_controls(&mut self, ui: &mut egui::Ui, room: f32) {
+        let stops = self.footer_stops(ui);
+        let pieces = (0..=FOOTER_TIGHTEST)
+            .map(|level| self.footer_pieces(level))
+            .find(|pieces| stops + pieces_width(ui, pieces) <= room)
+            .unwrap_or_else(|| self.footer_pieces(FOOTER_TIGHTEST));
+        if self.analysis_run.is_some() && !self.analysis_here() {
+            // Nothing here spins while the count stands still (a model
+            // being prepared): the clocks still tick once a second.
+            ui.ctx().request_repaint_after(Duration::from_secs(1));
+        }
+        let mut acts = Vec::new();
+        for piece in &pieces {
+            if let Some(act) = draw_piece(ui, piece) {
+                acts.push(act);
+            }
+        }
+        for act in acts {
+            match act {
+                Act::CancelAnalysis => self.cancel_analysis(),
+                Act::ReadMetadata => {
+                    self.resume_suspended = false;
+                    self.start_metadata_index();
+                }
+            }
+        }
+    }
+
+    /// The safe-stop buttons at the right edge, which always show in full.
+    /// Returns the room they took.
+    fn footer_stops(&mut self, ui: &mut egui::Ui) -> f32 {
+        let start = ui.cursor().right();
         if let Some(stop) = &self.plan_stop {
             let stopping = stop.load(std::sync::atomic::Ordering::Acquire);
             if ui
@@ -510,18 +563,39 @@ impl PhotoSortApp {
                 self.stop_file_operations();
             }
         }
-        self.footer_metadata(ui, narrow);
-        if let Some((done, total)) = self.progress {
-            let bar = ui.add(
-                egui::ProgressBar::new(done as f32 / total.max(1) as f32)
-                    .desired_width(if narrow { 90.0 } else { 160.0 })
-                    .desired_height(12.0)
-                    .text(RichText::new(format!("{done} / {total}")).small()),
-            );
-            if let Some(timing) = self.progress_timing() {
-                bar.on_hover_text(timing);
+        start - ui.cursor().right()
+    }
+
+    /// What the footer shows at the right, right to left, saying less at
+    /// each `level` up to [`FOOTER_TIGHTEST`]: the time left shortens, then
+    /// goes to hover; what runs becomes its step's glyph; the bar shrinks,
+    /// then only the count and Cancel stay.
+    fn footer_pieces(&self, level: u8) -> Vec<Piece> {
+        let mut pieces = Vec::new();
+        self.metadata_pieces(level, &mut pieces);
+        if self.analysis_run.is_some() {
+            // The step that runs it shows it in its panel.
+            if !self.analysis_here() {
+                if !pieces.is_empty() {
+                    pieces.push(Piece::Gap);
+                }
+                self.analysis_pieces(level, &mut pieces);
             }
-        } else if self.apply_stop.is_none() && !narrow {
+        } else if let Some((done, total)) = self.progress {
+            let hover = self.progress_timing();
+            pieces.push(Piece::Text {
+                text: format!("{done} / {total}"),
+                color: MUTED,
+                hover: hover.clone(),
+            });
+            if level < FOOTER_TIGHTEST {
+                pieces.push(Piece::Bar {
+                    fraction: done as f32 / total.max(1) as f32,
+                    width: if level < 4 { 120.0 } else { 60.0 },
+                    hover,
+                });
+            }
+        } else if self.apply_stop.is_none() && level < 3 {
             // Thumbnails and previews still decoding for what is on screen.
             let loading = self.requested.len();
             // A refreshing view is reported here, in the fixed-height bar: a
@@ -539,13 +613,92 @@ impl PhotoSortApp {
                 String::new()
             };
             if !work.is_empty() {
-                ui.label(RichText::new(work).small().color(MUTED))
-                    .on_hover_text(format!(
+                pieces.push(Piece::Text {
+                    text: work,
+                    color: MUTED,
+                    hover: Some(format!(
                         "{:.0} MB of previews in memory",
                         self.stats.resident_bytes as f64 / 1048576.0
-                    ));
+                    )),
+                });
             }
         }
+        pieces
+    }
+
+    /// The running analysis seen from another step, right to left: Cancel,
+    /// the count and time left, the bar, and what runs.
+    fn analysis_pieces(&self, level: u8, pieces: &mut Vec<Piece>) {
+        use egui_phosphor::regular as icon;
+        let (title, glyph) = match (self.analysis_owner(), self.analysis_step()) {
+            (Some((title, _)), Some(step)) => (title, step.icon()),
+            (Some((title, _)), None) => (title, icon::SPARKLE),
+            _ => ("Analyzing photos", icon::SPARKLE),
+        };
+        let timing = self.progress_timing();
+        let hover = std::iter::once(title.to_owned())
+            .chain(timing.clone())
+            .chain(self.running_on())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let left = timing
+            .as_deref()
+            .and_then(|timing| timing.split(" · ").find(|part| part.ends_with("left")));
+        pieces.push(if level < FOOTER_TIGHTEST {
+            Piece::Button {
+                text: "Cancel".to_owned(),
+                name: "Cancel",
+                act: Act::CancelAnalysis,
+                hover: "Cancel analysis · completed results are kept".to_owned(),
+            }
+        } else {
+            Piece::IconButton {
+                glyph: icon::X_CIRCLE,
+                name: "Cancel analysis",
+                act: Act::CancelAnalysis,
+                hover: "Cancel analysis\nCompleted results are kept".to_owned(),
+            }
+        });
+        match self.progress {
+            Some((done, total)) => {
+                let count = match (level, left) {
+                    (0, Some(left)) => format!("{done} / {total} · {left}"),
+                    (1, Some(left)) => format!("{done} / {total} · ~{}", short_left(left)),
+                    (FOOTER_TIGHTEST, _) => format!("{done}/{total}"),
+                    _ => format!("{done} / {total}"),
+                };
+                pieces.push(Piece::Text {
+                    text: count,
+                    color: MUTED,
+                    hover: Some(hover.clone()),
+                });
+                if level < FOOTER_TIGHTEST {
+                    pieces.push(Piece::Bar {
+                        fraction: done as f32 / total.max(1) as f32,
+                        width: if level < 4 { 100.0 } else { 48.0 },
+                        hover: Some(hover.clone()),
+                    });
+                }
+            }
+            // A pass without a count: its phase is in the status text.
+            None => pieces.push(Piece::Spinner {
+                hover: Some(hover.clone()),
+            }),
+        }
+        pieces.push(if level < 3 {
+            Piece::Text {
+                text: title.to_owned(),
+                color: INK,
+                hover: Some(hover),
+            }
+        } else {
+            Piece::Glyph {
+                glyph,
+                name: title.to_owned(),
+                color: INK,
+                hover: Some(hover),
+            }
+        });
     }
 
     /// The library search field; Ctrl/Cmd+F focuses it.
@@ -701,6 +854,161 @@ fn shortcuts_button_width(ui: &egui::Ui, labelled: bool) -> f32 {
         .size()
         .x;
     (text + 2.0 * ui.spacing().button_padding.x).max(26.0)
+}
+
+/// How much the footer's right side can give up: at this level it shows
+/// only the counts and an icon Cancel.
+pub(super) const FOOTER_TIGHTEST: u8 = 5;
+
+/// What a footer piece does when pressed.
+#[derive(Clone, Copy)]
+pub(super) enum Act {
+    CancelAnalysis,
+    ReadMetadata,
+}
+
+/// One thing at the footer's right, sized before it is drawn so the
+/// footer can choose how much to say.
+pub(super) enum Piece {
+    Text {
+        text: String,
+        color: Color32,
+        hover: Option<String>,
+    },
+    /// An icon standing for `name`, its accessible name.
+    Glyph {
+        glyph: &'static str,
+        name: String,
+        color: Color32,
+        hover: Option<String>,
+    },
+    Button {
+        text: String,
+        name: &'static str,
+        act: Act,
+        hover: String,
+    },
+    IconButton {
+        glyph: &'static str,
+        name: &'static str,
+        act: Act,
+        hover: String,
+    },
+    Bar {
+        fraction: f32,
+        width: f32,
+        hover: Option<String>,
+    },
+    Spinner {
+        hover: Option<String>,
+    },
+    /// Room between two things that run.
+    Gap,
+}
+
+const FOOTER_GLYPH: f32 = 14.0;
+const FOOTER_ICON_BUTTON: f32 = 24.0;
+
+fn small_width(ui: &egui::Ui, text: &str) -> f32 {
+    let font = egui::TextStyle::Small.resolve(ui.style());
+    ui.painter()
+        .layout_no_wrap(text.to_owned(), font, INK)
+        .size()
+        .x
+}
+
+/// The room `pieces` take, spacing included.
+fn pieces_width(ui: &egui::Ui, pieces: &[Piece]) -> f32 {
+    let widths = pieces.iter().map(|piece| match piece {
+        Piece::Text { text, .. } => small_width(ui, text),
+        Piece::Glyph { glyph, .. } => {
+            ui.painter()
+                .layout_no_wrap((*glyph).to_owned(), FontId::proportional(FOOTER_GLYPH), INK)
+                .size()
+                .x
+        }
+        Piece::Button { text, .. } => small_width(ui, text) + 2.0 * ui.spacing().button_padding.x,
+        Piece::IconButton { .. } => FOOTER_ICON_BUTTON,
+        Piece::Bar { width, .. } => *width,
+        Piece::Spinner { .. } => 12.0,
+        Piece::Gap => S2,
+    });
+    let count = pieces.len();
+    widths.sum::<f32>() + ui.spacing().item_spacing.x * count.saturating_sub(1) as f32
+}
+
+/// Draws one piece; returns what it asks for when pressed.
+fn draw_piece(ui: &mut egui::Ui, piece: &Piece) -> Option<Act> {
+    let hovered = |response: egui::Response, hover: &Option<String>| match hover {
+        Some(hover) => response.on_hover_text(hover),
+        None => response,
+    };
+    match piece {
+        Piece::Text { text, color, hover } => {
+            hovered(ui.label(RichText::new(text).small().color(*color)), hover);
+        }
+        Piece::Glyph {
+            glyph,
+            name,
+            color,
+            hover,
+        } => {
+            let response = ui.label(RichText::new(*glyph).size(FOOTER_GLYPH).color(*color));
+            hovered(named(response, egui::WidgetType::Label, name), hover);
+        }
+        Piece::Button {
+            text,
+            name,
+            act,
+            hover,
+        } => {
+            let response = ui.add(egui::Button::new(RichText::new(text).small()));
+            if named(response, egui::WidgetType::Button, name)
+                .on_hover_text(hover)
+                .clicked()
+            {
+                return Some(*act);
+            }
+        }
+        Piece::IconButton {
+            glyph,
+            name,
+            act,
+            hover,
+        } => {
+            let response = ui.add(
+                egui::Button::new(RichText::new(*glyph).size(FOOTER_GLYPH))
+                    .frame(false)
+                    .min_size(egui::vec2(FOOTER_ICON_BUTTON, FOOTER_ICON_BUTTON)),
+            );
+            if named(response, egui::WidgetType::Button, name)
+                .on_hover_text(hover)
+                .clicked()
+            {
+                return Some(*act);
+            }
+        }
+        Piece::Bar {
+            fraction,
+            width,
+            hover,
+        } => {
+            hovered(
+                states::progress_track(ui, *fraction, egui::vec2(*width, 6.0)),
+                hover,
+            );
+        }
+        Piece::Spinner { hover } => {
+            hovered(ui.add(egui::Spinner::new().size(12.0)), hover);
+        }
+        Piece::Gap => ui.add_space(S2),
+    }
+    None
+}
+
+/// "9 min" from "about 9 min left".
+fn short_left(left: &str) -> &str {
+    left.trim_start_matches("about ").trim_end_matches(" left")
 }
 
 /// A left-aligned card centred in the welcome column.
@@ -1157,13 +1465,81 @@ mod step_bar_tests {
                     }
                 }
             }
-            // While an analysis runs, Cancel analysis takes Analyze's place.
+            // While an analysis runs, the footer is its one home: what runs,
+            // its count and Cancel. The bar has no Analyze and no Cancel
+            // analysis, and the grid no card above it.
             app.analysis_run = Some(1);
+            app.progress = Some((1, 4));
             let nodes = rendered(&mut app, &ctx, egui::vec2(1280.0, 800.0));
             assert!(found(&nodes, analyze).is_empty(), "{step:?}");
-            assert_eq!(found(&nodes, "Cancel analysis").len(), 1, "{step:?}");
+            assert!(found(&nodes, "Cancel analysis").is_empty(), "{step:?}");
+            let footer = 800.0 - STATUS_HEIGHT;
+            assert_eq!(found(&nodes, "Cancel").len(), 1, "{step:?}");
+            for name in ["Analyzing photos", "1 / 4", "Cancel"] {
+                let rects = found(&nodes, name);
+                assert!(!rects.is_empty(), "{name} in {step:?}");
+                assert!(
+                    rects.iter().all(|rect| rect.top() >= footer),
+                    "{name} above the footer in {step:?}"
+                );
+            }
+            app.analysis_run = None;
+            app.progress = None;
+        }
+        // A group update keeps its Cancel clickable while it holds the
+        // step's own controls.
+        app.set_step(Step::Rotation);
+        app.group_task = Some(grouping::Task::held(7));
+        app.busy = true;
+        click_label(
+            &mut app,
+            &ctx,
+            egui::vec2(1280.0, 800.0),
+            "Cancel group update",
+        );
+        assert!(app.group_task.is_none() && !app.busy);
+        // The steps never move for what runs at the right, with metadata
+        // read beside the analysis: that says less instead, fits right of
+        // them, and keeps one Cancel.
+        app.set_step(Step::Cull);
+        for width in [560.0, 760.0, 1024.0, 1440.0] {
+            let size = egui::vec2(width, 800.0);
+            let tabs = |nodes: &[(String, egui::Rect)]| {
+                ["Organize", "Pick Best", "Review"].map(|name| *found(nodes, name)[0])
+            };
+            let idle = tabs(&rendered(&mut app, &ctx, size));
+            app.analysis_run = Some(1);
+            app.progress = Some((1, 4));
+            app.metadata_run = Some(2);
+            app.metadata_progress = Some((3, 9));
+            let nodes = rendered(&mut app, &ctx, size);
+            assert_eq!(tabs(&nodes), idle, "steps moved at {width}");
+            let cancel = ["Cancel", "Cancel analysis"]
+                .map(|name| found(&nodes, name))
+                .concat();
+            assert_eq!(cancel.len(), 1, "one Cancel at {width}");
+            let right = idle[2].right();
+            for rect in cancel.iter().chain(&found(&nodes, "Reading metadata")) {
+                assert!(
+                    rect.left() > right && rect.right() <= width,
+                    "{rect:?} beside the steps at {width}"
+                );
+            }
+            assert!(found(&nodes, "Cancel metadata reading").is_empty());
+            (app.metadata_run, app.metadata_progress) = (None, None);
             app.analysis_run = None;
         }
+        // The narrowest keeps an icon Cancel, which works while a group
+        // update holds the step.
+        app.analysis_run = Some(1);
+        app.metadata_run = Some(2);
+        app.metadata_progress = Some((3, 9));
+        app.busy = true;
+        click_label(&mut app, &ctx, egui::vec2(560.0, 800.0), "Cancel analysis");
+        (app.metadata_run, app.metadata_progress) = (None, None);
+        assert!(app.analysis_run.is_none());
+        app.busy = false;
+        app.progress = None;
         // Before Pick Best has found anything, it analyzes for the first time.
         app.set_step(Step::PickBest);
         app.pick_review.replace(Vec::new());

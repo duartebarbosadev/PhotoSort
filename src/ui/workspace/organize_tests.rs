@@ -586,7 +586,15 @@ fn choosing_faces_starts_finding_faces_with_progress_or_says_why_it_waits() {
         !app.organize_preview_requested,
         "choosing a mode only groups"
     );
-    assert_eq!(app.workflow_status(), "Finding faces · 0 of 3");
+    // The footer says what runs beside its count; the status adds nothing.
+    assert_eq!(
+        app.analysis_owner().map(|(title, _)| title),
+        Some("Finding faces")
+    );
+    assert_eq!(
+        (app.progress, app.workflow_status()),
+        (Some((0, 3)), "".into())
+    );
     deliver(
         &mut app,
         vec![Event::Progress {
@@ -595,7 +603,10 @@ fn choosing_faces_starts_finding_faces_with_progress_or_says_why_it_waits() {
             total: 3,
         }],
     );
-    assert_eq!(app.workflow_status(), "Finding faces · 2 of 3");
+    assert_eq!(
+        (app.progress, app.workflow_status()),
+        (Some((2, 3)), "".into())
+    );
     // Choosing it again while it runs does not restart it.
     app.set_group_mode(GroupMode::Faces);
     assert_eq!(app.analysis_run, Some(run));

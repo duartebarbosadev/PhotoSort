@@ -2257,15 +2257,14 @@ impl PhotoSortApp {
                                     "Updating the view",
                                     "Applying the search and filters.",
                                 );
-                            } else if self.media.is_empty() || self.filtered.is_empty() {
-                                self.empty_state(ui);
                             } else {
                                 // Organize shows it above its board, between the panels.
-                                if self.step != Step::Organize && self.analysis_run.is_some() {
+                                if self.step != Step::Organize {
                                     self.analysis_banner(ui);
-                                    ui.add_space(S2);
                                 }
-                                if self.review && self.step != Step::Organize {
+                                if self.media.is_empty() || self.filtered.is_empty() {
+                                    self.empty_state(ui);
+                                } else if self.review && self.step != Step::Organize {
                                     self.review_canvas(ui);
                                 } else {
                                     self.library(ui);
