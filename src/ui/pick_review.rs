@@ -516,14 +516,9 @@ impl PhotoSortApp {
             self.keep_pick(id);
         }
     }
-    /// The selected group's Accept or Undo: one group, asked for by hand.
-    /// Accept takes its suggestion in full, and Undo takes it back to where
-    /// the step started it. Its photos count as undecided again.
-    pub(super) fn undo_pick(&mut self) {
-        if let Some(group) = self.pick_group() {
-            self.undo_pick_group(group);
-        }
-    }
+    /// A group's Accept or Undo: one group, asked for by hand. Accept takes
+    /// its suggestion in full, and Undo takes it back to where the step
+    /// started it. Its photos count as undecided again.
     fn undo_pick_group(&mut self, group: usize) {
         if !self.pick_enabled() {
             return;
@@ -612,24 +607,6 @@ impl PhotoSortApp {
             && self.pick_link(group) == Some(GroupLink::Undo)
         {
             self.undo_pick_group(group);
-        }
-    }
-    /// The panel's Undo, beside its Keep/Trash switches: Accept suggestion
-    /// while the group is undecided, as on its card.
-    pub(super) fn pick_undo_button(&mut self, ui: &mut egui::Ui) {
-        if let Some(group) = self.pick_group() {
-            let (button, key) = if self.pick_undecided(group) {
-                (primary(ACCEPT), "A")
-            } else {
-                (egui::Button::new("Undo"), "U")
-            };
-            if ui
-                .add_enabled(self.pick_link(group).is_some(), button)
-                .on_hover_text(key)
-                .clicked()
-            {
-                self.undo_pick();
-            }
         }
     }
     /// What a group's header offers, if anything: Accept while nobody has

@@ -516,24 +516,6 @@ impl PhotoSortApp {
             self.delete_review.changed(subject, &self.decisions),
         )
     }
-    /// The comparison panel's Undo, beside its Keep/Trash switches: Accept
-    /// suggestion while the card is undecided, as on the card.
-    pub(super) fn delete_undo_button(&mut self, ui: &mut egui::Ui) {
-        if let Some(id) = self.delete_current {
-            let (button, key) = if self.delete_undecided(id) {
-                (primary(super::pick_review::ACCEPT), "A")
-            } else {
-                (egui::Button::new("Undo"), "U")
-            };
-            if ui
-                .add_enabled(self.delete_link(id).is_some(), button)
-                .on_hover_text(key)
-                .clicked()
-            {
-                self.undo_delete();
-            }
-        }
-    }
     /// A card nobody has decided yet: no photo of it marked for Trash and
     /// none chosen by hand. It shows its suggestion and nothing else.
     pub(super) fn delete_undecided(&self, id: MediaId) -> bool {
@@ -2176,15 +2158,19 @@ mod tests {
         assert!(!app.review);
         let shown = super::super::review_card::render_grid(&mut app);
         assert_eq!(shown.matches("Identical copy").count(), 0, "{shown}");
-        // The card's photos open beside the grid under its tag, with Undo;
-        // the reason stays in the tag's tooltip.
+        // The card's photos open beside the grid under its tag; the reason
+        // stays in the tag's tooltip.
         app.delete_card_event(MediaId(1), CardEvent::Select(0));
         let shown = super::super::review_card::render_grid(&mut app);
         assert_eq!(shown.matches("Identical copy").count(), 1, "{shown}");
-        assert!(
-            shown.contains("Undo") && !shown.contains("explained"),
-            "{shown}"
-        );
+        assert!(!shown.contains("explained"), "{shown}");
+        // Undo is on the card once it has something to undo, and not again
+        // in the panel's bar.
+        assert!(!shown.contains("Undo"), "{shown}");
+        app.delete_card_event(MediaId(1), CardEvent::Toggle(0));
+        assert!(app.delete_panel);
+        let shown = super::super::review_card::render_grid(&mut app);
+        assert_eq!(shown.matches("Undo").count(), 1, "{shown}");
         // Esc closes it; the grid stays.
         key(&mut app, egui::Key::Escape, egui::Modifiers::NONE);
         assert!(!app.delete_panel);
