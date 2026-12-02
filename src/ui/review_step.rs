@@ -65,8 +65,8 @@ impl Waiting {
 }
 
 /// What an Apply or a Retry left to do, counted as the Review list counts
-/// changes (see `plan_review::plan_changes`), so the status bar, the "did
-/// not finish" card and the list of what is left say the same numbers.
+/// changes (see `plan_review::plan_changes`), so the top bar's button, the
+/// "did not finish" card and the list of what is left say the same numbers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Unfinished {
     /// Changes the run that stopped had finished. `None` when the plan was
@@ -76,13 +76,14 @@ pub(super) struct Unfinished {
     pub left: usize,
 }
 impl Unfinished {
-    /// The status bar's line while changes wait for Retry.
-    pub(super) fn status(&self) -> String {
+    /// The top bar's button while changes wait for Retry: the one place
+    /// outside the Review step that says so.
+    pub(super) fn label(&self) -> String {
         match self.left {
             // Only folders to make or tidy away are left.
-            0 => "Unfinished changes · Review changes to resolve".into(),
-            1 => "1 unfinished change · Review changes to resolve".into(),
-            n => format!("{n} unfinished changes · Review changes to resolve"),
+            0 => "Resolve unfinished changes".into(),
+            1 => "Resolve 1 unfinished change".into(),
+            n => format!("Resolve {n} unfinished changes"),
         }
     }
     /// The "did not finish" card's line: how many finished, how many did not.

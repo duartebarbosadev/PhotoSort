@@ -235,7 +235,7 @@ mod tests {
         for message in [
             "Discovered 12 items…",
             "Checking files and folders for Trash review…",
-            "3 unfinished changes · Review changes to resolve",
+            "3 changes applied · unfinished changes kept for Retry",
         ] {
             app.set_status(message.into());
             for step in Step::ALL {

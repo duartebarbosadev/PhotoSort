@@ -920,7 +920,7 @@ fn appearance_page(ui: &mut egui::Ui, draft: &mut Preferences) {
     use crate::core::preferences::StripPosition;
     use crate::core::raw_look::{RawDetail, RawLook};
     card(ui, icon::IMAGE, "Photos", None, false, |rows| {
-        rows.row("Photo strip in Review", "", None, |ui| {
+        rows.row("Photo strip in Viewer", "", None, |ui| {
             choice(
                 ui,
                 "strip-position",

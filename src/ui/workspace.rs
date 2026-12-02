@@ -510,8 +510,8 @@ impl PhotoSortApp {
             self.unfinished.set(Some(before));
         }
         self.recovery_ticket = self.retry_plan.as_ref().map(|_| restored.ticket);
-        if let Some(unfinished) = self.unfinished() {
-            self.set_status(unfinished.status());
+        // The top bar's button says what is left to resolve.
+        if self.unfinished().is_some() {
             let mut details = restored.errors;
             // These are steps of the saved plan, not the changes counted
             // above: one photo's move can be one of several.
