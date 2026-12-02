@@ -529,10 +529,7 @@ impl PhotoSortApp {
             self.board_preview_overlay(ui.ctx(), board);
         }
         let pending = self.board_pending();
-        if self.analysis_run.is_some() {
-            self.analysis_banner(ui);
-            ui.add_space(S2);
-        }
+        self.analysis_banner(ui);
         if pending.is_some_and(|p| p != Pending::Running) {
             self.organize_notice(ui);
             ui.add_space(S2);

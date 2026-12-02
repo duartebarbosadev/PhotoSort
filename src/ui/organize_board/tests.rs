@@ -537,7 +537,7 @@ fn a_running_grouping_shows_progress_instead_of_a_result() {
 }
 
 #[test]
-fn another_steps_analysis_shows_its_own_card_and_the_grouping_waits() {
+fn another_steps_analysis_shows_in_the_footer_and_the_grouping_waits() {
     let (_temp, mut app) = organize();
     app.group_mode = GroupMode::Faces;
     app.analysis_run = Some(3);
@@ -546,10 +546,10 @@ fn another_steps_analysis_shows_its_own_card_and_the_grouping_waits() {
     assert_eq!(app.organize_pending(), Some(Pending::Waiting));
     let nodes = labels(&mut app, 1440.0);
     assert!(shows(&nodes, "Looking for photos to clean up"));
-    assert!(shows(&nodes, "4 of 9 photos"));
+    assert!(shows(&nodes, "4 / 9"));
     assert!(shows(&nodes, "Grouping is next"));
     assert!(!shows(&nodes, "Not moving"));
-    // Cull keeps its grid and gets the same card above it.
+    // Cull runs this one: it keeps its grid, with the run in a banner above.
     app.delete_run = None;
     app.cull_group_run = Some(3);
     app.step = Step::Cull;

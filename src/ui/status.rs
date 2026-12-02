@@ -22,29 +22,29 @@ impl PhotoSortApp {
         self.status_scope = Some((Step::Organize, Some(mode)));
     }
     pub(super) fn workflow_status(&self) -> Cow<'_, str> {
-        if let Some(note) = self.prep_note() {
+        // On the step that runs it, its card says all of this; elsewhere
+        // the footer's group has what runs, and this what it does besides.
+        let here = self.analysis_here();
+        if let Some(note) = self.prep_note().filter(|_| !here) {
             return Cow::Owned(match note.step {
                 Some(step) => format!("{} · {step}", note.headline),
                 None => note.headline,
             });
         }
-        if self.step == Step::Organize
-            && let Some(run) = self.analysis_run
-            && self.organize_run == Some((run, GroupMode::Faces))
-            && let Some((done, total)) = self.progress
-        {
-            return Cow::Owned(format!("Finding faces · {done} of {total}"));
-        }
-        if self.status_scope.is_none_or(|(step, mode)| {
+        let status = if self.status_scope.is_none_or(|(step, mode)| {
             self.step == step && mode.is_none_or(|mode| self.group_mode == mode)
         }) {
-            return Cow::Borrowed(&self.status);
-        }
-        // Another step's message: the count and the step are already on screen.
-        Cow::Borrowed(if self.root.is_some() {
+            self.status.as_str()
+        } else if self.root.is_some() {
+            // Another step's message: the count and the step are already on screen.
             ""
         } else {
             "Open a folder to begin"
+        };
+        // A pass without a count says what it does when nothing else is said.
+        Cow::Borrowed(match self.analysis_phase().filter(|_| !here) {
+            Some(phase) if status.is_empty() => phase,
+            _ => status,
         })
     }
 }

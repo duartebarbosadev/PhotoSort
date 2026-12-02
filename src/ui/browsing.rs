@@ -662,56 +662,82 @@ impl PhotoSortApp {
     /// The status bar's metadata controls, for Cull and metadata-based
     /// Organize. Called inside the footer's right-to-left layout: Cancel is
     /// added first so the changing count to its left never moves it.
-    pub(super) fn footer_metadata(&mut self, ui: &mut egui::Ui, narrow: bool) {
+    /// Metadata being read for Cull or a grouping by it, right to left, as
+    /// the footer shows it at `level`. It cannot be cancelled: browsing and
+    /// those groupings need it.
+    pub(super) fn metadata_pieces(&self, level: u8, pieces: &mut Vec<navigation::Piece>) {
         use egui_phosphor::regular as icon;
+        use navigation::Piece;
         if self.root.is_none()
             || !(self.step == Step::Cull
                 || (self.step == Step::Organize && self.metadata_organize_mode()))
         {
             return;
         }
+        let compact = level >= 3;
         if let Some((done, total)) = self.metadata_progress
             && self.metadata_run.is_some()
         {
             let progress = format!("Reading metadata · {done} / {total}");
-            if narrow {
-                if icon_button(ui, icon::X_CIRCLE, "Cancel metadata reading")
-                    .on_hover_text(&progress)
-                    .clicked()
-                {
-                    self.cancel_metadata_index();
-                }
+            if compact {
+                pieces.push(Piece::Text {
+                    text: if level >= navigation::FOOTER_TIGHTEST {
+                        format!("{done}/{total}")
+                    } else {
+                        format!("{done} / {total}")
+                    },
+                    color: MUTED,
+                    hover: Some(progress.clone()),
+                });
+                pieces.push(Piece::Glyph {
+                    glyph: icon::TAG,
+                    name: "Reading metadata".to_owned(),
+                    color: MUTED,
+                    hover: Some(progress),
+                });
             } else {
-                if ui.small_button("Cancel metadata reading").clicked() {
-                    self.cancel_metadata_index();
-                }
-                ui.label(RichText::new(progress).small().color(MUTED));
+                pieces.push(Piece::Text {
+                    text: progress,
+                    color: MUTED,
+                    hover: None,
+                });
             }
         } else if self.metadata.len() < self.media.len() {
-            let clicked = if narrow {
-                icon_button(ui, icon::ARROW_CLOCKWISE, "Read remaining metadata").clicked()
+            pieces.push(if compact {
+                Piece::IconButton {
+                    glyph: icon::ARROW_CLOCKWISE,
+                    name: "Read remaining metadata",
+                    act: navigation::Act::ReadMetadata,
+                    hover: "Read remaining metadata".to_owned(),
+                }
             } else {
-                ui.small_button("Read remaining metadata").clicked()
-            };
-            if clicked {
-                self.resume_suspended = false;
-                self.start_metadata_index();
-            }
+                Piece::Button {
+                    text: "Read remaining metadata".to_owned(),
+                    name: "Read remaining metadata",
+                    act: navigation::Act::ReadMetadata,
+                    hover: "Read the metadata of the photos not read yet".to_owned(),
+                }
+            });
         }
         if !self.metadata_failures.is_empty() {
             let text = unavailable_metadata_text(self.metadata_failures.len());
-            ui.label(
-                RichText::new(if narrow {
-                    icon::WARNING.to_owned()
-                } else {
-                    text.clone()
-                })
-                .small()
-                .color(RED),
-            )
-            .on_hover_text(format!(
+            let hover = Some(format!(
                 "{text}. Restore access, then read the remaining metadata."
             ));
+            pieces.push(if compact {
+                Piece::Glyph {
+                    glyph: icon::WARNING,
+                    name: text,
+                    color: RED,
+                    hover,
+                }
+            } else {
+                Piece::Text {
+                    text,
+                    color: RED,
+                    hover,
+                }
+            });
         }
     }
     pub(super) fn metadata_status(&mut self, ui: &mut egui::Ui) {
@@ -726,9 +752,6 @@ impl PhotoSortApp {
             {
                 ui.spinner();
                 ui.label(format!("Reading photo metadata · {done} / {total}"));
-                if ui.button("Cancel metadata reading").clicked() {
-                    self.cancel_metadata_index();
-                }
             } else if self.metadata.len() < self.media.len()
                 && ui.button("Read remaining metadata").clicked()
             {

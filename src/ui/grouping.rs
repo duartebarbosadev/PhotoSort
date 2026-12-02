@@ -8,6 +8,19 @@ pub(super) struct Task {
     pub source: Option<u64>,
     record_undo: bool,
 }
+#[cfg(test)]
+impl Task {
+    /// A group update whose result never comes, so a test can cancel it.
+    pub(super) fn held(run: u64) -> Self {
+        Self {
+            run,
+            scene: false,
+            cancelled: Arc::default(),
+            source: None,
+            record_undo: false,
+        }
+    }
+}
 impl PhotoSortApp {
     pub(super) fn scene_editing(&self) -> bool {
         self.step == Step::Organize && self.group_mode == GroupMode::Visual
