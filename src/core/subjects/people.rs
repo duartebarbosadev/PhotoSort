@@ -31,6 +31,10 @@ impl People {
                 .collect(),
         }
     }
+    /// Whether anybody counts in the photo.
+    pub fn found(&self) -> bool {
+        !self.identities.is_empty()
+    }
     /// Made by the model with this signature.
     pub fn by(&self, model: &str) -> bool {
         self.model == model
@@ -44,9 +48,11 @@ impl People {
     }
     /// How alike the main people of two photos look, from -1 to 1: each
     /// photo's largest person against whoever in the other photo looks most
-    /// like them, the more alike of the two. So someone else stepping into
-    /// one photo, or the two people of both swapping places, does not count
-    /// against them. 1 when either photo has nobody to tell apart; None when
+    /// like them, the less alike of the two. Someone else in the background
+    /// of one photo, or the two people of both swapping places, does not
+    /// count against them, but each photo's main person must be in the
+    /// other: a woman in the background of a photo of her friend is not a
+    /// photo of her. 1 when either photo has nobody to tell apart; None when
     /// another model described them.
     pub fn alike(&self, other: &Self) -> Option<f64> {
         if self.model != other.model || !self.valid() || !other.valid() {
@@ -63,7 +69,7 @@ impl People {
         };
         Some(
             best(main, &other.identities)
-                .max(best(other_main, &self.identities))
+                .min(best(other_main, &self.identities))
                 .clamp(-1.0, 1.0),
         )
     }

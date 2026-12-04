@@ -1,4 +1,4 @@
-use super::{Artifact, Evidence, Geometry, cosine, cosine_of, length};
+use super::{Artifact, Evidence, Geometry, People, cosine, cosine_of, length};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,9 +22,15 @@ struct Policy {
     /// How much of the two photos must match part for part when they were
     /// not taken within `MOMENT_SECONDS`; see `Pair::same_subject`.
     instance: f64,
-    /// Below this the main people of two photos taken within a moment are
-    /// different people; see `Pair::same_subject`.
+    /// Below this the main people of two photos taken within
+    /// `MOMENT_SECONDS` are different people; see `Pair::same_subject`.
     people: f64,
+    /// The same for photos taken further apart, when the people around
+    /// one subject change.
+    people_later: f64,
+    /// How alike the whole pictures of one sitting must be; see
+    /// `Pair::sitting`.
+    sitting: f64,
 }
 impl Strictness {
     fn policy(self) -> Policy {
@@ -57,6 +63,25 @@ impl Strictness {
             Self::Standard => 0.45,
             Self::Broad => 0.40,
         };
+        // Minutes apart, the people around one subject change: a temple
+        // hall with its crowd matched 0.35 and 0.43 three and five minutes
+        // on. A man posing and people walking away down the same path two
+        // minutes on matched 0.14, a temple gate and its hall 0.17.
+        let people_later = match self {
+            Self::Conservative => 0.30,
+            Self::Standard => 0.25,
+            Self::Broad => 0.20,
+        };
+        // One man posing on one spot for half a minute, looking down in one
+        // photo and at the camera in the next, half body and then full: his
+        // face was lost or matched only 0.76, and the pictures were 0.57
+        // alike. He matched himself 0.50 and more, two friends taking turns
+        // 0.22.
+        let sitting = match self {
+            Self::Conservative => 0.60,
+            Self::Standard => 0.55,
+            Self::Broad => 0.50,
+        };
         Policy {
             subject,
             scene,
@@ -67,6 +92,8 @@ impl Strictness {
             angle,
             instance,
             people,
+            people_later,
+            sitting,
         }
     }
 }
@@ -86,6 +113,14 @@ pub struct Pair {
     /// only when Same subject needs it and both photos' people are described.
     #[serde(default)]
     pub people: Option<f64>,
+    /// Whether the person matching model found people in both photos:
+    /// `people` is 1 when either has nobody.
+    #[serde(default)]
+    pub people_found: bool,
+    /// Whether the photos' subject regions pair off one to one; `complete`
+    /// asks it of their faces too.
+    #[serde(default)]
+    pub subjects_complete: bool,
     pub confidence: f64,
     pub accepted: bool,
     pub reason: String,
@@ -182,6 +217,12 @@ impl Rule {
         {
             result.accepted = true;
             result.reason = "same_subject_angle".into();
+        } else if let Self::SameSubject(strictness) = self
+            && !result.accepted
+            && pair.sitting(strictness)
+        {
+            result.accepted = true;
+            result.reason = "same_subject_sitting".into();
         }
         result
     }
@@ -220,17 +261,18 @@ impl Rule {
         }
     }
     /// Whether a classified pair still needs its people compared: Same
-    /// subject's other angle within a moment. Without the person matching
-    /// model this stays so, and the pair goes without.
+    /// subject's other angle, accepted until its people are compared, or
+    /// a pair that may be one sitting. Without the person matching model
+    /// this stays so: the other angle is accepted without, one sitting is
+    /// not.
     pub fn needs_people(self, pair: &Pair) -> bool {
         match self {
             Self::Similar(_) => false,
-            // Accepted as another angle until its people are compared; a
-            // pair Similar accepts is the same picture and keeps its people.
+            // A pair Similar accepts is the same picture and keeps its
+            // people.
             Self::SameSubject(strictness) => {
                 pair.people.is_none()
-                    && pair.within_moment()
-                    && pair.angle(strictness)
+                    && (pair.same_subject(strictness) || pair.may_be_sitting(strictness))
                     && !pair.with_strictness(strictness).accepted
             }
         }
@@ -249,17 +291,20 @@ impl Pair {
     /// the same people must be in both. Without a capture time on both the
     /// picture must be more alike still. Past `MOMENT_SECONDS` a walk
     /// through one place gives many photos that read alike as a whole, so
-    /// their parts must also match one to one. Within it, people taking
-    /// turns on one spot read alike as a whole and part for part, so their
-    /// main people must not be plainly different people.
+    /// their parts must also match one to one. People taking turns on one
+    /// spot, or walking down one path minutes apart, read alike as a whole
+    /// and part for part, so their main people must not be plainly
+    /// different people.
     fn same_subject(&self, strictness: Strictness) -> bool {
         let p = strictness.policy();
+        let people = if self.within_moment() {
+            p.people
+        } else {
+            p.people_later
+        };
         self.angle(strictness)
-            && if self.within_moment() {
-                self.people.is_none_or(|v| v >= p.people)
-            } else {
-                self.instance.is_some_and(|v| v >= p.instance)
-            }
+            && self.people.is_none_or(|v| v >= people)
+            && (self.within_moment() || self.instance.is_some_and(|v| v >= p.instance))
     }
     /// Everything `same_subject` asks but the parts.
     fn angle(&self, strictness: Strictness) -> bool {
@@ -271,6 +316,32 @@ impl Pair {
             None => p.angle + 0.08,
         };
         self.complete && face_safe && self.scene_similarity >= floor
+    }
+    /// Compares the photos' people; false when another model described
+    /// them.
+    pub fn compare_people(&mut self, left: &People, right: &People) -> bool {
+        let Some(alike) = left.alike(right) else {
+            return false;
+        };
+        self.people = Some(alike);
+        self.people_found = left.found() && right.found();
+        true
+    }
+    /// One person posing on one spot: within `MOMENT_SECONDS`, the same
+    /// main people in both, found by the person matching model, and the
+    /// pictures alike. Their faces may be lost, looking down, or match
+    /// poorly as the light and the angle change, and half body against
+    /// full body is less alike than another angle, so neither is asked.
+    fn sitting(&self, strictness: Strictness) -> bool {
+        let p = strictness.policy();
+        self.may_be_sitting(strictness)
+            && self.people_found
+            && self.people.is_some_and(|v| v >= p.people)
+    }
+    /// Everything `sitting` asks but the people.
+    fn may_be_sitting(&self, strictness: Strictness) -> bool {
+        let p = strictness.policy();
+        self.within_moment() && self.subjects_complete && self.scene_similarity >= p.sitting
     }
     fn within_moment(&self) -> bool {
         self.time_delta_seconds
@@ -306,6 +377,8 @@ pub fn verify_pair(
         time_delta_seconds,
         instance: None,
         people: None,
+        people_found: false,
+        subjects_complete: complete_subjects,
         confidence: (0.68 * subject_similarity
             + 0.22 * scene_similarity
             + 0.10 * geometry_score
