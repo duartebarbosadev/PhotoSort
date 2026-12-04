@@ -396,14 +396,14 @@ impl Store {
     }
     /// One pair inside the first photo's `pairs` record.
     pub fn pair_id(a: &str, b: &str, ta: Option<i64>, tb: Option<i64>) -> [u8; 32] {
-        *blake3::hash(format!("subject-pair-v4:{a}:{b}:{ta:?}:{tb:?}").as_bytes()).as_bytes()
+        *blake3::hash(format!("subject-pair-v6:{a}:{b}:{ta:?}:{tb:?}").as_bytes()).as_bytes()
     }
     /// The same-subject verdicts `first` has with later photos; empty when
     /// none were kept. Read once per grouping and then held in memory, so the
     /// record is not pinned.
     pub fn pairs(&self, first: &str) -> Verdicts<Pair> {
         self.verdicts(
-            format!("subject-pairs-v4:{first}"),
+            format!("subject-pairs-v6:{first}"),
             Kind::Pairs,
             Self::valid_pair,
             Verdicts::<Pair>::KEPT_UNUSED,
@@ -431,7 +431,7 @@ impl Store {
     /// every verdict it holds.
     pub fn merge_pairs(&self, first: &str) -> Verdicts<Pair> {
         self.verdicts(
-            format!("subject-merge-pairs-v4:{first}"),
+            format!("subject-merge-pairs-v6:{first}"),
             Kind::Pairs,
             Self::valid_pair,
             Verdicts::<Pair>::KEPT,
@@ -647,6 +647,8 @@ mod tests {
             time_delta_seconds: None,
             instance: None,
             people: None,
+            people_found: false,
+            subjects_complete: true,
             confidence: 0.7,
             accepted: true,
             reason: String::new(),

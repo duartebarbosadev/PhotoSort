@@ -269,6 +269,8 @@ fn same_subject_joins_another_framing_taken_soon_after_that_similar_keeps_apart(
         time_delta_seconds: Some(475.0),
         instance: Some(0.33),
         people: None,
+        people_found: false,
+        subjects_complete: true,
         confidence: 0.58,
         accepted: false,
         reason: String::new(),
@@ -334,8 +336,7 @@ fn same_subject_joins_another_framing_taken_soon_after_that_similar_keeps_apart(
         ..reframed.clone()
     };
     assert!(accepted(standard, &same_person));
-    // The same picture again keeps its people, and beyond a moment the parts
-    // decide alone.
+    // The same picture again keeps its people.
     let again = Pair {
         subject_similarity: 0.95,
         scene_similarity: 0.95,
@@ -343,13 +344,63 @@ fn same_subject_joins_another_framing_taken_soon_after_that_similar_keeps_apart(
         ..reframed.clone()
     };
     assert!(!standard.needs_people(&standard.classify(&again)));
-    assert!(!standard.needs_people(&standard.classify(&framing)));
+    // Minutes on, the crowd around one subject changes, but a man posing
+    // and people walking away down the same path are not one subject.
+    assert!(standard.needs_people(&standard.classify(&framing)));
+    let crowd = Pair {
+        people: Some(0.35),
+        ..framing.clone()
+    };
+    assert!(accepted(standard, &crowd));
+    let walkers = Pair {
+        people: Some(0.14),
+        ..framing.clone()
+    };
+    assert!(!accepted(standard, &walkers));
     // The same picture an hour on is another moment, not another angle.
     let later = Pair {
         time_delta_seconds: Some(3600.0),
         ..framing.clone()
     };
     assert!(!accepted(standard, &later));
+    // One man posing on one spot, looking down in one photo, half body and
+    // then full: his face is lost and the pictures only 0.64 alike, but the
+    // person matching model finds him in both. One sitting, once his
+    // people are compared, and only with people found in both.
+    let posing = Pair {
+        scene_similarity: 0.64,
+        face_similarity: Some(0.0),
+        complete: false,
+        subjects_complete: true,
+        time_delta_seconds: Some(6.0),
+        instance: None,
+        ..framing.clone()
+    };
+    assert!(!accepted(standard, &posing));
+    assert!(standard.needs_people(&standard.classify(&posing)));
+    let him = Pair {
+        people: Some(0.68),
+        people_found: true,
+        ..posing.clone()
+    };
+    assert!(accepted(standard, &him));
+    assert!(!accepted(Rule::Similar(Strictness::Standard), &him));
+    assert!(!accepted(
+        standard,
+        &Pair {
+            people: Some(1.0),
+            people_found: false,
+            ..posing.clone()
+        }
+    ));
+    // Two friends taking turns there are not one sitting.
+    assert!(!accepted(
+        standard,
+        &Pair {
+            people: Some(0.22),
+            ..him.clone()
+        }
+    ));
     // Someone else in one of them: not the same subject.
     let stranger = Pair {
         face_similarity: Some(0.3),
@@ -403,6 +454,9 @@ fn parts_match_one_subject_seen_again_but_not_another_of_its_kind() {
     let him = People::new(model(), vec![person(300)]);
     assert!(her.alike(&her_and_passer_by).unwrap() > 0.99);
     assert!(her.alike(&him).unwrap() < 0.01);
+    // A photo of him with her in the background is not a photo of her.
+    let him_and_her_behind = People::new(model(), vec![person(300), person(10)]);
+    assert!(her.alike(&him_and_her_behind).unwrap() < 0.01);
     // Nobody to tell apart, or described by another model.
     assert_eq!(her.alike(&People::new(model(), Vec::new())), Some(1.0));
     assert_eq!(

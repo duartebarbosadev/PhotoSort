@@ -130,10 +130,7 @@ pub fn group_with(
                 pair
             }
         };
-        if rule.needs_people(&pair)
-            && let Some(alike) = evidence.alike(a, b)
-        {
-            pair.people = Some(alike);
+        if rule.needs_people(&pair) && evidence.compare_people(a, b, &mut pair) {
             pair = rule.classify(&pair);
             known.insert(id, pair.clone());
         }
@@ -219,9 +216,8 @@ fn verdict(
         pair = rule.classify(&pair);
     }
     if rule.needs_people(&pair)
-        && let Some(alike) = people.and_then(|(left, right)| left.alike(right))
+        && people.is_some_and(|(left, right)| pair.compare_people(left, right))
     {
-        pair.people = Some(alike);
         pair = rule.classify(&pair);
     }
     Some(pair)
@@ -311,10 +307,13 @@ impl Evidence<'_> {
         self.people.insert(index, people.clone());
         people
     }
-    /// How alike the two photos' main people look, when both were described
-    /// by the same model.
-    fn alike(&mut self, a: usize, b: usize) -> Option<f64> {
-        self.people(a)?.alike(&*self.people(b)?)
+    /// Compares the two photos' people, when both were described by the
+    /// same model.
+    fn compare_people(&mut self, a: usize, b: usize, pair: &mut Pair) -> bool {
+        match (self.people(a), self.people(b)) {
+            (Some(left), Some(right)) => pair.compare_people(&left, &right),
+            _ => false,
+        }
     }
     /// Both photos' patches when `rule` can ask for them.
     fn parts_for(
@@ -392,8 +391,7 @@ impl<C: Fn() -> bool> Merging<'_, C> {
             let known = match self.known[&a].get(&id) {
                 Some(Known::People(pair)) => {
                     let mut pair = pair.clone();
-                    if let Some(alike) = self.evidence.alike(a, b) {
-                        pair.people = Some(alike);
+                    if self.evidence.compare_people(a, b, &mut pair) {
                         pair = rule.classify(&pair);
                         self.judged.entry(a).or_default().push((id, pair.clone()));
                         self.unwritten += 1;
@@ -531,6 +529,8 @@ mod tests {
                 time_delta_seconds: Some(seconds),
                 instance,
                 people,
+                people_found: false,
+                subjects_complete: true,
                 confidence,
                 accepted: false,
                 reason: String::new(),
