@@ -37,7 +37,6 @@ pub(super) struct Wiring {
     pub(super) raw_look: super::super::raw_look::Control,
     pub(super) inspection: Arc<Mutex<inspection::Queue>>,
     pub(super) analysis: Arc<RunGeneration>,
-    pub(super) metadata: Arc<RunGeneration>,
     pub(super) images: Receiver<Message<ImageWork>>,
     pub(super) priority: Receiver<Message<ImageWork>>,
     pub(super) evidence: Receiver<EvidenceRequest>,
@@ -162,14 +161,6 @@ struct Pending {
     index: usize,
 }
 
-struct MetadataIndex {
-    epoch: u64,
-    run: u64,
-    media: Arc<Vec<Media>>,
-    next: usize,
-    batch: Vec<(MediaId, Result<Metadata, String>)>,
-}
-
 /// Decoded at most once per photo, and only when cached evidence is not enough.
 #[derive(Default)]
 struct Prepared(Option<pipeline::Asset>);
@@ -215,7 +206,6 @@ struct Scored {
 struct ImageWorker {
     publisher: Publisher,
     analysis_generation: Arc<RunGeneration>,
-    metadata_generation: Arc<RunGeneration>,
     cache_control: cache::Control,
     inspection: Arc<Mutex<inspection::Queue>>,
     images: Receiver<Message<ImageWork>>,
@@ -238,7 +228,6 @@ struct ImageWorker {
     pending: Option<Pending>,
     groups: VisualGroups,
     hashes: HashMap<String, MediaId>,
-    metadata_index: Option<MetadataIndex>,
     results: HashMap<String, CachedAnalysis>,
     result_epoch: u64,
     model_signature: String,
@@ -272,7 +261,6 @@ impl ImageWorker {
             raw_look,
             inspection,
             analysis,
-            metadata,
             images,
             priority,
             evidence,
@@ -294,7 +282,6 @@ impl ImageWorker {
             raw_look,
             publisher,
             analysis_generation: analysis,
-            metadata_generation: metadata,
             cache_control,
             inspection,
             images,
@@ -320,7 +307,6 @@ impl ImageWorker {
             pending: None,
             groups: VisualGroups::default(),
             hashes: HashMap::new(),
-            metadata_index: None,
             results: HashMap::new(),
             result_epoch: 0,
             model_signature: String::new(),
@@ -363,10 +349,9 @@ impl ImageWorker {
                 // cannot keep a preview waiting.
                 let evidence = !std::mem::take(&mut self.served_evidence) && self.handle_evidence();
                 self.served_evidence = evidence;
-                if evidence || self.handle_work() || self.step_analysis() {
-                    return;
+                if !evidence && !self.handle_work() {
+                    self.step_analysis();
                 }
-                self.step_metadata_index();
             });
             failures = if ok { 0 } else { failures + 1 };
         }
@@ -649,7 +634,7 @@ impl ImageWorker {
                 .or_else(|| worker.images.try_recv().ok())
         };
         let message = queued(self).or_else(|| {
-            if self.pending.is_some() || self.metadata_index.is_some() {
+            if self.pending.is_some() {
                 return None;
             }
             // Idle. Every sender signals, so a request is taken up at once;
@@ -661,24 +646,11 @@ impl ImageWorker {
             return false;
         };
         let epoch = message.epoch;
-        if self.publisher.cancelled(epoch)
-            || !message
-                .work
-                .is_current(&self.analysis_generation, &self.metadata_generation)
-        {
+        if self.publisher.cancelled(epoch) || !message.work.is_current(&self.analysis_generation) {
             return true;
         }
         self.enter_epoch(epoch);
         match message.work {
-            ImageWork::IndexMetadata { run, media } => {
-                self.metadata_index = Some(MetadataIndex {
-                    epoch,
-                    run,
-                    media,
-                    next: 0,
-                    batch: Vec::with_capacity(64),
-                });
-            }
             ImageWork::Invalidate => self.invalidate(),
             ImageWork::Analyze {
                 run,
@@ -1656,54 +1628,6 @@ impl ImageWorker {
             faces: technical.faces.as_ref().map_or(0, |f| f.count),
         });
         Ok(())
-    }
-
-    /// One metadata read per iteration. Inspection, preview requests and
-    /// analysis share this actor and get a chance before the next item.
-    fn step_metadata_index(&mut self) {
-        let Some(index) = &mut self.metadata_index else {
-            return;
-        };
-        if self.publisher.cancelled(index.epoch) || self.metadata_generation.current() != index.run
-        {
-            self.metadata_index = None;
-            return;
-        }
-        if let Some(media) = index.media.get(index.next) {
-            let read = super::super::crash::catch(|| {
-                self.pipeline
-                    .metadata_cancellable(media, &|| {
-                        self.publisher.cancelled(index.epoch)
-                            || self.metadata_generation.current() != index.run
-                    })
-                    .map_err(|e| format!("{e:#}"))
-            });
-            index.batch.push((media.id, read.and_then(|result| result)));
-            index.next += 1;
-        }
-        // A cancellation during a header read must not publish a partial
-        // snapshot into the current browser generation.
-        if self.publisher.cancelled(index.epoch) || self.metadata_generation.current() != index.run
-        {
-            self.metadata_index = None;
-            return;
-        }
-        let complete = index.next == index.media.len();
-        if index.batch.len() >= 64 || complete {
-            self.publisher.send(
-                index.epoch,
-                Event::MetadataBatch {
-                    run: index.run,
-                    items: std::mem::take(&mut index.batch),
-                    done: index.next,
-                    total: index.media.len(),
-                    stats: self.pipeline.stats,
-                },
-            );
-        }
-        if complete {
-            self.metadata_index = None;
-        }
     }
 }
 
