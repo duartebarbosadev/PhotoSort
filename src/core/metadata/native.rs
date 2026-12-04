@@ -205,7 +205,7 @@ pub(super) fn write_copy(
     let bytes = path.as_os_str().as_encoded_bytes();
     anyhow::ensure!(!bytes.contains(&0), "Invalid metadata staging path");
     // SAFETY: the byte slice lives through this synchronous call; native code
-    // retains nothing, serializes library access and catches C++ exceptions.
+    // retains nothing, keeps reads out while it writes and catches C++ exceptions.
     let success = unsafe {
         photosort_metadata_write_copy(
             bytes.as_ptr(),

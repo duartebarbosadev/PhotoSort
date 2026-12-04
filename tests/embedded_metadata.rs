@@ -365,7 +365,9 @@ fn the_file_worker_plans_embedded_edits_and_the_image_actor_reads_nothing_again(
                 }
                 Event::Asset { stats, .. } => {
                     assert!(planned);
-                    assert_eq!((stats.metadata_reads, stats.decodes), (1, 1));
+                    // The metadata readers' record, not another header read.
+                    assert_eq!((stats.metadata_reads, stats.decodes), (0, 1));
+                    assert_eq!(stats.metadata_disk_hits, 1);
                     break;
                 }
                 Event::Error(e) => panic!("{e}"),

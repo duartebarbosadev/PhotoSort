@@ -162,8 +162,11 @@ fn metadata_organize_cancel_rejects_late_batches_and_resume_reuses_completed_dat
     let (mut app, _temp) = metadata_fixture(129);
     app.set_group_mode(GroupMode::Date);
     let old = app.metadata_run.unwrap();
+    // Another grouping leaves the read going; only another folder ends it.
     app.set_group_mode(GroupMode::Current);
-    assert!(app.metadata_run.is_none());
+    assert_eq!(app.metadata_run, Some(old));
+    app.runtime.cancel_metadata();
+    app.metadata_run = None;
     // Drain any already-published old batch. It must not revive the cancelled run.
     for _ in 0..10 {
         app.poll(&egui::Context::default());
@@ -173,7 +176,6 @@ fn metadata_organize_cancel_rejects_late_batches_and_resume_reuses_completed_dat
     assert_ne!(app.metadata_run, Some(old));
     wait_metadata(&mut app);
     let reads = app.stats.metadata_reads;
-    app.cancel_metadata_index();
     app.start_metadata_index();
     assert!(app.metadata_run.is_none());
     assert_eq!(app.metadata.len(), 129);

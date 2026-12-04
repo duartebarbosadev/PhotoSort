@@ -211,9 +211,12 @@ impl PhotoSortApp {
                 _ => {}
             }
         }
+        // Only Cull and the groupings by metadata show it; another step's
+        // view does not wait for the folder's metadata.
+        let metadata = self.step == Step::Cull || self.metadata_organize_mode();
         if self.busy
             || self.analysis_run.is_some()
-            || self.metadata_run.is_some()
+            || (metadata && self.metadata_run.is_some())
             || self.filter_dirty
             || self.browse_run.is_some()
             || (self.step == Step::Cull && self.browse_refresh.pending())

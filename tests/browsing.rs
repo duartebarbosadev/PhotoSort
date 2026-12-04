@@ -3,7 +3,7 @@ use photosort::core::{
     browsing::{self, Options, RatingFilter, Sort},
     catalog::Catalog,
     dates,
-    jobs::{Event, ImageWork, Runtime},
+    jobs::{AnalysisProfile, Event, ImageWork, Runtime},
     metadata,
     model::*,
     pipeline::Pipeline,
@@ -305,4 +305,52 @@ fn metadata_worker_batches_reuses_results_and_cancels_independently_of_rendering
             break;
         }
     }
+}
+#[test]
+fn metadata_is_read_beside_a_running_analysis_and_ends_with_its_complete_batch() {
+    let temp = tempfile::tempdir().unwrap();
+    for n in 0..40u32 {
+        image::RgbImage::from_fn(768, 512, |x, y| {
+            image::Rgb([(x ^ y) as u8, (x * n) as u8, (y + n) as u8])
+        })
+        .save(temp.path().join(format!("{n:03}.png")))
+        .unwrap();
+    }
+    let media = Arc::new(Catalog::scan(temp.path(), || false, |_| {}).unwrap().media);
+    let cache = tempfile::tempdir().unwrap();
+    let runtime = Runtime::with_cache(|| {}, cache.path().into());
+    let analysis = runtime
+        .analyze(media.clone(), AnalysisProfile::Technical)
+        .unwrap();
+    let metadata = runtime.index_metadata(media.clone()).unwrap();
+    let (mut analyzed, mut read) = (0, 0);
+    loop {
+        match runtime
+            .events
+            .recv_timeout(test_support::worker_patience())
+            .unwrap()
+            .event
+        {
+            Event::Analyzed { run, .. } if run == analysis => analyzed += 1,
+            Event::MetadataBatch {
+                run,
+                items,
+                done,
+                total,
+                ..
+            } => {
+                assert_eq!(run, metadata);
+                assert!(items.iter().all(|(_, m)| m.as_ref().unwrap().width == 768));
+                read += items.len();
+                assert_eq!(read, done, "batches arrive in the order of their counts");
+                if done == total {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(read, media.len());
+    // The analysis is still going: the reads did not wait for its turns.
+    assert!(analyzed < media.len(), "metadata waited for the analysis");
 }

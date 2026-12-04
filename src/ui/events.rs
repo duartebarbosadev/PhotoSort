@@ -164,7 +164,10 @@ impl PhotoSortApp {
                     }
                 }
             }
-            self.stats = stats;
+            // The readers count only their own reads; the rest of the
+            // counts are the image worker's.
+            self.stats.metadata_reads = stats.metadata_reads;
+            self.stats.metadata_disk_hits = stats.metadata_disk_hits;
             self.metadata_progress = Some((done, total));
             if done == total {
                 self.metadata_run = None;
@@ -385,9 +388,9 @@ impl PhotoSortApp {
         }
         self.start_ready_analysis();
         self.build_previews();
-        if self.step == Step::Cull || self.metadata_organize_mode() {
-            self.start_metadata_index();
-        }
+        // Read in the background whatever the step, so Cull and the
+        // groupings by date, camera and place are ready when opened.
+        self.start_metadata_index();
     }
 
     fn on_asset(

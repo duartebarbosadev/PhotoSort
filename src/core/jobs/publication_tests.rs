@@ -282,7 +282,6 @@ fn the_idle_image_worker_answers_evidence_at_once_and_cached_eyes_without_pixels
         raw_look: Default::default(),
         inspection: Default::default(),
         analysis: Default::default(),
-        metadata: Default::default(),
         images: image_rx,
         priority: priority_rx,
         evidence: evidence_rx,
