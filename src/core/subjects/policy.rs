@@ -185,6 +185,23 @@ impl Rule {
         }
         result
     }
+    /// How surely an accepted pair belongs together: groups merge their
+    /// surest pairs first, and a pair a merge leaves out may find no group.
+    /// `confidence` weighs the matched objects most, which another angle
+    /// changes by its nature, so Same subject merges such a pair by how
+    /// alike the whole pictures are, what accepted it, and after every pair
+    /// that is the same picture taken again. Two framings of one temple
+    /// hall measured 0.95 alike, but less confident than a hall and a gate
+    /// building that were 0.84 alike.
+    pub fn strength(self, pair: &Pair) -> f64 {
+        match self {
+            Self::SameSubject(strictness) if !pair.with_strictness(strictness).accepted => {
+                pair.scene_similarity
+            }
+            Self::SameSubject(_) => 1.0 + pair.confidence,
+            Self::Similar(_) => pair.confidence,
+        }
+    }
     /// Whether a classified pair still needs its geometry checked.
     pub fn needs_geometry(self, pair: &Pair) -> bool {
         pair.needs_geometry(self.strictness())
