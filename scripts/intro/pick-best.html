@@ -1,0 +1,308 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>PhotoSort: the Pick Best step</title>
+<!--
+  The film shown the first time Pick Best is opened, drawn like the intro film
+  (film.html) and with the same kit. It stays in Pick Best and is laid out as
+  the step is in the app: a bar with the kind of group (Same subject or
+  Similar), the people and orientation filters, the photo size and "Accept all
+  suggestions", and under it one card for each group, every photo side by side.
+  Nothing is marked at first: an outlined star shows the photo PhotoSort would
+  keep and each card offers "Accept suggestion". Only Trash is ever marked; the
+  footer says how much is going.
+  Same subject groups are shown, then Similar's bursts; the people filter and
+  the orientation filter each narrow the groups; one group is opened beside
+  the grid, which makes room for it, the panel is dragged wider and the group
+  is decided from the keyboard (1 for its first photo, the down arrow for the
+  next group, Esc to close); the rest are accepted at once; and the Review
+  button counts what waits to be applied.
+  `draw(t)` paints the frame at `t` seconds and depends on nothing else, so
+  scripts/render_intro.py can step through it:
+      python3 scripts/render_intro.py --film pick-best
+-->
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; margin: auto; width: 100vw; height: 56.25vw;
+           max-height: 100vh; max-width: 177.78vh; }
+</style>
+<canvas id="film" width="1920" height="1080"></canvas>
+<script src="kit.js"></script>
+<script>
+'use strict';
+// When things happen, in seconds. sound.py mirrors these.
+const AT = {
+  title: 1.3, same: 4.9, tour: 8.0, similar: 10.0, back: 13.4, people: 14.6, allPeople: 17.0, mixed: 17.8, allShapes: 20.2,
+  choose: 21.2, open: 24.2, drag: 25.6, keys: 27.6, one: 28.6, down: 30.0, close: 31.4, accept: 32.4, press: 35.8, wait: 37.2, end: 41.0,
+};
+const DURATION = AT.end + 1.2;
+const CARDS = [
+  [AT.title, 3.2, 'Pick Best', 'Keep the best shot of each moment'],
+  [AT.same, 2.7, 'One subject, a few angles', 'Same subject groups them, a star on the one to keep'],
+  [AT.choose, 2.7, 'Compare them up close', 'Open a group beside the grid, then decide from the keyboard'],
+  [AT.accept, 2.7, 'Accept the rest in one click', 'Groups you decided yourself are left alone'],
+  [AT.wait, 2.8, 'Nothing is deleted yet', 'Every change waits in Review until you apply it'],
+];
+
+// ---- the layout ------------------------------------------------------------------
+// Pick Best's own bar under the top bar, then the groups, in rows that flow.
+const BAR = 52, BAR_MID = TOP + 27, GRID_TOP = TOP + BAR + 14, GRID_X = WX + 24, GRID_RIGHT = WX + WW - 24;
+const PH = 128, PAD = 12, GAP = 10, HEAD = 36, CARD_H = HEAD + PH + 34, ROW_GAP = 20, CARD_GAP = 16, MB = 4.2;
+const ACCEPT = { x: GRID_RIGHT, y: BAR_MID }; // "Accept all suggestions", by its right edge
+const MODES = ['Same subject', 'Similar'], PEOPLE = ['All', 'Without people', 'Only people'], SHAPES = ['All', 'Same orientation', 'Mixed only'];
+// The panel beside the grid: where its left edge is once open, and once dragged.
+const OPEN_X = WX + WW * 0.5, WIDE_X = WX + WW * 0.31;
+const dragged = t => eio(seg(t, AT.drag + 0.15, AT.drag + 0.95));
+const panelX = t => lerp(OPEN_X, WIDE_X, dragged(t));
+// What the bar is set to from each moment on (the kind of group, the people
+// filter and the orientation filter), and how wide the grid is: all of the
+// window, or what the panel leaves it.
+const ROOM = { full: GRID_RIGHT - GRID_X, open: OPEN_X - 16 - GRID_X, wide: WIDE_X - 16 - GRID_X };
+const SETTINGS = [
+  [0, 0, 0, 0, 'full'], [AT.similar, 1, 0, 0, 'full'], [AT.back, 0, 0, 0, 'full'], [AT.people, 0, 2, 0, 'full'], [AT.allPeople, 0, 0, 0, 'full'],
+  [AT.mixed, 0, 0, 2, 'full'], [AT.allShapes, 0, 0, 0, 'full'], [AT.open + 0.05, 0, 0, 0, 'open'], [AT.drag + 0.25, 0, 0, 0, 'wide'], [AT.close + 0.05, 0, 0, 0, 'full'],
+];
+const settingAt = t => SETTINGS.filter(([at]) => t >= at).pop();
+// A note under the bar on what a choice is for, in the app's own words.
+const NOTES = [
+  [AT.similar, 2.8, 'similar', 'Similar', 'Bursts of almost the same shot'],
+  [AT.people, 2.2, 'people', 'Only people', 'Groups with friends and family in them'],
+  [AT.mixed, 2.2, 'shapes', 'Mixed only', 'The same thing, shot tall and wide'],
+];
+
+// ---- the groups -------------------------------------------------------------------
+// Each group: its kind (0 Same subject, 1 Similar) and its photos in the order
+// they were taken. `best` is the one PhotoSort would keep; `tall` a portrait
+// photo; `person` someone in it. Same subject's photos are one subject from
+// other angles; Similar's are near-identical shots of one moment.
+const GROUPS = [
+  { mode: 0, photos: [{ pal: 0, seed: 44, best: true, person: 0.36 }, { pal: 0, seed: 45, sun: 0.06, soft: 0.9, person: 0.6 }] },
+  { mode: 0, photos: [{ pal: 0, seed: 41, best: true }, { pal: 0, seed: 42, sun: -0.05, soft: 1.2 }, { pal: 0, seed: 43, sun: 0.06, soft: 1.8 }] },
+  { mode: 0, photos: [{ pal: 1, seed: 46, person: 0.3 }, { pal: 1, seed: 47, best: true, person: 0.62 }, { pal: 1, seed: 48, soft: 1.6, person: 0.45 }] },
+  { mode: 0, photos: [{ pal: 2, seed: 53, best: true, tall: true }, { pal: 2, seed: 54, soft: 1.4 }, { pal: 2, seed: 55, soft: 2, tall: true }] },
+  { mode: 1, photos: [{ pal: 1, seed: 60 }, { pal: 1, seed: 60, sun: 0.02, soft: 1.6 }, { pal: 1, seed: 60, best: true, sun: 0.01 }, { pal: 1, seed: 60, sun: 0.03, soft: 2.4 }] },
+  { mode: 1, photos: [{ pal: 2, seed: 61, best: true }, { pal: 2, seed: 61, sun: -0.02, soft: 2 }, { pal: 2, seed: 61, sun: -0.03, soft: 1.2 }] },
+  { mode: 1, photos: [{ pal: 0, seed: 62, sun: 0.02, soft: 1.8, person: 0.5 }, { pal: 0, seed: 62, best: true, person: 0.52 }] },
+];
+const HAND = 0, CLICKED = 0, LOOKED = 1; // the group decided by hand, the photo trashed in it, and the group looked at first
+const pw = photo => (photo.tall ? PH * 0.75 : PH / 0.75);
+let file = 3101;
+GROUPS.forEach(group => {
+  group.people = group.photos.some(photo => photo.person);
+  group.mixed = group.photos.some(photo => photo.tall) && group.photos.some(photo => !photo.tall);
+  group.w = 2 * PAD + group.photos.reduce((sum, photo) => sum + pw(photo), 0) + GAP * (group.photos.length - 1);
+  group.photos.forEach(photo => { photo.file = `IMG_${file++}.jpg`; });
+});
+// Which groups a setting shows, and where each card sits: in rows, left to
+// right, as wide as the grid allows. A card wider than the grid shrinks to fit.
+const shows = (group, [, mode, people, shape]) => group.mode === mode && (people === 0 || (people === 2) === group.people) && (shape !== 2 || group.mixed);
+function layout(setting) {
+  const at = new Map(), room = ROOM[setting[4]];
+  let x = GRID_X, y = GRID_TOP, row = 0;
+  GROUPS.forEach((group, g) => {
+    if (!shows(group, setting)) return;
+    const k = Math.min(1, room / group.w), w = group.w * k;
+    if (x > GRID_X && x + w > GRID_X + room) { x = GRID_X; y += row + ROW_GAP; row = 0; }
+    at.set(g, { x, y, k });
+    x += w + CARD_GAP; row = Math.max(row, CARD_H * k);
+  });
+  return at;
+}
+const LAYOUTS = SETTINGS.map(layout);
+// Where a group's card is at `t` and how far it is shown: it glides from one
+// layout to the next, growing in or out where it appears or goes.
+function cardAt(g, t) {
+  const n = SETTINGS.filter(([at]) => t >= at).length - 1, change = eio(seg(t, SETTINGS[n][0], SETTINGS[n][0] + 0.55));
+  const was = n ? LAYOUTS[n - 1].get(g) : null, now = LAYOUTS[n].get(g);
+  if (!was && !now) return null;
+  if (!n) return { ...now, shown: 1 };
+  const from = was || now, to = now || was;
+  return { x: lerp(from.x, to.x, change), y: lerp(from.y, to.y, change), k: lerp(from.k, to.k, change), shown: was && now ? 1 : now ? change : 1 - change };
+}
+// Every photo, with its group and its place in its card.
+const CAST = [];
+GROUPS.forEach((group, g) => {
+  let dx = PAD;
+  group.photos.forEach((photo, i) => {
+    // By hand, the clicked photo goes and the others stay; otherwise the best stays.
+    const trash = g === HAND ? i === CLICKED : !photo.best;
+    CAST.push({ ...photo, g, i, trash, dx: dx + pw(photo) / 2, w: pw(photo), home: farHome(CAST.length) });
+    dx += pw(photo) + GAP;
+  });
+});
+const BACK = Array.from({ length: 6 }, (_, i) => ({ pal: i % 3, seed: 70 + i, home: farHome(20 + i) }));
+// How far a group is decided: one in the panel, the Same subject ones shown by Accept all.
+const decidedAt = (g, t) => (g === HAND ? eoc(seg(t, AT.one + 0.08, AT.one + 0.4)) : GROUPS[g].mode === 0 ? eoc(seg(t, AT.press + 0.15 + 0.1 * g, AT.press + 0.5 + 0.1 * g)) : 0);
+const trashAt = (k, t) => (CAST[k].trash ? decidedAt(CAST[k].g, t) : 0);
+const goingAt = t => CAST.filter((_, k) => trashAt(k, t) > 0.5).length;
+const statusAt = t => { const n = goingAt(t); return n ? `${n} ${n === 1 ? 'photo' : 'photos'} going to the Trash · frees ${(n * MB).toFixed(1)} MB` : ''; };
+const away = t => eio(seg(t, AT.end - 0.5, AT.end + 0.2));
+function poseAt(k, t) {
+  const P = CAST[k], card = cardAt(P.g, t);
+  const shown = card ? card.shown : 0, x = card ? card.x : GRID_X, y = card ? card.y : GRID_TOP, s = card ? card.k : 1;
+  const pose = front(x + P.dx * s, y + (HEAD + PH / 2) * s, P.w * s, { scale: shown * eoc(seg(t, 0.85 + 0.03 * k, 1.35 + 0.03 * k)), dim: 0.4 * trashAt(k, t) });
+  // At the end every photo steps back.
+  return mix(pose, drift(P.home, k, t), eio(seg(t, AT.end - 0.6 + 0.02 * k, AT.end + 0.4 + 0.02 * k)));
+}
+
+// ---- what is drawn on the window, behind the photos ------------------------------
+// The grid's part of the window: a column of cards beside the panel runs on
+// below it, as a grid that scrolls does.
+const gridClip = t => [WX, GRID_TOP - 8, WW, FOOT - GRID_TOP + 8];
+const openAt = t => eoc(seg(t, 0.9, 1.5)) * (1 - away(t));
+function under(t) {
+  const open = openAt(t);
+  if (open <= 0.004) return;
+  controls(t, open);
+  c.save(); c.globalAlpha *= open; c.beginPath(); c.rect(...gridClip(t)); c.clip();
+  GROUPS.forEach((group, g) => {
+    const card = cardAt(g, t), into = eoc(seg(t, 0.8 + 0.08 * g, 1.3 + 0.08 * g));
+    if (!card || card.shown * into <= 0.01) return;
+    const s = card.shown * into;
+    c.save(); c.translate(card.x, card.y); c.scale(card.k, card.k); c.translate(group.w / 2, CARD_H / 2); c.scale(s, s); c.translate(-group.w / 2, -CARD_H / 2);
+    c.fillStyle = wire(0.06); rr(0, 0, group.w, CARD_H, 12); c.fill();
+    // The header holds the card's one button: "Accept suggestion" while
+    // nobody has decided it, "Undo" once it is.
+    const decided = decidedAt(g, t);
+    acceptSuggestion(group.w - PAD + 2, 19, 1 - decided);
+    undoLink(group.w - PAD - 2, 19, g === HAND ? seg(t, AT.one + 0.2, AT.one + 0.55) : seg(t, AT.press + 0.35 + 0.1 * g, AT.press + 0.7 + 0.1 * g));
+    // Each photo's name, centred under it.
+    CAST.filter(photo => photo.g === g).forEach(photo => { font(13, 400, 0); text(photo.file, photo.dx, HEAD + PH + 22, wire(0.7), 'center'); });
+    c.restore();
+  });
+  c.restore();
+}
+// Pick Best's bar: the kind of group and the two filters at the left; the
+// photo size and Accept all suggestions, later Undo Accept all, at the right.
+function controls(t, open) {
+  c.save(); c.beginPath(); c.rect(WX, TOP, WW * open, BAR); c.clip();
+  const [, mode, people, shape] = settingAt(t);
+  const modes = segmented(GRID_X, BAR_MID, MODES, mode, 15);
+  const peoples = segmented(modes.right + 12, BAR_MID, PEOPLE, people, 15);
+  segmented(peoples.right + 12, BAR_MID, SHAPES, shape, 15);
+  const w = acceptAll(ACCEPT.x, ACCEPT.y, pressAt(t, AT.press), seg(t, AT.press + 0.3, AT.press + 0.6), 15);
+  sizeSlider(ACCEPT.x - w - 168, ACCEPT.y);
+  c.restore();
+}
+// Where the bar's segments are: their centres, then the right edge of their track.
+function segRun(list, x) {
+  font(15, 500, 0);
+  const w = list.map(label => c.measureText(label).width + 22);
+  let at = x + 3;
+  return w.map(v => { const mid = at + v / 2; at += v; return mid; }).concat([x + w.reduce((a, b) => a + b, 0) + 6]);
+}
+let SEG = null;
+const segX = (which, i) => {
+  if (!SEG) { const modes = segRun(MODES, GRID_X), people = segRun(PEOPLE, modes[2] + 12), shapes = segRun(SHAPES, people[3] + 12); SEG = { modes, people, shapes }; }
+  return SEG[which][i];
+};
+
+// ---- the panel beside the grid ----------------------------------------------------
+// The group opened beside the grid, its photos large with a numbered Keep /
+// Trash switch for each. Its left edge can be dragged to make it wider.
+const sideAt = t => ({ x: panelX(t), y: GRID_TOP - 4, w: WX + WW - 14 - panelX(t), h: FOOT - GRID_TOP - 6 });
+const panelAt = t => eio(seg(t, AT.open + 0.1, AT.open + 0.5)) * (1 - eio(seg(t, AT.close + 0.1, AT.close + 0.5)));
+// The group in the panel: the one opened, then, after the down arrow, the next.
+const shownGroup = t => (t >= AT.down + 0.1 ? LOOKED : HAND);
+function panel(t) {
+  const g = shownGroup(t);
+  const shots = GROUPS[g].photos.map((p, i) => ({ ...p, going: trashAt(CAST.findIndex(P => P.g === g && P.i === i), t) }));
+  const box = sideAt(t), open = panelAt(t);
+  comparePanel(box, open, shots, g === HAND ? { decided: decidedAt(HAND, t), pressed: CLICKED, press: pressAt(t, AT.one) } : {});
+  // The edge that drags: a handle that lights up while it is held.
+  const held = seg(t, AT.drag - 0.2, AT.drag) * (1 - seg(t, AT.drag + 1.0, AT.drag + 1.2));
+  if (open > 0.99) {
+    c.fillStyle = held > 0.01 ? `rgba(232,135,58,${0.4 + 0.6 * held})` : wire(0.25);
+    rr(box.x - 3, box.y + box.h / 2 - 30, 6, 60, 3); c.fill();
+  }
+}
+
+// ---- what is drawn over the photos -----------------------------------------------
+// The groups looked at, outlined: from when to when, and which.
+const TOUR = [[AT.tour, AT.tour + 1.6, LOOKED], [AT.open - 0.6, AT.down - 0.2, HAND], [AT.down, AT.close + 0.3, LOOKED]];
+function over(t) {
+  c.save(); c.beginPath(); c.rect(...gridClip(t)); c.clip();
+  CAST.forEach((P, k) => {
+    const pose = poseAt(k, t);
+    if (pose.scale < 0.05 || pose.focus < 1) return;
+    const going = trashAt(k, t), grow = eoc(seg(t, 1.2 + 0.03 * k, 1.5 + 0.03 * k)) * Math.min(1, pose.scale), h = P.tall ? P.w / 0.75 : P.w * 0.75;
+    const right = pose.x + P.w / 2 - 8, top = pose.y - h / 2 + 8;
+    // Only Trash is marked: edged in red, with its pill in the corner.
+    if (going > 0.01) { c.strokeStyle = RED; c.lineWidth = 3.5 * going; rr(pose.x - P.w / 2, pose.y - h / 2, P.w, h, Math.min(P.w, h) * 0.11); c.stroke(); }
+    const pill = trashPill(right, top, going * pose.scale, 13) || 0;
+    // PhotoSort's suggested keeper has its star, beside the pill if it goes.
+    if (P.best) keeperStar(right - (pill + 6) * going, top, grow);
+  });
+  TOUR.forEach(([from, to, g]) => {
+    const card = cardAt(g, Math.min(t, to + 0.4));
+    if (!card) return;
+    trace(card.x - 7, card.y - 7, GROUPS[g].w * card.k + 14, CARD_H * card.k + 14, 17, eio(seg(t, from, from + 0.45)) * (1 - eio(seg(t, to, to + 0.4))), ACCENT, 3);
+  });
+  c.restore();
+  panel(t);
+  barNote(t, AT.drag, 1.9, 'Drag the edge', 'Bigger photos, and the grid makes room', WIDE_X + 30, TOP + 452);
+  // The keys that decide a group without the pointer, each lit as it is pressed.
+  keysCard(t, AT.keys, AT.close - AT.keys + 0.6, [[['1', '2'], 'Switch Keep / Trash'], [['↓'], 'Next group'], [['A'], 'Accept suggestion'], [['Esc'], 'Close the panel']],
+    GRID_X + 4, TOP + 330, [['1', AT.one], ['↓', AT.down], ['Esc', AT.close]]);
+  keysCard(t, AT.press - 0.4, 2.4, [[['Shift', 'A'], 'Accept all suggestions']], ACCEPT.x - 330, BAR_MID + 34);
+  // A note under the bar on what the choice just made is for.
+  NOTES.forEach(([at, length, key, title, line]) => {
+    barNote(t, at, length, title, line, key === 'similar' ? segX('modes', 1) : key === 'people' ? segX('people', 2) : segX('shapes', 2), BAR_MID + 34);
+  });
+}
+
+// ---- the pointer and the camera --------------------------------------------------
+const first = LAYOUTS[0].get(LOOKED), handAt = LAYOUTS[6].get(HAND), MID_Y = GRID_TOP + (FOOT - GRID_TOP) / 2;
+const STOPS = [
+  { t: 0.9, x: 1480, y: 870 },
+  { t: AT.tour + 0.3, x: first.x + GROUPS[LOOKED].w / 2, y: first.y + CARD_H - 10 },
+  { t: AT.similar, x: () => segX('modes', 1), y: BAR_MID + 6, click: true },
+  { t: AT.back, x: () => segX('modes', 0), y: BAR_MID + 6, click: true },
+  { t: AT.people, x: () => segX('people', 2), y: BAR_MID + 6, click: true },
+  { t: AT.allPeople, x: () => segX('people', 0), y: BAR_MID + 6, click: true },
+  { t: AT.mixed, x: () => segX('shapes', 2), y: BAR_MID + 6, click: true },
+  { t: AT.allShapes, x: () => segX('shapes', 0), y: BAR_MID + 6, click: true },
+  { t: AT.open, x: handAt.x + PAD + 40, y: handAt.y + HEAD + 20, click: true },
+  // The panel's edge is held and dragged to the left.
+  { t: AT.drag, x: OPEN_X, y: MID_Y, click: true, hold: true },
+  { t: AT.drag + 0.95, x: WIDE_X, y: MID_Y, travel: 0.8 },
+  // Then the keyboard takes over: the pointer moves out of the way.
+  { t: AT.keys, x: WIDE_X - 120, y: FOOT - 40 },
+  { t: AT.press, x: ACCEPT.x - 90, y: ACCEPT.y + 6, click: true },
+  { t: AT.wait + 0.6, x: WX + WW - 90, y: BAR_Y + 30 },
+  { t: AT.end + 0.6, x: 1500, y: 900 },
+];
+const LEANS = [
+  { t: AT.tour, until: AT.tour + 1.3, x: first.x + GROUPS[LOOKED].w / 2, y: first.y + CARD_H / 2, amount: 1.0 },
+  { t: AT.similar, until: AT.similar + 2.6, x: GRID_X + 380, y: BAR_MID + 160, amount: 0.6 },
+  { t: AT.people, until: AT.mixed + 2.0, x: GRID_X + 520, y: BAR_MID + 160, amount: 0.6 },
+  { t: AT.open, until: AT.one + 1.0, x: CX + 120, y: MID_Y, amount: 0.35 },
+  { t: AT.press, x: ACCEPT.x - 300, y: ACCEPT.y + 140, amount: 0.5 },
+  { t: AT.wait + 0.6, until: AT.wait + 2.4, x: WX + WW - 120, y: BAR_Y + 40, amount: 1.2 },
+];
+
+function draw(real) {
+  const t = clamp(real, 0, DURATION);
+  // The pointer's stops on the bar are found once its font is ready.
+  STOPS.forEach(stop => { if (typeof stop.x === 'function') stop.x = stop.x(); });
+  compose(t, {
+    poses: [...BACK.map((tile, i) => ({ ...tile, ...drift(tile.home, 20 + i, t) })), ...CAST.map((tile, k) => ({ ...tile, ...poseAt(k, t) }))],
+    lean: leanOf(LEANS, t), rack: rackOf(CARDS, t),
+    frame: () => stepFrame(t, 3, 1e6, AT.end, { changes: goingAt, status: statusAt }), under, over,
+    clip: t < AT.end - 0.5 ? gridClip(t) : null,
+    top: () => { stepCards(CARDS, t); drawPointer(STOPS, t, eoc(seg(t, 0.9, 1.3)) * (1 - eic(seg(t, AT.end, AT.end + 0.4)))); },
+  });
+}
+
+window.DURATION = DURATION;
+window.draw = draw;
+window.ready = (async () => {
+  await loadKit();
+  draw(0);
+  if (!location.search.includes('render')) {
+    const start = performance.now();
+    const tick = now => { draw(((now - start) / 1000) % (DURATION + 1)); requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  }
+  return true;
+})();
+</script>
