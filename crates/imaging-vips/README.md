@@ -77,12 +77,9 @@ PHOTOSORT_SAMPLE_DIR="$PWD/tests/samples" cargo test --locked -p photosort-imagi
 ```
 
 On Linux, set `LD_LIBRARY_PATH` to the prefix's `lib` directory first. On Windows, the
-tests link GStreamer's GLib directly, so put it on `PATH`:
-
-```powershell
-$env:PATH = "C:\Program Files\gstreamer\1.0\msvc_x86_64\bin;$env:PATH"
-cargo test --locked -p photosort-imaging-vips
-```
+test program delay-loads GStreamer's GLib like the application and finds it where
+`GSTREAMER_1_0_ROOT_MSVC_X86_64` points, else in GStreamer's default folder, so it needs
+nothing on `PATH`.
 
 ## Packaging
 
