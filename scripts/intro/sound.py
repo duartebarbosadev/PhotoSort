@@ -199,15 +199,15 @@ def intro():
 def organize():
     """The Organize step's film (organize.html); AT is its AT."""
     AT = {"title": 1.3, "group": 4.9, "menu": 8.0, "date": 8.9, "menu2": 11.6, "place": 12.5, "noGps": 14.3, "hand": 15.9,
-          "drag": 18.9, "drop": 20.0, "drag2": 20.8, "drop2": 21.9, "rename": 22.9, "pairs": 25.9, "fan": 28.5, "review": 32.7,
-          "tab": 36.1, "end": 40.3}
+          "drag": 18.9, "drop": 20.0, "drag2": 20.8, "drop2": 21.9, "rename": 22.9, "pairs": 25.9, "fan": 28.5, "wait": 32.7,
+          "end": 36.6}
     m = Mix(AT["end"] + 1.2)
     # The window is drawn and the import appears in it.
     m.whoosh(0.1, 1.0, 0.06, 600, 3000, sweep=0)
     for i in range(14):
         m.tick(0.85 + 0.05 * (i % 5 + i // 5), 700 + 60 * (i % 5), 0.035, (i % 5 - 2) * 0.3)
     # Every card: the window steps back as its words come up.
-    for name in ("title", "group", "hand", "pairs", "review"):
+    for name in ("title", "group", "hand", "pairs", "wait"):
         m.whoosh(AT[name], 0.9, 0.045, 400, 2200, sweep=0)
     # Grouping: the menu is opened and a grouping chosen, and the photos settle
     # into rows; by date, then by location.
@@ -244,52 +244,50 @@ def organize():
     m.glide(AT["fan"] + 2.9, 700, 520, 0.12, 0.07, 5)
     m.whoosh(AT["fan"] + 3.0, 0.7, 0.05, sweep=-0.6)
     m.tick(AT["fan"] + 3.65, 988, 0.08)
-    # Review: its tab is pressed, the photos step back and the moves are listed.
-    m.whoosh(AT["tab"] - 0.45, 0.9, 0.06, 500, 2800, sweep=0)
-    m.click(AT["tab"])
-    m.whoosh(AT["tab"] + 0.3, 1.1, 0.075)
-    m.tick(AT["tab"] + 0.9, 520, 0.07)
-    for i in range(3):
-        m.tick(AT["tab"] + 1.3 + 0.12 * i, 580 + 60 * i, 0.06)
-    m.chime(AT["tab"] + 1.9, [C5, G5], 0.07, 1.4)
-    # The window is drawn away.
+    # The Review button holds what waits; the window is drawn away.
+    m.chime(AT["wait"] + 0.8, [C5, G5], 0.06, 1.4)
     m.whoosh(AT["end"] + 0.1, 1.0, 0.05, 600, 3000, sweep=0)
     return m.finish()
 
 
 def easy_delete():
     """The Easy Delete step's film (easy-delete.html); AT is its AT."""
-    AT = {"title": 1.3, "found": 4.9, "tour": 8.0, "tour2": 10.1, "scroll": 12.0, "tour3": 12.6, "accept": 14.9, "press": 18.4,
-          "last": 20.5, "flip": 24.0, "review": 25.9, "tab": 29.5, "end": 33.7}
+    AT = {"title": 1.3, "found": 4.9, "tour": 8.0, "tour2": 10.1, "blurry": 12.2, "all": 14.8, "open": 16.0, "one": 17.6,
+          "close": 19.2, "accept": 20.2, "press": 23.6, "last": 24.8, "flip": 28.0, "wait": 29.4, "end": 33.2}
     m = Mix(AT["end"] + 1.2)
     # The window is drawn and the finds appear in it.
     m.whoosh(0.1, 1.0, 0.06, 600, 3000, sweep=0)
     for i in range(8):
         m.tick(0.9 + 0.05 * i, 700 + 60 * (i % 4), 0.035, (i % 4 - 1.5) * 0.3)
-    for name in ("title", "found", "accept", "last", "review"):
+    for name in ("title", "found", "accept", "last", "wait"):
         m.whoosh(AT[name], 0.9, 0.045, 400, 2200, sweep=0)
-    # Each kind of find is leaned in on and outlined; the grid scrolls to the last.
-    for n, name in enumerate(("tour", "tour2", "tour3")):
+    # Two kinds of find are leaned in on and outlined.
+    for n, name in enumerate(("tour", "tour2")):
         m.whoosh(AT[name] - 0.45, 0.8, 0.04, 500, 2800, sweep=0)
         m.glide(AT[name] + 0.1, 520 + 90 * n, 700 + 90 * n, 0.14, 0.08, 5)
-    m.whoosh(AT["scroll"], 0.9, 0.05, 400, 2400, sweep=0)
-    # Every suggestion is accepted: each photo going to Trash is marked in turn.
+    # A tab shows one kind alone, then All again.
+    for n, name in enumerate(("blurry", "all")):
+        m.click(AT[name])
+        m.whoosh(AT[name] + 0.05, 0.6, 0.045, 500, 2600)
+        m.glide(AT[name] + 0.1, 600 + 80 * n, 800 + 80 * n, 0.12, 0.07, 5)
+    # A pair opens beside the grid; one photo is sent to the Trash; it closes.
+    m.click(AT["open"])
+    m.whoosh(AT["open"] + 0.1, 0.6, 0.06, 500, 2800)
+    # Then the keyboard: 1 sends a photo to the Trash, Esc closes the panel.
+    m.tick(AT["one"], 1400, 0.05)
+    m.glide(AT["one"] + 0.06, 620, 440, 0.14, 0.1, 4)
+    m.tick(AT["close"], 1400, 0.05)
+    m.whoosh(AT["close"] + 0.1, 0.5, 0.05, 500, 2800, sweep=-1.0)
+    # Every other suggestion is accepted: each photo going to the Trash is marked in turn.
     m.click(AT["press"])
-    for i in range(7):
+    for i in range(6):
         m.glide(AT["press"] + 0.2 + 0.08 * i, 620 - 20 * i, 440 - 20 * i, 0.12, 0.09, 4, (i % 3 - 1) * 0.4)
-    m.glide(AT["press"] + 0.9, 190, 70, 0.26, 0.14, 4)
-    # One is switched back to Keep.
+    # One is brought back by a click.
     m.whoosh(AT["flip"] - 0.45, 0.8, 0.04, 500, 2800, sweep=0)
     m.click(AT["flip"])
     m.glide(AT["flip"] + 0.06, 620, 930, 0.14, 0.1, 5)
-    # Review: its tab is pressed, the photos step back and what goes is listed.
-    m.whoosh(AT["tab"] - 0.45, 0.9, 0.06, 500, 2800, sweep=0)
-    m.click(AT["tab"])
-    m.whoosh(AT["tab"] + 0.3, 1.1, 0.075)
-    m.tick(AT["tab"] + 0.9, 520, 0.07)
-    for i in range(3):
-        m.tick(AT["tab"] + 1.3 + 0.12 * i, 580 + 60 * i, 0.06)
-    m.chime(AT["tab"] + 1.9, [C5, G5], 0.07, 1.4)
+    # The Review button holds what waits; the window is drawn away.
+    m.chime(AT["wait"] + 0.8, [C5, G5], 0.06, 1.4)
     m.whoosh(AT["end"] + 0.1, 1.0, 0.05, 600, 3000, sweep=0)
     return m.finish()
 
@@ -297,13 +295,13 @@ def easy_delete():
 def fix_rotation():
     """The Fix Rotation step's film (fix-rotation.html); AT is its AT."""
     AT = {"title": 1.3, "shown": 4.9, "tour": 8.0, "use": 10.2, "accept": 12.4, "press": 15.9, "unsure": 18.0, "tour2": 21.1,
-          "turn": 22.9, "review": 25.2, "tab": 28.8, "end": 33.0}
+          "turn": 22.9, "others": 25.0, "wait": 28.6, "end": 32.6}
     m = Mix(AT["end"] + 1.2)
     # The window is drawn and the photos appear in it.
     m.whoosh(0.1, 1.0, 0.06, 600, 3000, sweep=0)
     for i in range(8):
         m.tick(0.9 + 0.05 * i, 700 + 60 * (i % 4), 0.035, (i % 4 - 1.5) * 0.3)
-    for name in ("title", "shown", "accept", "unsure", "review"):
+    for name in ("title", "shown", "accept", "unsure", "wait"):
         m.whoosh(AT[name], 0.9, 0.045, 400, 2200, sweep=0)
     # One card is leaned in on and its suggestion used.
     m.whoosh(AT["tour"] - 0.45, 0.8, 0.04, 500, 2800, sweep=0)
@@ -317,110 +315,131 @@ def fix_rotation():
     # An unsure one is turned by hand: the photo swings round.
     m.whoosh(AT["tour2"] - 0.45, 0.8, 0.04, 500, 2800, sweep=0)
     m.glide(AT["tour2"] + 0.1, 610, 790, 0.14, 0.08, 5)
-    m.click(AT["turn"])
+    m.click(AT["tour2"] + 0.4)
+    m.tick(AT["turn"], 1400, 0.05)
     m.whoosh(AT["turn"] + 0.05, 0.6, 0.06, 500, 2600)
     m.glide(AT["turn"] + 0.5, 620, 930, 0.14, 0.1, 5)
-    # Review: its tab is pressed, the photos step back and the turns are listed.
-    m.whoosh(AT["tab"] - 0.45, 0.9, 0.06, 500, 2800, sweep=0)
-    m.click(AT["tab"])
-    m.whoosh(AT["tab"] + 0.3, 1.1, 0.075)
-    m.tick(AT["tab"] + 0.9, 520, 0.07)
-    for i in range(3):
-        m.tick(AT["tab"] + 1.3 + 0.12 * i, 580 + 60 * i, 0.06)
-    m.chime(AT["tab"] + 1.9, [C5, G5], 0.07, 1.4)
+    # "Suggestions only" is switched off: every other photo slides in below.
+    m.click(AT["others"])
+    m.whoosh(AT["others"] + 0.4, 1.0, 0.05, 400, 2400, sweep=0)
+    for i in range(4):
+        m.tick(AT["others"] + 0.5 + 0.06 * i, 700 + 60 * i, 0.035, (i - 1.5) * 0.3)
+    # The Review button holds what waits; the window is drawn away.
+    m.chime(AT["wait"] + 0.8, [C5, G5], 0.06, 1.4)
     m.whoosh(AT["end"] + 0.1, 1.0, 0.05, 600, 3000, sweep=0)
     return m.finish()
 
 
 def pick_best():
     """The Pick Best step's film (pick-best.html); AT is its AT."""
-    AT = {"title": 1.3, "similar": 4.9, "tour": 8.0, "tour2": 10.2, "choose": 12.4, "tour3": 15.5, "pick": 16.6, "accept": 18.6,
-          "press": 22.1, "review": 24.4, "tab": 28.0, "end": 32.2}
+    AT = {"title": 1.3, "same": 4.9, "tour": 8.0, "similar": 10.0, "back": 13.4, "people": 14.6, "allPeople": 17.0, "mixed": 17.8,
+          "allShapes": 20.2, "choose": 21.2, "open": 24.2, "drag": 25.6, "keys": 27.6, "one": 28.6, "down": 30.0,
+          "close": 31.4, "accept": 32.4, "press": 35.8, "wait": 37.2, "end": 41.0}
     m = Mix(AT["end"] + 1.2)
     # The window is drawn and the groups appear in it.
     m.whoosh(0.1, 1.0, 0.06, 600, 3000, sweep=0)
     for i in range(8):
         m.tick(0.9 + 0.05 * i, 700 + 60 * (i % 4), 0.035, (i % 4 - 1.5) * 0.3)
-    for name in ("title", "similar", "choose", "accept", "review"):
+    for name in ("title", "same", "choose", "accept", "wait"):
         m.whoosh(AT[name], 0.9, 0.045, 400, 2200, sweep=0)
-    # Each group looked at is leaned in on and outlined.
-    for n, name in enumerate(("tour", "tour2", "tour3")):
-        m.whoosh(AT[name] - 0.45, 0.8, 0.04, 500, 2800, sweep=0)
-        m.glide(AT[name] + 0.1, 520 + 90 * n, 700 + 90 * n, 0.14, 0.08, 5)
-    # A photo is clicked: it is marked for the Trash.
-    m.click(AT["pick"])
-    m.glide(AT["pick"] + 0.06, 620, 440, 0.14, 0.1, 4)
+    # A group is looked at.
+    m.whoosh(AT["tour"] - 0.45, 0.8, 0.04, 500, 2800, sweep=0)
+    m.glide(AT["tour"] + 0.1, 520, 700, 0.14, 0.08, 5)
+    # The bar's choices: each click regroups the cards, which slide into place.
+    for n, name in enumerate(("similar", "back", "people", "allPeople", "mixed", "allShapes")):
+        m.click(AT[name])
+        m.whoosh(AT[name] + 0.05, 0.6, 0.045, 500, 2600)
+        m.glide(AT[name] + 0.1, 560 + 40 * n, 760 + 40 * n, 0.12, 0.07, 5, (n % 3 - 1) * 0.4)
+    # A group opens beside the grid; one photo is sent to the Trash; it closes.
+    m.click(AT["open"])
+    m.whoosh(AT["open"] + 0.1, 0.6, 0.06, 500, 2800)
+    # Its edge is dragged: the grid makes room.
+    m.click(AT["drag"])
+    m.whoosh(AT["drag"] + 0.15, 0.8, 0.05, 400, 2400)
+    # Then the keyboard: 1 sends a photo to the Trash, the down arrow opens the next group, Esc closes.
+    m.whoosh(AT["keys"], 0.6, 0.04, 400, 2200, sweep=0)
+    for name in ("one", "down", "close"):
+        m.tick(AT[name], 1400, 0.05)
+    m.glide(AT["one"] + 0.06, 620, 440, 0.14, 0.1, 4)
+    m.whoosh(AT["down"] + 0.08, 0.5, 0.05, 600, 2600)
+    m.whoosh(AT["close"] + 0.1, 0.5, 0.05, 500, 2800, sweep=-1.0)
     # The other groups are accepted: each photo going to the Trash is marked in turn.
     m.click(AT["press"])
-    for i in range(6):
+    for i in range(7):
         m.glide(AT["press"] + 0.2 + 0.08 * i, 620 - 20 * i, 440 - 20 * i, 0.12, 0.09, 4, (i % 3 - 1) * 0.4)
-    m.glide(AT["press"] + 0.9, 190, 70, 0.26, 0.14, 4)
-    # Review: its tab is pressed, the photos step back and what goes is listed.
-    m.whoosh(AT["tab"] - 0.45, 0.9, 0.06, 500, 2800, sweep=0)
-    m.click(AT["tab"])
-    m.whoosh(AT["tab"] + 0.3, 1.1, 0.075)
-    m.tick(AT["tab"] + 0.9, 520, 0.07)
-    for i in range(3):
-        m.tick(AT["tab"] + 1.3 + 0.12 * i, 580 + 60 * i, 0.06)
-    m.chime(AT["tab"] + 1.9, [C5, G5], 0.07, 1.4)
+    # The Review button holds what waits; the window is drawn away.
+    m.chime(AT["wait"] + 0.8, [C5, G5], 0.06, 1.4)
     m.whoosh(AT["end"] + 0.1, 1.0, 0.05, 600, 3000, sweep=0)
     return m.finish()
 
 
 def cull():
     """The Cull step's film (cull.html); AT is its AT."""
-    AT = {"title": 1.3, "one": 4.9, "next": 8.0, "next2": 8.9, "rate": 10.4, "star": 13.5, "trash": 15.3, "next3": 18.4, "bin": 19.4,
-          "compare": 21.2, "sel": 24.3, "sel2": 25.0, "sel3": 25.7, "choose": 27.0, "bin2": 28.1, "review": 29.9, "tab": 33.5,
-          "end": 37.7}
+    AT = {"title": 1.3, "grid": 4.9, "open": 8.0, "next": 9.6, "next2": 10.4, "rate": 11.6, "star": 14.6, "trash": 16.0,
+          "next3": 19.0, "bin": 19.8, "nav": 21.2, "navClose": 23.6, "compare": 24.2, "sel": 27.2, "sel2": 28.0,
+          "sel3": 28.8, "choose": 29.8, "bin2": 30.6, "wait": 32.0, "end": 35.8}
     m = Mix(AT["end"] + 1.2)
-    # The window is drawn and the photos appear in it.
+    # The window is drawn and the grid fills it.
     m.whoosh(0.1, 1.0, 0.06, 600, 3000, sweep=0)
     for i in range(8):
         m.tick(0.9 + 0.05 * i, 700 + 60 * (i % 4), 0.035, (i % 4 - 1.5) * 0.3)
-    for name in ("title", "one", "rate", "trash", "compare", "review"):
+    for name in ("title", "grid", "rate", "trash", "compare", "wait"):
         m.whoosh(AT[name], 0.9, 0.045, 400, 2200, sweep=0)
-    # The next photo, three times: each slides in.
+    # A double-click opens the first photo in the Viewer.
+    m.click(AT["open"] - 0.2)
+    m.click(AT["open"])
+    m.whoosh(AT["open"] + 0.1, 0.8, 0.06, 500, 2800)
+    # The next photo, three times, from the keyboard: each slides in.
     for name in ("next", "next2", "next3"):
-        m.click(AT[name])
+        m.tick(AT[name], 1400, 0.05)
         m.whoosh(AT[name] + 0.02, 0.4, 0.045, 600, 2600)
-    # Four stars light up one after another.
-    m.click(AT["star"])
+    # Ctrl/Cmd and 4: four stars light up one after another.
+    m.tick(AT["star"], 1400, 0.05)
     for i in range(4):
         m.tick(AT["star"] + 0.08 + 0.09 * i, 780 + 110 * i, 0.06, (i - 1.5) * 0.2)
-    # A photo is marked for the Trash.
-    m.click(AT["bin"])
+    # D: a photo is marked for the Trash.
+    m.tick(AT["bin"], 1400, 0.05)
     m.glide(AT["bin"] + 0.06, 620, 440, 0.14, 0.1, 4)
-    # Three photos are selected in the strip and come up side by side.
-    for n, name in enumerate(("sel", "sel2", "sel3")):
+    # F: the Library navigator slides in and out, and the Viewer makes room.
+    m.tick(AT["nav"], 1400, 0.05)
+    m.whoosh(AT["nav"] + 0.1, 0.5, 0.05, 500, 2800, sweep=-1.0)
+    m.tick(AT["navClose"], 1400, 0.05)
+    m.whoosh(AT["navClose"] + 0.1, 0.5, 0.05, 500, 2800)
+    # One of the similar shots, then two more with Ctrl/Cmd held: side by side.
+    m.click(AT["sel"])
+    m.whoosh(AT["sel"] + 0.02, 0.4, 0.045, 600, 2600)
+    for n, name in enumerate(("sel2", "sel3")):
         m.click(AT[name])
-        m.glide(AT[name] + 0.05, 520 + 90 * n, 700 + 90 * n, 0.14, 0.08, 5, (n - 1) * 0.4)
+        m.glide(AT[name] + 0.05, 600 + 90 * n, 780 + 90 * n, 0.14, 0.08, 5, (n - 0.5) * 0.6)
     # One of them is chosen and marked.
     m.click(AT["choose"])
-    m.click(AT["bin2"])
+    m.tick(AT["bin2"], 1400, 0.05)
     m.glide(AT["bin2"] + 0.06, 620, 440, 0.14, 0.1, 4)
-    # Review: its tab is pressed, the photos step back and the changes are listed.
-    m.whoosh(AT["tab"] - 0.45, 0.9, 0.06, 500, 2800, sweep=0)
-    m.click(AT["tab"])
-    m.whoosh(AT["tab"] + 0.3, 1.1, 0.075)
-    m.tick(AT["tab"] + 0.9, 520, 0.07)
-    for i in range(3):
-        m.tick(AT["tab"] + 1.3 + 0.12 * i, 580 + 60 * i, 0.06)
-    m.chime(AT["tab"] + 1.9, [C5, G5], 0.07, 1.4)
+    # The Review button holds what waits; the window is drawn away.
+    m.chime(AT["wait"] + 0.8, [C5, G5], 0.06, 1.4)
     m.whoosh(AT["end"] + 0.1, 1.0, 0.05, 600, 3000, sweep=0)
     return m.finish()
 
 
 def review():
     """The Review step's film (review.html); AT is its AT."""
-    AT = {"title": 1.3, "list": 4.9, "tour": 8.0, "scroll": 10.0, "tour2": 10.9, "mind": 12.8, "hover": 15.9, "remove": 16.9,
-          "apply": 18.9, "press": 22.4, "done": 24.0, "end": 28.0}
+    AT = {"title": 1.3, "steps": 4.9, "hop0": 7.9, "hop1": 9.1, "hop2": 10.3, "hop3": 11.5, "open": 12.9, "list": 14.6,
+          "tour": 17.6, "scroll": 19.6, "tour2": 20.5, "mind": 22.4, "hover": 25.5, "remove": 26.5, "apply": 28.5,
+          "press": 32.0, "done": 33.6, "end": 37.6}
     m = Mix(AT["end"] + 1.2)
     # The window is drawn and the changes appear in it.
     m.whoosh(0.1, 1.0, 0.06, 600, 3000, sweep=0)
     for i in range(8):
         m.tick(0.9 + 0.05 * i, 700 + 60 * (i % 4), 0.035, (i % 4 - 1.5) * 0.3)
-    for name in ("title", "list", "mind", "apply"):
+    for name in ("title", "steps", "list", "mind", "apply"):
         m.whoosh(AT[name], 0.9, 0.045, 400, 2200, sweep=0)
+    # Each step is visited and marks its photos; then Review opens and they line up.
+    for n, name in enumerate(("hop0", "hop1", "hop2", "hop3")):
+        m.click(AT[name])
+        for i in range(3):
+            m.tick(AT[name] + 0.32 + 0.06 * i, 640 + 80 * n + 40 * i, 0.04, (i - 1) * 0.4)
+    m.click(AT["open"])
+    m.whoosh(AT["open"] + 0.2, 1.0, 0.06)
     # The list is looked through and scrolls.
     for n, name in enumerate(("tour", "tour2", "hover")):
         m.whoosh(AT[name] - 0.45, 0.8, 0.04, 500, 2800, sweep=0)

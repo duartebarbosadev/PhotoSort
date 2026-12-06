@@ -4,12 +4,12 @@
 <!--
   The film shown the first time Organize is opened, drawn like the intro film
   (film.html) and with the same kit. It stays in Organize and is laid out as the
-  step is in the app: the "Group by" menu and where the folders go along the
-  top, the folders down the left, the photos under their folder in the middle
-  and the chosen photo large on the right.
+  step is in the app: the "Group by" menu and where the folders go in the top
+  bar, the folders down the left, Search and the photo size over the photos
+  under their folder in the middle, and the chosen photo large on the right.
   An import is grouped by capture date, then by location; two photos are dragged
   where they belong; a folder is renamed; a photo shows the files that travel
-  with it; and Review lists the moves without applying them.
+  with it; and the Review button counts what waits to be applied.
   `draw(t)` paints the frame at `t` seconds and depends on nothing else, so
   scripts/render_intro.py can step through it:
       python3 scripts/render_intro.py --film organize
@@ -26,7 +26,7 @@
 // When things happen, in seconds. sound.py mirrors these.
 const AT = {
   title: 1.3, group: 4.9, menu: 8.0, date: 8.9, menu2: 11.6, place: 12.5, noGps: 14.3, hand: 15.9, drag: 18.9, drop: 20.0, drag2: 20.8, drop2: 21.9,
-  rename: 22.9, pairs: 25.9, fan: 28.5, review: 32.7, tab: 36.1, end: 40.3,
+  rename: 22.9, pairs: 25.9, fan: 28.5, wait: 32.7, end: 36.6,
 };
 const DURATION = AT.end + 1.2;
 // What is said, over the middle of the window, before each thing is shown:
@@ -36,7 +36,7 @@ const CARDS = [
   [AT.group, 2.7, 'Choose how to group', 'By date, location, camera, faces or similarity'],
   [AT.hand, 2.7, 'Adjust anything by hand', 'Drag photos between folders and rename folders in place'],
   [AT.pairs, 2.6, 'Pairs stay together', 'A RAW, its JPEG and its edits move as one'],
-  [AT.review, 2.8, 'Nothing moves yet', 'Review lists every change before you apply it'],
+  [AT.wait, 2.8, 'Nothing moves yet', 'Every change waits in Review until you apply it'],
 ];
 
 // ---- the layout ------------------------------------------------------------------
@@ -46,10 +46,10 @@ const HX = BOARD_X + 31, STAGE_X = (BOARD_X + PREVIEW_X) / 2, STAGE_Y = 400; // 
 const ROW = r => PANES + 8 + 138 * r; // the top of a folder's row on the board: its name, then its photos
 const COL = j => HX + 56 + 124 * j;
 const slot = (r, j) => front(COL(j), ROW(r) + 80, 112);
-const SIDE = i => PANES + 92 + 46 * i; // the middle of a row in the folder list
+const SIDE = i => TOP + 92 + 46 * i; // the middle of a row in the folder list
 // The "Group by" menu: what it offers (as the app names them) and where it opens.
 const MODES = ['Current folders', 'Capture date', 'Camera', 'Location', 'Visual similarity', 'Faces', 'Date + similarity'];
-const COMBO = { x: WX + 118, w: 196 }, MENU = { x: WX + 118, y: TOP + 54, w: 230, row: 36 };
+const COMBO = { x: WX + LIST_W + 82, w: 176 }, MENU = { x: WX + LIST_W + 82, y: TOP + 6, w: 230, row: 36 };
 const MENU_ROW = i => MENU.y + 26 + MENU.row * i;
 const ROOT = 'Import'; // the folder that was opened
 
@@ -103,7 +103,7 @@ function poseAt(k, t) {
   const up = lifted(t);
   if (k === PAIR) { pose = mix(pose, front(STAGE_X, STAGE_Y, 270), up); pose.z = up > 0 ? 40 : 0; } else pose.dim = 0.6 * up;
   // Review: every photo steps back.
-  return mix(pose, drift(T.home, k, t), eio(seg(t, AT.tab + 0.2 + 0.02 * k, AT.tab + 1.2 + 0.02 * k)));
+  return mix(pose, drift(T.home, k, t), eio(seg(t, AT.end - 0.6 + 0.02 * k, AT.end + 0.4 + 0.02 * k)));
 }
 // The RAW and the edits of the photo held up: behind it, then fanned out either side.
 function companions(t) {
@@ -165,12 +165,12 @@ function destination(k, t) {
 }
 
 // How far the bar and the three panes are open: in as the window is drawn, out for Review.
-const openAt = t => eoc(seg(t, 0.9, 1.5)) * (1 - eio(seg(t, AT.tab + 0.1, AT.tab + 0.6)));
+const openAt = t => eoc(seg(t, 0.9, 1.5)) * (1 - eio(seg(t, AT.end - 0.5, AT.end + 0.1)));
 const modeAt = t => (t < AT.date ? 0 : t < AT.place ? 1 : 3);
 
 // ---- what is drawn on the window, behind the photos ------------------------------
 function under(t) {
-  const open = openAt(t), away = seg(t, AT.tab + 0.1, AT.tab + 0.4);
+  const open = openAt(t), away = seg(t, AT.end - 0.5, AT.end - 0.2);
   if (open > 0.004) {
     controls(t, open);
     folderList(t, open);
@@ -191,36 +191,47 @@ function under(t) {
     const on = seg(t, d.to - 0.5, d.to - 0.3) * (1 - seg(t, d.to, d.to + 0.25));
     if (on > 0.004) { c.strokeStyle = `rgba(232,135,58,${on})`; c.lineWidth = 2.5; rr(HX - 10, ROW(d.row) - 2, 628, 34, 9); c.stroke(); }
   });
-  reviewList(t, AT.tab, AT.end, 'folder', 'Moving', CAST.length, [[PLACES[0], 5], [PLACES[1], 4], [NEW_NAME, 5]].map(([name, count], i) => [name, count, PALS[i].sky[1]]));
 }
-// The bar along the top: how the photos are grouped, where the folders go, and search.
+// The step's controls in the top bar: how the photos are grouped and where the
+// folders go, and Reset changes at the right; over the photos, Search, the
+// filters and the photo size.
 function controls(t, open) {
-  c.save(); c.beginPath(); c.rect(WX, TOP, WW * open, BAR); c.clip();
-  c.fillStyle = wire(0.14); c.fillRect(WX, TOP + BAR - 2, WW, 2);
-  font(20, 500, 0); text('Group by', WX + 26, TOP + 36, wire(0.55));
+  c.save(); c.beginPath(); c.rect(WX + LIST_W, WY, WW * open, TOP - WY); c.clip();
+  font(15, 500, 0); text('Group by', WX + LIST_W + 16, BAR_Y + 5, wire(0.6));
   const lit = Math.max(pressAt(t, AT.menu), pressAt(t, AT.menu2));
-  c.fillStyle = wire(0.07 + 0.08 * lit); c.strokeStyle = wire(0.26); c.lineWidth = 2; rr(COMBO.x, TOP + 10, COMBO.w, 38, 10); c.fill(); c.stroke();
-  font(19, 500, 0);
+  c.fillStyle = wire(0.08 + 0.08 * lit); rr(COMBO.x, BAR_Y - 15, COMBO.w, 30, 8); c.fill();
   [[0.9, 0], [AT.date, 1], [AT.place, 3]].forEach(([from, mode], n, all) => {
     const next = all[n + 1];
-    slideLeft(MODES[mode], COMBO.x + 16, TOP + 36, 19, INK, seg(t, from, from + 0.35), next ? seg(t, next[0], next[0] + 0.3) : 0);
+    font(15, 500, 0); slideLeft(MODES[mode], COMBO.x + 12, BAR_Y + 5, 15, INK, seg(t, from, from + 0.35), next ? seg(t, next[0], next[0] + 0.3) : 0);
   });
-  symbol('caret', COMBO.x + COMBO.w - 20, TOP + 30, 1, wire(0.7));
-  const chip = COMBO.x + COMBO.w + 14;
-  c.fillStyle = wire(0.07); rr(chip, TOP + 10, 304, 38, 10); c.fill(); c.stroke();
-  glyph('folder', chip + 24, TOP + 29, 0.8, wire(0.7)); font(19, 500, 0); text('Organize into this folder', chip + 44, TOP + 36, wire(0.85));
-  symbol('caret', chip + 282, TOP + 30, 0.9, wire(0.6));
-  const search = WX + WW - 236;
-  c.fillStyle = 'rgba(0,0,0,0.25)'; rr(search, TOP + 10, 216, 38, 10); c.fill();
-  symbol('search', search + 22, TOP + 29, 0.8, wire(0.5)); font(19, 400, 0); text('Search', search + 44, TOP + 36, wire(0.4));
+  symbol('caret', COMBO.x + COMBO.w - 16, BAR_Y, 0.85, wire(0.7));
+  const chip = COMBO.x + COMBO.w + 10;
+  font(15, 500, 0);
+  const cw = c.measureText('Organize into this folder').width + 58;
+  c.fillStyle = wire(0.08); rr(chip, BAR_Y - 15, cw, 30, 8); c.fill();
+  glyph('folder', chip + 17, BAR_Y, 0.62, wire(0.75)); text('Organize into this folder', chip + 32, BAR_Y + 5, wire(0.85));
+  symbol('caret', chip + cw - 16, BAR_Y, 0.8, wire(0.6));
+  // Reset changes, before Analyze again and Details.
+  const rw = c.measureText('Reset changes').width + 40, rx = WX + WW - 16 - 151 - 12 - 92 - 64 - rw;
+  c.fillStyle = wire(0.06); rr(rx, BAR_Y - 15, rw, 30, 8); c.fill();
+  symbol('undo', rx + 16, BAR_Y, 0.66, wire(0.55)); text('Reset changes', rx + 30, BAR_Y + 5, wire(0.55));
+  c.restore();
+  // Over the photos: Search, the filters and the photo size, centred.
+  c.save(); c.globalAlpha *= open;
+  const x = STAGE_X - 190, y = TOP + 26;
+  c.fillStyle = 'rgba(0,0,0,0.25)'; rr(x, y - 15, 190, 30, 8); c.fill();
+  symbol('search', x + 18, y, 0.72, wire(0.5)); font(15, 400, 0); text('Search', x + 34, y + 5, wire(0.4));
+  c.strokeStyle = wire(0.7); c.lineWidth = 1.6; c.beginPath(); c.moveTo(x + 204, y - 7); c.lineTo(x + 220, y - 7); c.lineTo(x + 214, y + 1); c.lineTo(x + 214, y + 7); c.lineTo(x + 210, y + 5); c.lineTo(x + 210, y + 1); c.closePath(); c.stroke();
+  sizeSlider(x + 236, y);
   c.restore();
 }
 // The folders down the left: the folder that was opened, and under it the ones proposed.
 function folderList(t, open) {
-  c.save(); c.beginPath(); c.rect(WX, PANES, LIST_W, (FOOT - PANES) * open); c.clip();
-  c.fillStyle = wire(0.14); c.fillRect(BOARD_X - 2, PANES, 2, FOOT - PANES);
-  font(15, 600, 1.4); text('FOLDERS', WX + 24, PANES + 42, wire(0.45));
-  glyph('folder', WX + LIST_W - 34, PANES + 37, 0.8, wire(0.5)); symbol('plus', WX + LIST_W - 22, PANES + 30, 0.55, wire(0.7));
+  c.save(); c.beginPath(); c.rect(WX, TOP, LIST_W, (FOOT - TOP) * open); c.clip();
+  c.fillStyle = 'rgba(255,255,255,0.025)'; c.fillRect(WX, TOP, LIST_W, FOOT - TOP);
+  c.fillStyle = wire(0.12); c.fillRect(BOARD_X - 2, WY + 4, 2, FOOT - WY - 4);
+  font(14, 600, 1.4); text('FOLDERS', WX + 24, TOP + 42, wire(0.5));
+  glyph('folder', WX + LIST_W - 30, TOP + 37, 0.7, wire(0.5)); symbol('plus', WX + LIST_W - 20, TOP + 31, 0.5, wire(0.7));
   c.fillStyle = wire(0.08); rr(WX + 12, SIDE(0) - 21, LIST_W - 26, 42, 10); c.fill();
   symbol('drive', WX + 36, SIDE(0), 0.85, ACCENT);
   font(19, 500, -0.2); slideLeft(ROOT, WX + 58, SIDE(0) + 6, 19, INK, seg(t, 0.9, 1.3));
@@ -248,26 +259,30 @@ function folderList(t, open) {
 // The chosen photo, large on the right, with its name and where it is going.
 function preview(t, open) {
   const right = WX + WW;
-  c.save(); c.beginPath(); c.rect(right - (right - PREVIEW_X) * open, PANES, right - PREVIEW_X, FOOT - PANES); c.clip();
-  c.fillStyle = wire(0.14); c.fillRect(PREVIEW_X, PANES, 2, FOOT - PANES);
+  c.save(); c.beginPath(); c.rect(right - (right - PREVIEW_X) * open, TOP, right - PREVIEW_X, FOOT - TOP); c.clip();
+  c.fillStyle = wire(0.12); c.fillRect(PREVIEW_X, TOP, 2, FOOT - TOP);
   CHOSEN.forEach(([at, k], n) => {
     const next = CHOSEN[n + 1], enter = seg(t, at, at + 0.45), leave = next ? seg(t, next[0], next[0] + 0.45) : 0;
     if (enter <= 0 || leave >= 1) return;
-    font(19, 600, -0.2); slideLeft(fileName(k), PREVIEW_X + 24, PANES + 44, 19, INK, enter, leave);
+    font(19, 600, -0.2); slideLeft(fileName(k), PREVIEW_X + 24, TOP + 44, 19, INK, enter, leave);
     if (enter >= 1 && leave <= 0) {
-      glyph('folder', PREVIEW_X + 33, PANES + 68, 0.62, wire(0.5)); font(15, 400, 0); text(destination(k, t), PREVIEW_X + 48, PANES + 73, MUTED);
+      glyph('folder', PREVIEW_X + 33, TOP + 68, 0.62, wire(0.5)); font(15, 400, 0); text(destination(k, t), PREVIEW_X + 48, TOP + 73, MUTED);
     }
     // One photo slides out as the next slides in.
-    c.save(); c.beginPath(); c.rect(PREVIEW_X + 2, PANES + 96, right - PREVIEW_X - 2, 262); c.clip();
-    photo({ ...CAST[k], x: PREVIEW_CX, y: PANES + 228 + 270 * (1 - eio(enter)) - 270 * eio(leave), w: 312 });
+    c.save(); c.beginPath(); c.rect(PREVIEW_X + 2, TOP + 96, right - PREVIEW_X - 2, 262); c.clip();
+    photo({ ...CAST[k], x: PREVIEW_CX, y: TOP + 228 + 270 * (1 - eio(enter)) - 270 * eio(leave), w: 312 });
     c.restore();
   });
-  // Under it: step through the photos, mark for the Trash, rate.
-  c.save(); c.translate(PREVIEW_CX, PANES + 402);
-  c.fillStyle = '#1B1A19'; c.strokeStyle = wire(0.24); c.lineWidth = 2; rr(-150, -25, 300, 50, 25); c.fill(); c.stroke();
-  glyph('left', -124, 0, 1, wire(0.5)); glyph('right', -100, 0, 1, wire(0.5));
-  glyph('trash', -62, 0, 0.8, wire(0.7)); font(17, 500, 0); text('Trash', -46, 6, wire(0.7));
-  for (let i = 0; i < 5; i++) star(30 + 25 * i, 0, 9, wire(0.22));
+  // Under it, in two rows: step through the photos and mark for the Trash;
+  // rate, and the view.
+  c.save(); c.translate(PREVIEW_CX, TOP + 410);
+  c.fillStyle = PANEL; c.strokeStyle = LINE; c.lineWidth = 2; rr(-152, -42, 304, 84, 18); c.fill(); c.stroke();
+  glyph('left', -104, -18, 0.9, wire(0.6)); glyph('right', -70, -18, 0.9, wire(0.6));
+  glyph('trash', -16, -18, 0.68, wire(0.75)); font(15, 500, 0); text('Trash', -2, -13, wire(0.75));
+  for (let i = 0; i < 5; i++) star(-126 + 21 * i, 20, 8, wire(0.25));
+  font(14, 500, 0); text('Fit', -4, 25, wire(0.7)); text('1:1', 24, 25, wire(0.7));
+  c.fillStyle = wire(0.16); rr(56, 18, 50, 4, 2); c.fill(); c.strokeStyle = wire(0.75); c.lineWidth = 2; c.fillStyle = PANEL; c.beginPath(); c.arc(60, 20, 6, 0, 7); c.fill(); c.stroke();
+  font(13, 500, 0); text('100%', 112, 25, wire(0.7));
   c.restore();
   c.restore();
 }
@@ -313,7 +328,7 @@ function groupMenu(t) {
 }
 // ---- the pointer and the camera --------------------------------------------------
 const grab = (pose, more) => ({ x: pose.x + 12, y: pose.y + 18, ...more });
-const COMBO_AT = { x: COMBO.x + 120, y: TOP + 34 }, RENAME_AT = { x: WX + 160, y: SIDE(3) + 12 };
+const COMBO_AT = { x: COMBO.x + 110, y: BAR_Y + 6 }, RENAME_AT = { x: WX + 160, y: SIDE(3) + 12 };
 const STOPS = [
   { t: 0.9, x: 1480, y: 870 },
   { t: AT.menu, ...COMBO_AT, click: true },
@@ -324,22 +339,21 @@ const STOPS = [
   // A double-click on the folder's name.
   { t: AT.rename, ...RENAME_AT, click: true }, { t: AT.rename + 0.2, ...RENAME_AT, click: true },
   { t: AT.rename + 3.2, x: 1180, y: 690 },
-  { t: AT.tab, ...TAB(5), y: TAB(5).y + 4, click: true },
-  { t: AT.tab + 2.8, x: CX + 78, y: APPLY_Y + 18 },
+  { t: AT.wait + 0.6, x: WX + WW - 90, y: BAR_Y + 30 },
   { t: AT.end + 0.6, x: 1500, y: 900 },
 ];
 // The pushes in on what is being pressed: from when to when, where, and how far.
 const LEANS = [
   { t: AT.menu, until: AT.date, x: MENU.x + 60, y: MENU_ROW(1), amount: 0.9 }, { t: AT.menu2, until: AT.place, x: MENU.x + 60, y: MENU_ROW(1), amount: 0.9 },
   { t: AT.rename, until: AT.rename + 2.0, x: WX + 130, y: SIDE(3), amount: 1.0 },
-  { t: AT.tab, ...TAB(5), amount: 1 },
+  { t: AT.wait + 0.6, until: AT.wait + 2.4, x: WX + WW - 120, y: BAR_Y + 40, amount: 1.2 },
 ];
 function draw(real) {
   const t = clamp(real, 0, DURATION);
   compose(t, {
     poses: [...BACK.map((tile, i) => ({ ...tile, ...drift(tile.home, 14 + i, t) })), ...CAST.map((tile, k) => ({ ...tile, ...poseAt(k, t) })), ...companions(t)],
     lean: leanOf(LEANS, t), rack: rackOf(CARDS, t),
-    frame: () => stepFrame(t, 0, AT.tab, AT.end), under, over,
+    frame: () => stepFrame(t, 0, 1e6, AT.end, { sidebar: LIST_W, changes: t => (t >= AT.date + 0.6 ? CAST.length : 0) }), under, over,
     top: () => { stepCards(CARDS, t); drawPointer(STOPS, t, eoc(seg(t, 0.9, 1.3)) * (1 - eic(seg(t, AT.end, AT.end + 0.4)))); },
   });
 }

@@ -210,7 +210,7 @@ function tabZoom(t) {
 const under = [], over = [];
 let partLength = 0; // of the part whose pieces are being drawn
 const leaving = (s, from = 0, len = 0.4) => eic(seg(s, partLength + from, partLength + from + len));
-// The two panes and the Confirm bar: in for Easy Delete, out once Pick Best is settled.
+// The two panes and the bar under them: in for Easy Delete, out once Pick Best is settled.
 function compare(t) {
   const into = t - STARTS[2], out = eio(seg(t - STARTS[4], CLICK.best + 0.1, CLICK.best + 0.7));
   const drawn = eio(seg(into, 1.3, 1.95)) * (1 - out);
@@ -219,13 +219,23 @@ function compare(t) {
   if (g <= 0.004) return;
   const hit = Math.max(pressAt(t - STARTS[2], CLICK.easy), pressAt(t - STARTS[2], CLICK.easy2), pressAt(t - STARTS[3], CLICK.turn), pressAt(t - STARTS[4], CLICK.best));
   c.save(); c.translate(CX, FOOT - 74); c.scale(g, g);
-  c.fillStyle = '#1B1A19'; c.strokeStyle = wire(0.24); c.lineWidth = 2; rr(-170, -29, 340, 58, 29); c.fill(); c.stroke();
-  glyph('left', -132, 0, 1.1, wire(0.5)); glyph('right', -100, 0, 1.1, wire(0.5));
-  for (let i = 0; i < 3; i++) star(98 + 26 * i, 0, 8, wire(0.28));
+  c.fillStyle = '#1B1A19'; c.strokeStyle = wire(0.24); c.lineWidth = 2; rr(-215, -29, 430, 58, 29); c.fill(); c.stroke();
+  glyph('left', -182, 0, 1.1, wire(0.5)); glyph('right', -150, 0, 1.1, wire(0.5));
+  for (let i = 0; i < 3; i++) star(140 + 24 * i, 0, 7.5, wire(0.28));
+  // The card's own button, as in the app: Accept suggestion, or Fix
+  // Rotation's Use suggestion.
   c.scale(1 - 0.1 * hit, 1 - 0.1 * hit);
-  c.fillStyle = ACCENT; rr(-64, -20, 128, 40, 20); c.fill();
-  font(19, 600, 0); text('Confirm', 0, 7, ON_ACCENT, 'center');
+  font(18, 600, 0);
+  const label = t >= STARTS[3] && t < STARTS[4] ? 'Use suggestion' : 'Accept suggestion', w = c.measureText(label).width + 44;
+  c.fillStyle = ACCENT; rr(-w / 2, -20, w, 40, 12); c.fill();
+  symbol('check', -w / 2 + 19, 0, 0.8, ON_ACCENT); text(label, 11, 6.5, ON_ACCENT, 'center');
   c.restore();
+}
+
+// The outlined star, larger, for the intro's big panes.
+function keeperStarAt(right, top, grow) {
+  if (grow <= 0.01) return;
+  c.save(); c.translate(right - 20, top + 20); c.scale(1.5 * grow, 1.5 * grow); keeperStar(13, -13, 1); c.restore();
 }
 
 over[0] = s => {
@@ -293,8 +303,9 @@ over[2] = s => {
     slideWords(why, LEFT_X, PANE_Y + 196, 29, '#F0837D', k => seg(s, at + 0.1 + 0.08 * k, at + 0.55 + 0.08 * k), gone);
     font(29, 500, -0.2);
     slideWords(other, RIGHT_X, PANE_Y + 196, 29, MUTED, k => seg(s, at + 0.25 + 0.08 * k, at + 0.7 + 0.08 * k), seg(s, click + 0.45, click + 0.8));
-    chip('Trash', WX + 20 + 600 - 18, TOP + 50, RED, eoc(seg(s, at + 0.5, at + 0.8)) * (1 - eic(gone)));
-    chip('Keep', CX + 10 + 600 - 18, TOP + 50, GREEN, eoc(seg(s, at + 0.6, at + 0.9)) * (1 - eic(seg(s, click + 0.45, click + 0.75))));
+    // As in the app: Trash on the one that goes, the outlined star on the one kept.
+    trashPill(WX + 20 + 600 - 14, TOP + 28, eoc(seg(s, at + 0.5, at + 0.8)) * (1 - eic(gone)), 18);
+    keeperStarAt(CX + 10 + 600 - 14, TOP + 28, eoc(seg(s, at + 0.6, at + 0.9)) * (1 - eic(seg(s, click + 0.45, click + 0.75))));
   });
 };
 over[3] = (s, t) => {
@@ -319,7 +330,7 @@ over[3] = (s, t) => {
   slideWords('Checking rotation', LEFT_X, PANE_Y + 196, 29, MUTED, k => seg(s, CHECK[0] - 0.05 + 0.08 * k, CHECK[0] + 0.4 + 0.08 * k), seg(s, CHECK[1] - 0.1, CHECK[1] + 0.2));
   font(29, 600, -0.2);
   slideWords('Sideways', LEFT_X, PANE_Y + 196, 29, '#F0837D', () => seg(s, CHECK[1] + 0.15, CHECK[1] + 0.6), end);
-  slideWords('Suggested fix', RIGHT_X, PANE_Y + 196, 29, ACCENT, k => seg(s, TURN[1] - 0.25 + 0.08 * k, TURN[1] + 0.2 + 0.08 * k), end);
+  slideWords('Will turn right', RIGHT_X, PANE_Y + 196, 29, ACCENT, k => seg(s, TURN[1] - 0.25 + 0.08 * k, TURN[1] + 0.2 + 0.08 * k), end);
   badge(pose.x + pose.w / 2 - 26, pose.y + pose.w * 0.375 - 26, 28, GREEN, 'check', eoc(seg(s, CLICK.turn + 0.1, CLICK.turn + 0.45)) * pose.focus);
   const spin = eoc(seg(s, CHECK[1] + 0.05, CHECK[1] + 0.3)) * (1 - eic(seg(s, TURN[1], TURN[1] + 0.25)));
   if (spin > 0.004) {
@@ -329,20 +340,11 @@ over[3] = (s, t) => {
   }
 };
 over[4] = (s, t) => {
-  const win = seg(s, CLICK.best + 0.1, CLICK.best + 0.5), fold = 1 - eic(win), count = eoc(seg(s, 1.85, 2.6));
-  [[LEFT_X, 6.1], [RIGHT_X, 8.4]].forEach(([x, score], n) => {
-    const w = 300 * eoc(seg(s, 1.55 + 0.1 * n, 1.9 + 0.1 * n)) * fold;
-    if (w < 2) return;
-    const best = n === 1 && count > 0.97;
-    c.save(); c.beginPath(); c.rect(x - 215, PANE_Y + 150, 430, 60); c.clip();
-    font(34, 600, -0.5); text((score * count).toFixed(1), x - 200, PANE_Y + 191 + 60 * (1 - fold), best ? ACCENT : INK);
-    c.restore();
-    c.fillStyle = wire(0.12); rr(x - 110, PANE_Y + 175, w, 10, 5); c.fill();
-    c.fillStyle = best ? ACCENT : MUTED; rr(x - 110, PANE_Y + 175, Math.max(10, w * score / 10 * count), 10, 5); c.fill();
-  });
-  chip('Trash', WX + 20 + 600 - 18, TOP + 50, RED, eoc(seg(s, 2.7, 2.95)) * fold);
-  chip('Keep', CX + 10 + 600 - 18, TOP + 50, GREEN, eoc(seg(s, 2.75, 3.0)) * fold);
-  chip('★ Suggested', CX + 10 + 600 - 110, TOP + 50, ACCENT, eoc(seg(s, 2.6, 2.85)) * fold, true);
+  const win = seg(s, CLICK.best + 0.1, CLICK.best + 0.5), fold = 1 - eic(win);
+  // As in the app: the outlined star on the one PhotoSort would keep, then the
+  // Trash mark on the other.
+  keeperStarAt(CX + 10 + 600 - 14, TOP + 28, eoc(seg(s, 2.0, 2.3)) * fold);
+  trashPill(WX + 20 + 600 - 14, TOP + 28, eoc(seg(s, 2.7, 2.95)) * fold, 18);
   const pose = poseAt(BEST, t), stay = pose.focus * (1 - leaving(s, 0.2, 0.4)), edge = 5 * eoc(seg(s, 2.6, 2.85)) * stay;
   if (edge > 0.2) onPhoto(pose, (w, h) => { c.strokeStyle = ACCENT; c.lineWidth = edge; rr(-w / 2, -h / 2, w, h, h * 0.11); c.stroke(); });
   badge(pose.x + pose.w / 2 - 10, pose.y - pose.w * 0.375 + 10, 36 * pose.w / 520, ACCENT, 'star', eoc(seg(s, CLICK.best + 0.7, CLICK.best + 1.0)) * stay);
@@ -386,7 +388,7 @@ over[5] = (s, t) => {
   if (picked > 0.004) onPhoto(pose, (w, h) => { c.strokeStyle = ACCENT; c.lineWidth = 5 * picked; rr(-w / 2, -h / 2, w, h, h * 0.11); c.stroke(); });
   if (x > 0.004) onPhoto(pose, (w, h) => { c.strokeStyle = RED; c.lineWidth = 7 * x; rr(-w / 2, -h / 2, w, h, h * 0.11); c.stroke(); badge(0, 0, w * 0.12, RED, 'cross', x); });
 };
-const ROWS = [['folder', 'Move into folders', 12], ['rotate', 'Rotate upright', 1], ['trash', 'Move to the Trash', 4]];
+const ROWS = [['folder', 'Moving', 12], ['rotate', 'Rotating', 1], ['trash', 'Going to the Trash', 4]];
 under[6] = s => {
   const x = CX - 360, w = 720;
   ROWS.forEach(([kind, label, count], k) => {
