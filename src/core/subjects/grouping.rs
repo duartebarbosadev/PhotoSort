@@ -140,7 +140,7 @@ pub fn group_with(
         if cancelled() {
             return Ok(None);
         }
-        links.add((a, b), pair.accepted, pair.confidence);
+        links.add((a, b), pair.accepted, rule.strength(&pair));
     }
     if let Some((_, finished)) = verdicts.take() {
         store.put_pairs(finished)?;
@@ -510,7 +510,46 @@ impl<C: Fn() -> bool> Merging<'_, C> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::subjects::{Geometry, Strictness};
     use std::cell::RefCell;
+
+    #[test]
+    fn same_subject_groups_the_most_alike_framings_first() {
+        // As measured at a temple: the main hall from two spots (0 and 1),
+        // and a gate building (2) that passes as another angle of the
+        // second hall photo, but not of the first. The two hall photos are
+        // far more alike, though less confident: they group, the gate
+        // building stays alone.
+        let rule = Rule::SameSubject(Strictness::Standard);
+        let pair = |subject, scene, seconds, instance, people, confidence| {
+            rule.classify(&Pair {
+                subject_similarity: subject,
+                face_similarity: None,
+                scene_similarity: scene,
+                complete: true,
+                geometry: Geometry::default(),
+                time_delta_seconds: Some(seconds),
+                instance,
+                people,
+                confidence,
+                accepted: false,
+                reason: String::new(),
+            })
+        };
+        let halls = pair(0.490, 0.945, 312.0, Some(0.294), None, 0.555);
+        let gate = pair(0.584, 0.842, 338.0, Some(0.2005), None, 0.595);
+        let other_people = pair(0.436, 0.879, 26.0, None, Some(0.38), 0.55);
+        assert!(halls.accepted && gate.accepted && !other_people.accepted);
+        let mut links = Links::new(3);
+        for (photos, verdict) in [((0, 1), &halls), ((1, 2), &gate), ((0, 2), &other_people)] {
+            links.add(photos, verdict.accepted, rule.strength(verdict));
+        }
+        let groups = links.clusters(0, || false, |_, _| {}, |_| Ok(Judged::Accepted));
+        assert_eq!(groups.unwrap().unwrap(), [1, 1, 2]);
+        // Similar groups keep their order.
+        let similar = Rule::Similar(Strictness::Standard);
+        assert_eq!(similar.strength(&gate), gate.confidence);
+    }
 
     #[test]
     fn missing_pairs_are_judged_up_to_the_limit_and_a_rejection_is_asked_once() {
