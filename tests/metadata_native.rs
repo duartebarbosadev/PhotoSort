@@ -133,18 +133,66 @@ fn heif_container_rotation_and_sidecar_override_survive_native_metadata() {
 #[test]
 fn an_unreadable_file_never_blocks_later_metadata_reads() {
     // Exiv2 throws on files it cannot parse. The bridge must release its lock
-    // while that exception unwinds (MSVC needs /EHsc), or every later read hangs.
+    // while that exception unwinds (MSVC needs /EHsc), or later metadata calls hang.
     let temp = tempfile::tempdir().unwrap();
     let unreadable = temp.path().join("not-a-photo.jpg");
     std::fs::write(&unreadable, b"not an image").unwrap();
     for _ in 0..3 {
         assert_eq!(metadata::read(&unreadable).metadata_fields, 0);
     }
-    let path = fixtures().join("mixed.jpg");
+    // Reads share the lock, so only a write would notice a lock left held.
+    let path = temp.path().join("mixed.jpg");
+    std::fs::copy(fixtures().join("mixed.jpg"), &path).unwrap();
     let (sender, receiver) = std::sync::mpsc::channel();
-    std::thread::spawn(move || sender.send(metadata::read(&path).rating).unwrap());
+    std::thread::spawn(move || {
+        let fingerprint = Fingerprint::read(&path).unwrap();
+        metadata::write_embedded(&path, fingerprint, Some(2), None).unwrap();
+        sender.send(metadata::read(&path).rating).unwrap()
+    });
     let rating = receiver
         .recv_timeout(std::time::Duration::from_secs(30))
-        .expect("a metadata read after an unreadable file must finish");
-    assert_eq!(rating, 4);
+        .expect("a metadata write after an unreadable file must finish");
+    assert_eq!(rating, 2);
+}
+#[test]
+fn parallel_metadata_reads_match_one_thread_while_a_write_runs() {
+    // Native reads run without a process-wide lock: every thread must see exactly what
+    // one thread sees, including Sony makernotes, XMP and an unreadable file, while an
+    // embedded write (which still excludes reads) keeps editing its own copy.
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let temp = tempfile::tempdir().unwrap();
+    let unreadable = temp.path().join("not-a-photo.jpg");
+    std::fs::write(&unreadable, b"not an image").unwrap();
+    let mut files = vec![unreadable, root.join("tests/samples/arw_sample.ARW")];
+    for name in ["mixed.jpg", "gps.jpg", "details.jpg", "empty-values.jpg"] {
+        files.push(fixtures().join(name));
+    }
+    files.push(root.join("tests/samples/jpg_sample.jpg"));
+    let expected: Vec<_> = files
+        .iter()
+        .map(|p| format!("{:?}", metadata::read(p)))
+        .collect();
+    let edited = temp.path().join("edited.jpg");
+    std::fs::copy(fixtures().join("mixed.jpg"), &edited).unwrap();
+    std::thread::scope(|s| {
+        for thread in 0..8 {
+            let (files, expected) = (&files, &expected);
+            s.spawn(move || {
+                for round in 0..20 {
+                    for i in 0..files.len() {
+                        let i = (i + thread + round) % files.len();
+                        let found = format!("{:?}", metadata::read(&files[i]));
+                        assert_eq!(found, expected[i], "{}", files[i].display());
+                    }
+                }
+            });
+        }
+        s.spawn(|| {
+            for rating in [1, 2, 3, 4, 5, 0] {
+                let fingerprint = Fingerprint::read(&edited).unwrap();
+                metadata::write_embedded(&edited, fingerprint, Some(rating), None).unwrap();
+                assert_eq!(metadata::read(&edited).rating, rating);
+            }
+        });
+    });
 }

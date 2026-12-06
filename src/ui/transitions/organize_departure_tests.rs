@@ -933,7 +933,8 @@ fn case_only_file_edit_uses_shared_review_and_preserves_staged_rating_after_relo
     assert_eq!(app.media[0].id, new_id);
     assert_eq!(app.decisions[&new_id].rating, Some(4));
     assert_eq!(app.stats.decodes, 0);
-    assert_eq!(app.stats.metadata_reads, 0);
+    // Only the background read of the reopened folder's one header.
+    assert_eq!(app.stats.metadata_reads, 1);
     assert_eq!(
         std::fs::read(root.join("Before/A.jpg")).unwrap(),
         b"original bytes"

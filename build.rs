@@ -37,8 +37,8 @@ fn main() {
     build.cpp(true).std("c++17").file("native/metadata.cpp");
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         // Without /EHsc, MSVC does not run destructors while an Exiv2 exception
-        // unwinds to the bridge's catch: the metadata mutex's lock_guard would
-        // stay locked after the first unreadable file, and every later read would hang.
+        // unwinds to the bridge's catch: the metadata lock's guard would stay
+        // held after the first unreadable file, and every later write would hang.
         build.flag("/EHsc");
     }
     library.configure(&mut build);

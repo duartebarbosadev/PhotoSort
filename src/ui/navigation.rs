@@ -215,11 +215,8 @@ impl PhotoSortApp {
         self.checkpoint_bookmarks();
         self.runtime.browsing.cancel();
         self.browse_run = None;
-        // Cull and a grouping by metadata both read it: a run the next step
-        // needs too keeps going.
-        if step != Step::Cull && !self.metadata_organize_mode() {
-            self.cancel_metadata_index();
-        }
+        // A metadata read keeps going in every step: Cull and the groupings
+        // by metadata need it, and it no longer slows anything down.
         self.step = step;
         self.discard_stale_model_retry();
         self.navigation_notice = None;
@@ -274,7 +271,6 @@ impl PhotoSortApp {
             // An explicit choice supersedes deferred view restoration, whether
             // it came from the dropdown or the workflow's mode shortcuts.
             self.pending_bookmark = None;
-            let was_metadata = self.metadata_organize_mode();
             // A folder being named belongs to the old grouping's plan.
             self.board_cancel_edit();
             self.group_mode = mode;
@@ -282,8 +278,6 @@ impl PhotoSortApp {
             self.discard_stale_model_retry();
             if self.metadata_organize_mode() {
                 self.start_metadata_index();
-            } else if was_metadata {
-                self.cancel_metadata_index();
             }
         }
         // Choosing an analysis-based grouping, or choosing it again after it

@@ -179,22 +179,16 @@ fn cull_indexes_once_without_decoding_and_keeps_richer_metadata_and_staged_ratin
     );
 }
 #[test]
-fn cancelled_metadata_batches_do_not_change_a_different_workflow() {
+fn a_metadata_read_keeps_going_in_another_step() {
     let (_temp, mut app) = fixture();
     app.set_step(Step::Cull);
-    assert!(app.metadata_run.is_some());
+    let run = app.metadata_run;
+    assert!(run.is_some());
+    // Cull and the groupings by metadata are ready when the user comes back.
     app.set_step(Step::Organize);
+    assert_eq!(app.metadata_run, run);
     let ctx = egui::Context::default();
     theme_install(&ctx);
-    let deadline = Instant::now() + Duration::from_millis(150);
-    while Instant::now() < deadline {
-        app.poll(&ctx);
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    assert!(app.metadata.is_empty());
-    assert!(app.metadata_run.is_none());
-    assert_eq!(app.stats.decodes, 0);
-    app.set_step(Step::Cull);
     let deadline = Instant::now() + worker_patience();
     while app.metadata_run.is_some() && Instant::now() < deadline {
         app.poll(&ctx);

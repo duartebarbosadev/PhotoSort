@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <unordered_set>
 
@@ -13,9 +14,37 @@ struct PhotoSortMetadata {
     uint32_t writable;
 };
 namespace {
-std::mutex metadata_mutex;
+// Thread safety, checked against Exiv2 0.28 (README "Thread Safety", src/xmp.cpp,
+// src/types.cpp, properties.cpp and the bundled XMP SDK):
+// - Exif, IPTC and TIFF/makernote parsing only touch the Image being read and
+//   constant tables, so separate Image objects can be read on separate threads.
+// - Every XMP SDK call takes the SDK's own process-wide mutex (sXMPCoreLock), and
+//   the XMP namespace registry, which decode() may extend with a packet's unknown
+//   namespaces, takes XmpProperties::mutex_.
+// - What is left unsynchronized is first-use setup: XmpParser::initialize() writes
+//   plain statics, and with EXV_ENABLE_NLS (Homebrew builds) the first translated
+//   string binds the text domain behind an unguarded static flag. Both run once
+//   in initialize_metadata(), before any read or write uses the library.
+// - Nothing here calls XmpParser::terminate() or unregisters a namespace.
+// Reads therefore share this lock and run in parallel. A write still holds it
+// exclusively, so it never overlaps a read or another write, as before.
+std::shared_mutex metadata_lock;
+// XmpParser::registerNs() calls this around namespace registration, as the
+// initialize() documentation asks for multithreaded use. It is a separate mutex:
+// a write registers namespaces while it holds metadata_lock exclusively.
+std::mutex xmp_namespace_mutex;
+void lock_xmp_namespaces(void *, bool lock) {
+    if (lock) xmp_namespace_mutex.lock();
+    else xmp_namespace_mutex.unlock();
+}
 bool initialize_metadata() {
-    static const bool initialized = Exiv2::XmpParser::initialize();
+    // A function-local static runs once, and every caller that passes it sees its
+    // effects, so later unlocked reads of Exiv2's initialized flag are ordered after
+    // this write. Every entry point below calls this before touching Exiv2.
+    static const bool initialized = [] {
+        Exiv2::exvGettext("");
+        return Exiv2::XmpParser::initialize(lock_xmp_namespaces, nullptr);
+    }();
     return initialized;
 }
 }
@@ -23,11 +52,10 @@ using Emit = void (*)(void *, const char *, size_t, const char *, size_t, const 
 
 extern "C" int photosort_metadata_read(const char *path, size_t length, void *context,
                                        Emit emit, PhotoSortMetadata *summary) noexcept {
-    // XMP parsing uses process-wide state. Serialize access even in parallel tests
-    // and library consumers; the desktop already has one shared image actor.
     try {
-        std::lock_guard<std::mutex> lock(metadata_mutex);
         if (!initialize_metadata()) return 0;
+        // Shared: reads run in parallel and only wait for a write (see metadata_lock).
+        std::shared_lock<std::shared_mutex> lock(metadata_lock);
         // Explicitly use local file IO: metadata paths must never select a URL backend.
         auto image = Exiv2::ImageFactory::open(std::make_unique<Exiv2::FileIo>(std::string(path, length)));
         if (!image) return 0;
@@ -88,8 +116,10 @@ extern "C" int photosort_metadata_read(const char *path, size_t length, void *co
 extern "C" int photosort_metadata_write_copy(const char *path, size_t length,
                                               int rating, int orientation) noexcept {
     try {
-        std::lock_guard<std::mutex> lock(metadata_mutex);
-        if (!initialize_metadata() || rating < -1 || rating > 5 ||
+        if (!initialize_metadata()) return 0;
+        // Exclusive: a write never overlaps a read or another write.
+        std::unique_lock<std::shared_mutex> lock(metadata_lock);
+        if (rating < -1 || rating > 5 ||
             orientation < -1 || orientation == 0 || orientation > 8) return 0;
         auto image = Exiv2::ImageFactory::open(std::make_unique<Exiv2::FileIo>(std::string(path, length)));
         if (!image || !(image->checkMode(Exiv2::mdExif) & Exiv2::amWrite) ||

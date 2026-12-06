@@ -277,11 +277,6 @@ impl PhotoSortApp {
             self.groups.insert(id, group);
         }
     }
-    pub(super) fn cancel_metadata_index(&mut self) {
-        self.resume_suspended = self.pending_bookmark.is_some();
-        self.runtime.cancel_metadata();
-        self.metadata_run = None;
-    }
     pub(super) fn start_metadata_index(&mut self) {
         if self.scanning || self.busy || self.metadata_run.is_some() {
             return;
