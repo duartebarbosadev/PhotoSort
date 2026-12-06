@@ -25,8 +25,9 @@ impl Request {
 }
 
 #[test]
-fn rejected_requests_preserve_accepted_analysis_rotation_and_metadata() {
-    for request in [Request::Analysis, Request::Rotation, Request::Metadata] {
+fn rejected_requests_preserve_accepted_analysis_and_rotation() {
+    // Metadata has its own readers and no queue to be full.
+    for request in [Request::Analysis, Request::Rotation] {
         let cache = tempfile::tempdir().unwrap();
         let mut runtime = Runtime::with_cache(|| {}, cache.path().join("cache"));
         // Freeze admission at a real bounded channel; the image owner stays idle.
@@ -35,8 +36,7 @@ fn rejected_requests_preserve_accepted_analysis_rotation_and_metadata() {
         let accepted = request.submit(&runtime).unwrap();
         let replacement = match request {
             Request::Analysis => Request::Rotation,
-            Request::Rotation => Request::Analysis,
-            Request::Metadata => Request::Metadata,
+            Request::Rotation | Request::Metadata => Request::Analysis,
         };
         assert!(
             replacement.submit(&runtime).is_err(),
@@ -72,8 +72,7 @@ fn rejected_requests_preserve_accepted_analysis_rotation_and_metadata() {
                 assert_eq!(stats.model_initializations, 0);
                 assert_eq!(stats.model_inferences, 0);
             }
-            (Request::Rotation, Event::ModelsNeeded { run, .. })
-            | (Request::Metadata, Event::MetadataBatch { run, .. }) => assert_eq!(run, accepted),
+            (Request::Rotation, Event::ModelsNeeded { run, .. }) => assert_eq!(run, accepted),
             _ => panic!("accepted {request:?} did not finish normally"),
         }
     }
@@ -180,53 +179,34 @@ fn obsolete_requests_cannot_replace_current_work_or_start_image_and_model_setup(
         runtime
             .orient(media.clone(), PathBuf::from("/missing/obsolete-model.onnx"))
             .unwrap();
-        runtime.index_metadata(media).unwrap();
         let obsolete: Vec<_> = rx.try_iter().collect();
-        assert_eq!(obsolete.len(), 3);
+        assert_eq!(obsolete.len(), 2);
         if explicit_cancel {
             runtime.cancel_analysis();
-            runtime.cancel_metadata();
         }
         let analysis = Request::Analysis.submit(&runtime).unwrap();
-        let metadata = Request::Metadata.submit(&runtime).unwrap();
         // Hold receipt until the whole sequence is queued. Reordered obsolete
-        // requests must not replace pending current work, initialize models, read
-        // metadata, decode pixels or report a missing model for an expired run.
+        // requests must not replace pending current work, initialize models,
+        // decode pixels or report a missing model for an expired run.
         let analysis_gate = runtime.analysis.admission.lock().unwrap();
-        let metadata_gate = runtime.metadata_generation.admission.lock().unwrap();
         for message in rx.try_iter().chain(obsolete) {
             assert!(worker_queue.try_send(message).is_ok());
         }
-        drop(metadata_gate);
         drop(analysis_gate);
-        let mut analysis_done = false;
-        let mut metadata_done = false;
-        for _ in 0..2 {
-            match runtime
-                .events
-                .recv_timeout(worker_patience())
-                .unwrap()
-                .event
-            {
-                Event::AnalysisDone { run, stats } => {
-                    assert_eq!(run, analysis);
-                    assert!(!analysis_done);
-                    analysis_done = true;
-                    assert_eq!(stats.decodes, 0);
-                    assert_eq!(stats.model_initializations, 0);
-                    assert_eq!(stats.model_inferences, 0);
-                }
-                Event::MetadataBatch { run, stats, .. } => {
-                    assert_eq!(run, metadata);
-                    assert!(!metadata_done);
-                    metadata_done = true;
-                    assert_eq!(stats.metadata_reads, 0);
-                    assert_eq!(stats.decodes, 0);
-                }
-                _ => panic!("obsolete request published a result or setup failure"),
+        match runtime
+            .events
+            .recv_timeout(worker_patience())
+            .unwrap()
+            .event
+        {
+            Event::AnalysisDone { run, stats } => {
+                assert_eq!(run, analysis);
+                assert_eq!(stats.decodes, 0);
+                assert_eq!(stats.model_initializations, 0);
+                assert_eq!(stats.model_inferences, 0);
             }
+            _ => panic!("obsolete request published a result or setup failure"),
         }
-        assert!(analysis_done && metadata_done);
         assert!(runtime.events.try_recv().is_err());
     }
 }

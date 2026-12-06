@@ -23,6 +23,7 @@ mod ahead;
 mod diagnostics;
 mod files;
 mod images;
+mod metadata;
 pub mod previews;
 pub use shapes::Shape;
 mod shapes;
@@ -286,10 +287,6 @@ pub enum AnalysisProfile {
     Faces,
 }
 pub enum ImageWork {
-    IndexMetadata {
-        run: u64,
-        media: Arc<Vec<Media>>,
-    },
     Asset(Media, bool),
     Analyze {
         run: u64,
@@ -341,10 +338,9 @@ impl RunGeneration {
     }
 }
 impl ImageWork {
-    fn is_current(&self, analysis: &RunGeneration, metadata: &RunGeneration) -> bool {
+    fn is_current(&self, analysis: &RunGeneration) -> bool {
         match self {
             Self::Analyze { run, .. } | Self::Orient { run, .. } => analysis.accepts(*run),
-            Self::IndexMetadata { run, .. } => metadata.accepts(*run),
             _ => true,
         }
     }
@@ -489,6 +485,8 @@ pub struct Runtime {
     pub previews: previews::Builder,
     /// Reads photos' shapes ahead of their thumbnails.
     shapes: shapes::Shapes,
+    /// Reads the folder's metadata beside the image worker.
+    metadata: metadata::Readers,
     pub events: Receiver<Envelope>,
     io: SyncSender<Message<IoWork>>,
     images: SyncSender<Message<ImageWork>>,
@@ -557,6 +555,12 @@ impl Runtime {
             cache_control.writes(),
         );
         let shapes = shapes::Shapes::new(publisher.clone(), cache.clone(), cache_control.clone());
+        let metadata = metadata::Readers::new(
+            publisher.clone(),
+            metadata_generation.clone(),
+            cache.clone(),
+            cache_control.clone(),
+        );
         let image_thread = images::spawn(images::Wiring {
             publisher,
             previews: previews.throttle(),
@@ -566,7 +570,6 @@ impl Runtime {
             raw_look: raw_look.clone(),
             inspection: inspection.clone(),
             analysis: analysis.clone(),
-            metadata: metadata_generation.clone(),
             images: image_rx,
             priority: priority_rx,
             evidence: evidence_rx,
@@ -585,6 +588,7 @@ impl Runtime {
             browsing,
             previews,
             shapes,
+            metadata,
             events,
             io,
             images,
@@ -625,9 +629,14 @@ impl Runtime {
     pub fn read_shapes(&self, media: Vec<Media>) {
         self.shapes.read(self.epoch(), media);
     }
+    /// Reads these photos' metadata on the metadata readers, beside any
+    /// analysis, instead of a run still going.
     pub fn index_metadata(&self, media: Arc<Vec<Media>>) -> Result<u64, String> {
-        self.metadata_generation
-            .submit(|run| self.image(ImageWork::IndexMetadata { run, media }))
+        // The run is current before the readers see it, so they can drop
+        // it as soon as the generation moves on.
+        let run = self.metadata_generation.submit(|_| Ok(()))?;
+        self.metadata.start(self.epoch(), run, media);
+        Ok(run)
     }
     pub fn cancel_metadata(&self) {
         self.metadata_generation.cancel();
@@ -659,6 +668,7 @@ impl Runtime {
         self.stop.store(true, Ordering::Release);
         // After `stop`: a batch waiting for room in the event queue gives up.
         self.shapes.shutdown();
+        self.metadata.shutdown();
         self.cancel_analysis();
         for thread in self.threads.drain(..) {
             let _ = thread.join();

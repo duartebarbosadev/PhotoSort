@@ -230,9 +230,8 @@ impl PhotoSortApp {
         } else {
             self.start_ready_analysis();
         }
-        if self.step == Step::Cull || self.metadata_organize_mode() {
-            self.start_metadata_index();
-        }
+        // A folder's read waits for the group edit its opening started.
+        self.start_metadata_index();
     }
     fn selected_group_members(&self) -> Vec<MediaId> {
         if self.scene_editing() && self.review {
