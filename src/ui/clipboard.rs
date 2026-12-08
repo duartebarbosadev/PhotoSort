@@ -124,7 +124,7 @@ impl PhotoSortApp {
             (egui_phosphor::regular::COPY, GREEN)
         };
         let text = toast.text.clone();
-        egui::Area::new(egui::Id::new("toast"))
+        egui::Area::new(egui::Id::unique("toast"))
             .order(egui::Order::Foreground)
             .anchor(
                 egui::Align2::CENTER_BOTTOM,
@@ -208,7 +208,7 @@ mod tests {
         // A focused text field copies its own text; nothing reaches the clipboard.
         let ctx = egui::Context::default();
         theme_install(&ctx);
-        let field = egui::Id::new("copy_text_field");
+        let field = egui::Id::unique("copy_text_field");
         let mut text = "query".to_owned();
         let _ = ctx.run_test(egui::RawInput::default(), |ui| {
             ui.add(egui::TextEdit::singleline(&mut text).id(field))

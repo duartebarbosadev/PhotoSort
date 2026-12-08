@@ -156,7 +156,7 @@ impl PhotoSortApp {
             return;
         };
         let mut action = None;
-        modal(egui::Id::new("replace_faceless")).show(ctx, |ui| {
+        modal(egui::Id::unique("replace_faceless")).show(ctx, |ui| {
             ui.set_max_width(400.0_f32.min((ctx.content_rect().width() - 60.0).max(180.0)));
             ui.heading("Replace your people folder edits?");
             ui.label("The people folders are proposed again. Your other edits stay.");
@@ -181,7 +181,7 @@ impl PhotoSortApp {
             return;
         };
         let mut action = None;
-        modal(egui::Id::new("replace_location_layout")).show(ctx, |ui| {
+        modal(egui::Id::unique("replace_location_layout")).show(ctx, |ui| {
             ui.set_max_width(400.0_f32.min((ctx.content_rect().width() - 60.0).max(180.0)));
             ui.heading("Replace location folder edits?");
             ui.label("The location folders are proposed again. Your other edits stay.");
@@ -440,7 +440,7 @@ impl PhotoSortApp {
         if let Some(hint) = self.organize_hint() {
             named(
                 ui.label(RichText::new(icon::INFO).color(MUTED)),
-                egui::WidgetType::Label,
+                egui::Role::Label,
                 hint,
             )
             .on_hover_text(hint);
@@ -449,7 +449,7 @@ impl PhotoSortApp {
             || matches!(self.group_mode, GroupMode::Location | GroupMode::Faces)
             || self.scene_editing();
         if fit == top_bar::Fit::Overflow && more {
-            let id = egui::Id::new("organize-more");
+            let id = egui::Id::unique("organize-more");
             top_bar::overflow_popover(ui, id, "More grouping options", |ui| {
                 self.organize_more_controls(ui)
             });
@@ -519,7 +519,7 @@ impl PhotoSortApp {
         let chip = ui
             .add(egui::Button::new(shown))
             .on_hover_text(super::inspector::readable_path(&output));
-        chip.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
+        chip.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
         egui::Popup::menu(&chip)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .width(400.0)

@@ -2034,7 +2034,7 @@ fn paint_image_tinted(
     turns: u8,
     tint: Color32,
 ) -> egui::Rect {
-    let dimensions = texture.size_vec2();
+    let dimensions = texture.resolution_vec2();
     let oriented = if turns % 2 == 1 {
         egui::vec2(dimensions.y, dimensions.x)
     } else {
@@ -2142,7 +2142,7 @@ impl PhotoSortApp {
         // The width for a sidebar and the photos beside it: inside the
         // margins below, and beside Details.
         let details = if shown {
-            egui::PanelState::load(ctx, egui::Id::new("inspector")).map_or(300.0, |p| p.size().x)
+            panel_state(ctx, "inspector").map_or(300.0, |p| p.size().x)
         } else {
             0.0
         };
@@ -2172,6 +2172,7 @@ impl PhotoSortApp {
             }
         }
         let mut expanded = shown;
+        share_panel(root, "inspector");
         egui::Panel::right("inspector")
             .show_separator_line(false)
             .resizable(true)

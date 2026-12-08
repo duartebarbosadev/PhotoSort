@@ -487,7 +487,7 @@ fn clear_all_trash_shortcut_preserves_text_and_requires_exact_modifiers() {
     );
     let ctx = egui::Context::default();
     theme_install(&ctx);
-    let field = egui::Id::new("clear-test-input");
+    let field = egui::Id::unique("clear-test-input");
     let mut text = "unfinished".to_string();
     for _ in 0..2 {
         let _ = ctx.run_test(Default::default(), |ui| {

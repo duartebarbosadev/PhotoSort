@@ -371,6 +371,7 @@ fn moving_the_photo_at_the_top_of_the_view_leaves_the_board_where_it_was() {
             vec![
                 egui::Event::PointerMoved(over),
                 egui::Event::MouseWheel {
+                    source: egui::MouseWheelSource::Wheel,
                     phase: egui::TouchPhase::Move,
                     unit: egui::MouseWheelUnit::Point,
                     delta: egui::vec2(0.0, -120.0),
@@ -387,7 +388,7 @@ fn moving_the_photo_at_the_top_of_the_view_leaves_the_board_where_it_was() {
     // The first photo of the row at the top of the view goes to the folder
     // at the bottom of the board, alone and then with its new neighbours.
     let top_left = |app: &PhotoSortApp| {
-        let anchor = egui::Id::new(("organize-board-anchor", app.group_mode, &app.root));
+        let anchor = egui::Id::unique(("organize-board-anchor", app.group_mode, &app.root));
         ctx.data(|d| d.get_temp::<Option<(MediaId, f32)>>(anchor))
             .flatten()
             .expect("a photo at the top of the view")
@@ -415,6 +416,49 @@ fn moving_the_photo_at_the_top_of_the_view_leaves_the_board_where_it_was() {
         (app.library_offset - scrolled).abs() < 1.0,
         "the board went from {scrolled} to {}",
         app.library_offset
+    );
+    // A trackpad pulls the board past its top and holds it there: the view
+    // stays pulled rather than snapping to the photo it holds, and springs
+    // back once the fingers lift.
+    let pull = |phase, y| egui::Event::MouseWheel {
+        source: egui::MouseWheelSource::Trackpad,
+        phase,
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, y),
+        modifiers: Default::default(),
+    };
+    frame(
+        &mut app,
+        &ctx,
+        size,
+        vec![
+            egui::Event::PointerMoved(over),
+            pull(egui::TouchPhase::Start, 0.0),
+            pull(egui::TouchPhase::Move, scrolled + 100.0),
+        ],
+    );
+    let pulled = rendered(&mut app, &ctx, size);
+    frame(&mut app, &ctx, size, vec![pull(egui::TouchPhase::End, 0.0)]);
+    for _ in 0..60 {
+        frame(&mut app, &ctx, size, Vec::new());
+    }
+    let settled = rendered(&mut app, &ctx, size);
+    assert_eq!(app.library_offset, 0.0);
+    let name = app.media[app.index[&top_left(&app)]].name();
+    let top = |nodes: &[(String, egui::Rect)]| {
+        nodes
+            .iter()
+            .filter(|(label, _)| *label == name)
+            .max_by(|a, b| a.1.area().total_cmp(&b.1.area()))
+            .unwrap_or_else(|| panic!("{name} missing: {nodes:?}"))
+            .1
+            .top()
+    };
+    assert!(
+        top(&pulled) > top(&settled) + 20.0,
+        "pulled to {}, settled at {}",
+        top(&pulled),
+        top(&settled)
     );
     app.runtime.shutdown();
 }
@@ -699,6 +743,7 @@ fn the_wheel_scrolls_the_board_and_it_stays_scrolled() {
             vec![
                 egui::Event::PointerMoved(over),
                 egui::Event::MouseWheel {
+                    source: egui::MouseWheelSource::Wheel,
                     phase: egui::TouchPhase::Move,
                     unit: egui::MouseWheelUnit::Point,
                     delta: egui::vec2(0.0, -120.0),
@@ -1450,7 +1495,7 @@ fn the_sidebar_board_and_preview_never_overlap_at_any_width() {
     theme_install(&ctx);
     ctx.enable_accesskit();
     let panel =
-        |id: &str| egui::PanelState::load(&ctx, egui::Id::new(id)).map(|p| p.outer_rect.x_range());
+        |id: &'static str| crate::ui::theme::panel_state(&ctx, id).map(|p| p.outer_rect.x_range());
     for details in [false, true] {
         // One photo, then three compared side by side in the preview.
         for count in [1, 3] {
@@ -1762,7 +1807,7 @@ fn one_top_bar_holds_every_step_and_fits_every_width() {
                 // Wide windows run the folder sidebar up beside the bar,
                 // and Menu moves to the sidebar's top; narrower ones keep
                 // it at the bar's left.
-                let bar = egui::PanelState::load(&ctx, egui::Id::new("header"))
+                let bar = crate::ui::theme::panel_state(&ctx, "header")
                     .unwrap()
                     .outer_rect;
                 let menu = found(&nodes, "Menu")[0];
@@ -1949,7 +1994,7 @@ fn a_frameless_window_draws_its_buttons_at_the_bar_right_and_closes_through_the_
 #[test]
 fn board_search_filters_photos_and_stays_open_when_nothing_matches() {
     use super::super::compact_cull_tests::{click_label, frame, rendered};
-    let search = egui::Id::new("library_search");
+    let search = egui::Id::unique("library_search");
     for width in [900.0, 1440.0] {
         let (_temp, mut app) = organize();
         let ctx = egui::Context::default();
@@ -1998,7 +2043,7 @@ fn board_search_filters_photos_and_stays_open_when_nothing_matches() {
 #[test]
 fn the_narrow_boards_magnifier_opens_a_focused_field_that_closes_when_left_empty() {
     use super::super::compact_cull_tests::{click_label, frame, rendered};
-    let search = egui::Id::new("library_search");
+    let search = egui::Id::unique("library_search");
     let (_temp, mut app) = organize();
     let ctx = egui::Context::default();
     theme_install(&ctx);
@@ -3011,7 +3056,7 @@ fn person_faces_are_cut_sharp_from_the_original_a_few_at_a_time() {
             .people
             .crops
             .values()
-            .all(|t| t.size()[0] <= 16 && t.size()[1] <= 16)
+            .all(|t| t.resolution()[0] <= 16 && t.resolution()[1] <= 16)
     );
     // At most a few crops are asked for per frame.
     for n in 0..9 {

@@ -597,6 +597,7 @@ fn canvases(
 }
 fn wheel(y: f32) -> egui::Event {
     egui::Event::MouseWheel {
+        source: egui::MouseWheelSource::Wheel,
         unit: egui::MouseWheelUnit::Point,
         delta: egui::vec2(0.0, y),
         phase: egui::TouchPhase::Move,

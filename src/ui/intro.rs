@@ -126,7 +126,7 @@ fn control(
     let rect = egui::Rect::from_center_size(center, Vec2::splat(32.0));
     let response = named(
         ui.interact(rect, id, Sense::click()),
-        egui::WidgetType::Button,
+        egui::Role::Button,
         name,
     );
     if response.hovered() {
@@ -180,7 +180,7 @@ fn controls(
         },
         dark,
     );
-    let id = egui::Id::new("intro-controls");
+    let id = egui::Id::unique("intro-controls");
     let y = card.bottom() - 28.0;
     let (left, right) = (card.left() + 22.0, card.right() - 22.0);
     let (glyph, name) = if state.play_requested {
@@ -233,7 +233,7 @@ fn controls(
                 id.with("seek"),
                 Sense::click_and_drag(),
             ),
-            egui::WidgetType::Slider,
+            egui::Role::Slider,
             "Position",
         );
         let length = state.duration.max(0.001);
@@ -467,7 +467,7 @@ impl PhotoSortApp {
             ctx.request_repaint();
         }
         let aspect = film.texture.as_ref().map_or(ASPECT, |(_, texture)| {
-            let size = texture.size_vec2();
+            let size = texture.resolution_vec2();
             size.x / size.y.max(1.0)
         });
         let size = card_size(ctx.content_rect().size(), aspect);
@@ -477,7 +477,7 @@ impl PhotoSortApp {
             Clip::Tour => "PhotoSort intro".to_owned(),
             Clip::Step(step) => format!("{} intro", step.title()),
         };
-        let id = egui::Id::new("intro");
+        let id = egui::Id::unique("intro");
         let (player, muted) = (&film.player, self.preferences.intro_muted);
         let (skipped, sound) = egui::Modal::new(id)
             .area(egui::Modal::default_area(id).fade_in(false))
@@ -487,7 +487,7 @@ impl PhotoSortApp {
                 ui.set_opacity(alpha);
                 let (card, response) = ui.allocate_exact_size(size, Sense::click());
                 // A click on the picture pauses it and plays it again.
-                if named(response, egui::WidgetType::Image, name.as_str()).clicked() {
+                if named(response, egui::Role::Image, name.as_str()).clicked() {
                     player.toggle();
                 }
                 let painter = ui.painter();
@@ -535,7 +535,7 @@ impl PhotoSortApp {
                 );
                 let skip = named(
                     ui.interact(pill, id.with("skip"), Sense::click()),
-                    egui::WidgetType::Button,
+                    egui::Role::Button,
                     "Skip intro",
                 );
                 painter.rect(

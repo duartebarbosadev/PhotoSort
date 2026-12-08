@@ -113,7 +113,7 @@ impl PhotoSortApp {
         let width = (screen.width() * 0.85).min(320.0);
         let top = screen.top() + top_bar::HEADER_HEIGHT;
         let height = screen.bottom() - navigation::STATUS_HEIGHT - top;
-        egui::Area::new(egui::Id::new("inspector-drawer"))
+        egui::Area::new(egui::Id::unique("inspector-drawer"))
             .order(egui::Order::Middle)
             .fixed_pos(egui::pos2(screen.right() - width, top))
             .show(ctx, |ui| {
@@ -404,7 +404,7 @@ fn number_badge(ui: &mut egui::Ui, n: usize) -> egui::Response {
     ui.painter().rect_filled(pill, 5.0, SELECTED);
     ui.painter()
         .galley(pill.center() - galley.size() / 2.0, galley, INK);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &text));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
     response
 }
 

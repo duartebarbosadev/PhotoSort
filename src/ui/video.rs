@@ -31,7 +31,7 @@ impl PhotoSortApp {
         }
         let id = self.active?;
         let shown = ctx
-            .data(|d| d.get_temp::<(MediaId, u64)>(egui::Id::new(VIDEO_SHOWN)))
+            .data(|d| d.get_temp::<(MediaId, u64)>(egui::Id::unique(VIDEO_SHOWN)))
             .is_some_and(|(shown, frame)| {
                 shown == id && frame.saturating_add(1) >= ctx.cumulative_frame_nr()
             });
@@ -88,7 +88,7 @@ impl PhotoSortApp {
         if active {
             let frame = ui.ctx().cumulative_frame_nr();
             ui.ctx()
-                .data_mut(|d| d.insert_temp(egui::Id::new(VIDEO_SHOWN), (id, frame)));
+                .data_mut(|d| d.insert_temp(egui::Id::unique(VIDEO_SHOWN), (id, frame)));
         }
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, R_SURFACE, BG);

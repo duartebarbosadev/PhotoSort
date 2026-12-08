@@ -506,6 +506,7 @@ impl PhotoSortApp {
         if self.board.layout.preview {
             let widest = (ui.available_width() - BOARD_MIN - BOARD_GAP).clamp(PREVIEW_MIN, 1100.0);
             let preview_width = (ui.available_width() * 0.42).clamp(PREVIEW_MIN, widest.min(900.0));
+            share_panel(ui, "organize_preview_panel");
             egui::Panel::right("organize_preview_panel")
                 .resizable(true)
                 .default_size(preview_width)
@@ -627,13 +628,13 @@ impl PhotoSortApp {
                 ui.ctx(),
                 ui.make_persistent_id(egui::IdSalt::new(("organize_board", self.group_mode))),
             )
-            .map(|state| state.offset.y)
+            .map(|state| state.clamped_offset().y)
         };
         // Rows above the view change height as photos' sizes arrive with
         // their thumbnails, or as the window is resized: the photo at the
         // top of the view stays where it was.
         // Kept per library, so another folder's photo is never the anchor.
-        let anchor_key = egui::Id::new(("organize-board-anchor", self.group_mode, &self.root));
+        let anchor_key = egui::Id::unique(("organize-board-anchor", self.group_mode, &self.root));
         // A photo just moved to another folder is not followed there: the
         // view holds on one that stayed, see `board_hold_view`.
         let arranged = self.board.arranged;
@@ -747,7 +748,7 @@ impl PhotoSortApp {
             // or drags that photo; only empty space starts a rectangle.
             let background = ui.interact(
                 egui::Rect::from_min_size(origin + viewport.min.to_vec2(), viewport.size()),
-                egui::Id::new("organize-board-marquee"),
+                egui::Id::unique("organize-board-marquee"),
                 if selecting {
                     Sense::drag()
                 } else {
@@ -847,7 +848,7 @@ impl PhotoSortApp {
                         let section = &self.board.sections[*index];
                         let response = ui.interact(
                             rect,
-                            egui::Id::new(("organize-section", &section.path)),
+                            egui::Id::unique(("organize-section", &section.path)),
                             Sense::click(),
                         );
                         let count = section.range.len();
@@ -904,7 +905,7 @@ impl PhotoSortApp {
                             Some(path) => format!("Folder {path}"),
                         };
                         response.widget_info(|| {
-                            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name)
+                            egui::WidgetInfo::labeled(egui::Role::Button, true, &name)
                         });
                         let tip = "Click to select its photos";
                         // A person's folder shows their faces larger on hover.
@@ -1003,11 +1004,11 @@ impl PhotoSortApp {
             }
             looking
         });
-        self.library_offset = output.state.offset.y;
+        self.library_offset = output.state.clamped_offset().y;
         let looking = output.inner;
         // The photo at the top of the view once this frame's scrolling is
         // done, and how far below the top of the view its row starts.
-        let offset = output.state.offset.y;
+        let offset = output.state.clamped_offset().y;
         let top_photo = rows
             .iter()
             .zip(tops)
@@ -1039,7 +1040,7 @@ impl PhotoSortApp {
         // The board ending up anywhere but where the glide asked means you
         // scrolled it, which stops the glide; it stops on arriving too.
         if let Some((asked, target)) = glide {
-            if (output.state.offset.y - asked).abs() > 0.5 {
+            if (output.state.unclamped_offset().y - asked).abs() > 0.5 {
                 self.board.glide = None;
                 self.board.hold = None;
             } else if asked == target {
@@ -1048,7 +1049,11 @@ impl PhotoSortApp {
         }
         let (active, top) = looking;
         let path = |index: usize| self.board.sections[index].path.clone();
-        self.board_look_at(active.map(path), top.map(path), output.state.offset.y);
+        self.board_look_at(
+            active.map(path),
+            top.map(path),
+            output.state.clamped_offset().y,
+        );
         // The sidebar was drawn first, so it reveals the folder in the next
         // frame. Folded away with its popover closed, it reveals the folder
         // when it is next shown: asking for frames until then never ends.

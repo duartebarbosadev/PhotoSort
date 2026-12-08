@@ -52,7 +52,7 @@ impl PhotoSortApp {
             gap.to_bits(),
             header.to_bits(),
         ];
-        let id = egui::Id::new("photo_set_tops");
+        let id = egui::Id::unique("photo_set_tops");
         let cached = ctx.data(|d| d.get_temp::<Tops>(id));
         let (tops, height) = match cached {
             Some((for_sets, for_size, tops, height))
@@ -84,7 +84,7 @@ impl PhotoSortApp {
             order_checksum(&self.filtered),
             self.group_best.len(),
         );
-        let id = egui::Id::new("photo_sets");
+        let id = egui::Id::unique("photo_sets");
         // The groups are compared by identity: a new grouping is a new map,
         // and the weak reference keeps its address from being reused.
         if let Some(cached) = ctx.data(|d| d.get_temp::<SetsCache>(id))
@@ -155,7 +155,7 @@ impl PhotoSortApp {
                 ui.ctx(),
                 ui.make_persistent_id(egui::IdSalt::new(id)),
             )
-            .map_or(0.0, |state| state.offset.y);
+            .map_or(0.0, |state| state.clamped_offset().y);
             if top < offset {
                 scroll = scroll.vertical_scroll_offset(top);
             } else if top + lines.row > offset + ui.available_height() {
@@ -207,7 +207,7 @@ impl PhotoSortApp {
             ui.spacing().item_spacing.y,
             SET_HEADER,
         );
-        let scroll = self.photos_scroll(ui, &lines, egui::Id::new("library_grid"), true);
+        let scroll = self.photos_scroll(ui, &lines, egui::Id::unique("library_grid"), true);
         let output = scroll.show_viewport(ui, |ui, viewport| {
             let origin = ui.max_rect().min;
             ui.set_min_size(egui::vec2(ui.available_width(), lines.height()));
@@ -242,7 +242,7 @@ impl PhotoSortApp {
             }
             viewport
         });
-        self.library_offset = output.state.offset.y;
+        self.library_offset = output.state.clamped_offset().y;
         self.follow_lines(&lines, output.inner);
     }
     /// The header of one section of a grouped grid or strip: a similar set
@@ -258,7 +258,7 @@ impl PhotoSortApp {
     ) {
         let response = ui.interact(
             rect,
-            ui.id().with(("set-header", group, start)),
+            ui.scope_id().with(("set-header", group, start)),
             Sense::click(),
         );
         let painter = ui.painter_at(rect);
@@ -290,7 +290,7 @@ impl PhotoSortApp {
             INK,
         );
         let name = format!("Similar set of {size} · best {best_name}");
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
         if response
             .dnd_hover_payload::<super::grouping::PhotoDrag>()
             .is_some()
@@ -360,7 +360,7 @@ impl PhotoSortApp {
         let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), self.tile_sense());
         response.widget_info(|| {
             egui::WidgetInfo::selected(
-                egui::WidgetType::Button,
+                egui::Role::Button,
                 true,
                 active || selected,
                 self.shown_name(&media),
@@ -532,14 +532,13 @@ impl PhotoSortApp {
         let d = self.decision(id);
         let active = self.active == Some(id);
         let comparison = self.comparison.contains(&id);
-        let response = ui.interact(rect, ui.id().with(("strip-row", id)), self.tile_sense());
+        let response = ui.interact(
+            rect,
+            ui.scope_id().with(("strip-row", id)),
+            self.tile_sense(),
+        );
         response.widget_info(|| {
-            egui::WidgetInfo::selected(
-                egui::WidgetType::Button,
-                true,
-                active,
-                self.shown_name(&media),
-            )
+            egui::WidgetInfo::selected(egui::Role::Button, true, active, self.shown_name(&media))
         });
         let painter = ui.painter_at(rect);
         let hover = ui
@@ -804,7 +803,7 @@ pub(super) fn photo_tint(shown: f32, dimmed: bool) -> Color32 {
 pub(super) fn reveal(ui: &egui::Ui, id: MediaId, loaded: bool) -> f32 {
     let time = ui.ctx().global_style().animation_time * 1.75;
     ui.ctx().animate_bool_with_time_and_easing(
-        egui::Id::new(("thumbnail-reveal", id)),
+        egui::Id::unique(("thumbnail-reveal", id)),
         loaded,
         time,
         egui::emath::easing::quadratic_out,
@@ -1289,12 +1288,12 @@ mod tests {
                         egui::CentralPanel::default().show(ui, |ui| {
                             app.library(ui);
                             assert!(ui.min_rect().right() <= width);
-                            let salt = egui::Id::new("library_grid");
+                            let salt = egui::Id::unique("library_grid");
                             offset = egui::scroll_area::State::load(
                                 ctx,
                                 ui.make_persistent_id(egui::IdSalt::new(salt)),
                             )
-                            .map(|s| s.offset.y);
+                            .map(|s| s.clamped_offset().y);
                         });
                     }
                 },

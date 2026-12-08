@@ -298,7 +298,7 @@ impl PhotoSortApp {
     pub(super) fn review_dialogs(&mut self, ctx: &egui::Context) {
         if self.departure.is_some() {
             let mut action = 0;
-            modal(egui::Id::new("pending_changes")).show(ctx, |ui| {
+            modal(egui::Id::unique("pending_changes")).show(ctx, |ui| {
                 ui.set_max_width(460.0);
                 ui.heading("Resolve staged changes");
                 let staged = self.staged_choice_tally();
@@ -452,7 +452,7 @@ impl PhotoSortApp {
             return;
         }
         let mut resolution = None;
-        modal(egui::Id::new("pending_organize_changes")).show(ctx, |ui| {
+        modal(egui::Id::unique("pending_organize_changes")).show(ctx, |ui| {
             ui.set_max_width(460.0);
             ui.heading("Resolve folder changes");
             if self.plan.is_some() {

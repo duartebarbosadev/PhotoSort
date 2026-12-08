@@ -46,7 +46,7 @@ impl PhotoSortApp {
     }
     fn render_updates_dialog(&mut self, ctx: &egui::Context, state: State) {
         let mut close = false;
-        let response = modal(egui::Id::new("updates")).show(ctx, |ui| {
+        let response = modal(egui::Id::unique("updates")).show(ctx, |ui| {
             ui.set_width((ctx.content_rect().width() - 64.0).clamp(240.0, 480.0));
             ui.heading("Updates");
             ui.label(format!("Installed version {}", env!("CARGO_PKG_VERSION")));

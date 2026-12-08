@@ -80,9 +80,8 @@ pub(super) fn bar_icon(
             .selected(selected)
             .min_size(egui::vec2(28.0, 0.0)),
     );
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Button, enabled, selected, name)
-    });
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, selected, name));
     response
 }
 
@@ -115,7 +114,7 @@ pub(super) fn overflow_popover(
 /// window, and a double-click maximises or restores it (on macOS, what
 /// System Settings sets for title bars). Widgets added after it stay usable.
 fn title_bar(ui: &mut egui::Ui, rect: egui::Rect, id: &str) {
-    let title = ui.interact(rect, egui::Id::new(id), Sense::click_and_drag());
+    let title = ui.interact(rect, egui::Id::unique(id), Sense::click_and_drag());
     if title.drag_started() {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
     }
@@ -197,6 +196,7 @@ impl PhotoSortApp {
     /// secondary controls move into a popover; nothing is clipped or
     /// overlaps. On Windows the window's buttons follow at the far right.
     pub(super) fn header(&mut self, root: &mut egui::Ui) {
+        share_panel(root, "header");
         egui::Panel::top("header")
             .exact_size(HEADER_HEIGHT)
             .show_separator_line(false)
@@ -458,7 +458,7 @@ impl PhotoSortApp {
         };
         if named(
             ui.add_enabled(!self.busy, button),
-            egui::WidgetType::Button,
+            egui::Role::Button,
             &name,
         )
         .on_hover_text("Shift+Enter")
@@ -586,7 +586,7 @@ impl PhotoSortApp {
             (false, true) => "Analyze again · Ctrl/Cmd+S",
             (false, false) => "Analyze library · Ctrl/Cmd+S",
         };
-        let button = named(button, egui::WidgetType::Button, name);
+        let button = named(button, egui::Role::Button, name);
         let button = if waiting {
             button.on_hover_text("Waiting for the AI model download · show AI models")
         } else {
@@ -655,11 +655,7 @@ impl PhotoSortApp {
                 }
             },
         );
-        named(
-            menu.response,
-            egui::WidgetType::Button,
-            &format!("View: {title}"),
-        );
+        named(menu.response, egui::Role::Button, &format!("View: {title}"));
     }
 
     /// One segmented view switch: Grid, then Viewer. `narrow` shows icons
@@ -685,7 +681,7 @@ impl PhotoSortApp {
         .collect();
         if let Some(index) = segmented(
             ui,
-            egui::Id::new(("view-switch", self.step == Step::Cull)),
+            egui::Id::unique(("view-switch", self.step == Step::Cull)),
             &segments,
             Some(usize::from(self.review)),
             button_row_height(ui),

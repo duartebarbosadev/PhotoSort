@@ -22,12 +22,12 @@ pub(super) fn caret(
     let response = ui
         .interact(
             rect,
-            ui.id().with(("tree_caret", &node.key)),
+            ui.scope_id().with(("tree_caret", &node.key)),
             pointer_sense(false),
         )
         .on_hover_text(if closed { "Expand" } else { "Collapse" });
     let label = if closed { "Expand" } else { "Collapse" };
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     ui.painter().text(
         rect.center(),
         Align2::CENTER_CENTER,
@@ -42,7 +42,7 @@ pub(super) fn caret(
     #[cfg(test)]
     ui.ctx().data_mut(|d| {
         d.insert_temp(
-            egui::Id::new(("test_tree_expander", &node.key)),
+            egui::Id::unique(("test_tree_expander", &node.key)),
             response.rect,
         )
     });
@@ -214,7 +214,7 @@ impl Keyboard {
         self.focus.finish(ui, rect, "Navigation tree. Arrow keys navigate and expand; Home, End and Page keys move through the tree.");
         #[cfg(test)]
         ui.ctx()
-            .data_mut(|d| d.insert_temp(egui::Id::new("test_tree_keyboard"), self.id));
+            .data_mut(|d| d.insert_temp(egui::Id::unique("test_tree_keyboard"), self.id));
     }
 }
 
@@ -345,7 +345,7 @@ pub(super) mod tests {
         run!(vec![key(egui::Key::ArrowDown), key(egui::Key::ArrowDown)]);
         assert_eq!(selected, Some(tree.nodes[2].key.clone()));
         run!(vec![key(egui::Key::Home)]);
-        let popup = egui::Id::new("context");
+        let popup = egui::Id::unique("context");
         egui::Popup::open_id(&ctx, popup);
         run!(vec![key(egui::Key::End)]);
         assert_eq!(selected, Some(tree.nodes[0].key.clone()));

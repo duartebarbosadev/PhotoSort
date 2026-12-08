@@ -457,7 +457,7 @@ impl PhotoSortApp {
         }
         if let Some(clicked) = segmented(
             ui,
-            ui.id().with("delete_tabs"),
+            ui.scope_id().with("delete_tabs"),
             &segments,
             selected,
             ui.spacing().interact_size.y,
@@ -540,7 +540,7 @@ impl PhotoSortApp {
         let panel_shown = self.delete_panel && self.delete_current.is_some();
         let slide = ui
             .ctx()
-            .animate_bool_responsive(egui::Id::new("delete_panel_slide"), panel_shown);
+            .animate_bool_responsive(egui::Id::unique("delete_panel_slide"), panel_shown);
         let widest = (area.width() - 460.0).max(360.0);
         self.delete_panel_width = self
             .delete_panel_width
@@ -837,7 +837,11 @@ impl PhotoSortApp {
             rect.top()..=rect.bottom(),
         );
         let response = ui
-            .interact(handle, egui::Id::new("delete_panel_resize"), Sense::drag())
+            .interact(
+                handle,
+                egui::Id::unique("delete_panel_resize"),
+                Sense::drag(),
+            )
             .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
         if response.dragged() {
             self.delete_panel_width = Some(width - response.drag_delta().x);
@@ -916,7 +920,7 @@ impl PhotoSortApp {
                 ui.add_enabled_ui(enabled, |ui| {
                     if let Some(clicked) = segmented(
                         ui,
-                        ui.id().with("format_choice"),
+                        ui.scope_id().with("format_choice"),
                         &segments,
                         selected,
                         ui.spacing().interact_size.y,

@@ -418,7 +418,7 @@ impl PhotoSortApp {
             self.browse_data_changed();
         }
         self.stats = stats;
-        let bytes = pixels.pixels.len() * 4;
+        let bytes = pixels.pixels().len() * 4;
         self.evict(bytes);
         // The worker built the image; it is handed over as it is.
         let handle = ctx.load_texture(

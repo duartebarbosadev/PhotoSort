@@ -427,7 +427,7 @@ impl PhotoSortApp {
         let panel_shown = self.rotation_panel && self.active.is_some();
         let slide = ui
             .ctx()
-            .animate_bool_responsive(egui::Id::new("rotation_panel_slide"), panel_shown);
+            .animate_bool_responsive(egui::Id::unique("rotation_panel_slide"), panel_shown);
         let widest = (area.width() - 460.0).max(360.0);
         self.rotation_panel_width = self
             .rotation_panel_width
@@ -576,7 +576,7 @@ impl PhotoSortApp {
         let response = ui
             .interact(
                 handle,
-                egui::Id::new("rotation_panel_resize"),
+                egui::Id::unique("rotation_panel_resize"),
                 Sense::drag(),
             )
             .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
