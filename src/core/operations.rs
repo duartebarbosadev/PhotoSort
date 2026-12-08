@@ -3141,10 +3141,9 @@ impl Held {
         }
     }
 }
-/// Asks the file why it cannot go. Windows tells the Recycle Bin's caller
-/// only that "some operations were aborted", in English. Opening the file
-/// for deletion, which is all the Recycle Bin needs of it, gets the
-/// system's own reason in the system's language: "used by another
+/// Asks the file why it cannot go. The Recycle Bin's own reason is often
+/// vague. Opening the file for deletion, which is all the Recycle Bin needs
+/// of it, gets the system's own reason in the system's language: "used by another
 /// process". It is shared as any open file is, so a program that only
 /// reads the file and lets it be deleted is not blamed. A folder is asked
 /// first, then each file right inside it, which is where an open file
