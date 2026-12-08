@@ -166,7 +166,7 @@ CI builds and tests all three platforms. Desktop use on Linux is not verified.
 | Component | Used for | Version |
 | --- | --- | --- |
 | [Rust](https://www.rust-lang.org) and [egui](https://github.com/emilk/egui) | The app and its interface | Rust 1.95+, egui 0.36 |
-| [ONNX Runtime](https://onnxruntime.ai) | Local AI on the CPU, Apple Core ML or NVIDIA CUDA | 1.29.0 |
+| [ONNX Runtime](https://onnxruntime.ai) | Local AI on the CPU, Apple Core ML or NVIDIA CUDA | 1.32.0 |
 | [libvips](https://www.libvips.org) and [Little CMS](https://www.littlecms.com) | JPEG, PNG, TIFF and GIF photos, color management | 8.18+, 2.16+ |
 | [LibRaw](https://www.libraw.org) | RAW photos | 0.21+ |
 | [Exiv2](https://exiv2.org) | Ratings, rotation and other metadata inside photos | 0.28+ |
