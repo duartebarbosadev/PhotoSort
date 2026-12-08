@@ -20,7 +20,9 @@ pub(crate) enum Kind {
     Recognition = 7,
     // 8 was one duplicate assessment per file; `Duplicates` replaced it.
     Rotation = 9,
-    Metadata = 10,
+    // 10 was metadata whose repeated hour, when clocks go back, could be its
+    // second time on macOS; `Metadata` reads it again as the first.
+    Metadata = 18,
     /// Each person's eyes, judged for Easy Delete (`core::eyes`).
     Eyes = 12,
     #[cfg(any(test, target_os = "macos"))]
