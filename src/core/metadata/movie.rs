@@ -1,6 +1,7 @@
 //! Bounded ISO-BMFF/QuickTime movie headers; never reads media payloads.
 //! See https://developer.apple.com/documentation/quicktime-file-format/movie_header_atom
-use chrono::{DateTime, FixedOffset, Local};
+use crate::core::dates;
+use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
 use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
@@ -18,9 +19,9 @@ const CREATION_KEY: &[u8] = b"com.apple.quicktime.creationdate";
 pub(super) struct Header {
     /// The header's creation instant. It is UTC and says nothing about the
     /// place, so it is shown on this computer's clock.
-    pub created: Option<DateTime<Local>>,
+    pub created: Option<ZonedDateTime>,
     /// The camera's own clock time with its offset from UTC, when it wrote one.
-    pub written: Option<DateTime<FixedOffset>>,
+    pub written: Option<ZonedDateTime>,
     pub dimensions: Option<(u32, u32)>,
 }
 
@@ -46,8 +47,8 @@ fn read(
     let movie = find(reader, 0..end, b"moov", &mut remaining, cancelled)?;
     let created = find(reader, movie.clone(), b"mvhd", &mut remaining, cancelled)
         .and_then(|header| creation(reader, header, cancelled))
-        .and_then(DateTime::from_timestamp_millis)
-        .map(|time| time.with_timezone(&Local));
+        .and_then(|millis| Timestamp::from_millisecond(millis).ok())
+        .map(|time| time.to_zoned_datetime(TimeZone::system()));
     let mut offset = movie.start;
     let mut dimensions = None;
     while let Some(track) = find(
@@ -103,7 +104,7 @@ fn keyed_date(
     parent: Range<u64>,
     remaining: &mut usize,
     cancelled: &impl Fn() -> bool,
-) -> Option<DateTime<FixedOffset>> {
+) -> Option<ZonedDateTime> {
     let mut meta = find(reader, parent, b"meta", remaining, cancelled)?;
     // ISO files put four version and flag bytes before the first atom, the
     // handler; QuickTime files start with the handler itself.
@@ -156,7 +157,7 @@ fn user_date(
     user: Range<u64>,
     remaining: &mut usize,
     cancelled: &impl Fn() -> bool,
-) -> Option<DateTime<FixedOffset>> {
+) -> Option<ZonedDateTime> {
     let day = find(reader, user, b"\xA9day", remaining, cancelled)?;
     if day.end - day.start < 4 {
         return None;
@@ -174,7 +175,7 @@ fn user_date(
 
 /// A date and time with a numeric offset, "2024-02-03T04:10:06+0900". A date
 /// alone, or a time in UTC ("Z"), adds nothing to the header's instant.
-fn date_text(reader: &mut (impl Read + Seek), text: Range<u64>) -> Option<DateTime<FixedOffset>> {
+fn date_text(reader: &mut (impl Read + Seek), text: Range<u64>) -> Option<ZonedDateTime> {
     let length = usize::try_from(text.end.checked_sub(text.start)?).ok()?;
     let mut bytes = [0; MAX_DATE];
     let bytes = bytes.get_mut(..length)?;
@@ -184,9 +185,7 @@ fn date_text(reader: &mut (impl Read + Seek), text: Range<u64>) -> Option<DateTi
     if text.ends_with(['Z', 'z']) {
         return None;
     }
-    DateTime::parse_from_rfc3339(text)
-        .or_else(|_| DateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f%z"))
-        .ok()
+    dates::written(text)
 }
 
 fn creation(
@@ -343,7 +342,7 @@ mod tests {
         let end = bytes.len() as u64;
         read(&mut Cursor::new(bytes), end, &|| false)?
             .created
-            .map(|time| time.timestamp_millis())
+            .map(|time| time.timestamp().as_millisecond())
     }
     fn track(version: u8, kind: &[u8; 4], matrix: [i32; 9], width: u32, height: u32) -> Vec<u8> {
         let offset = if version == 1 { 52 } else { 40 };
@@ -516,7 +515,7 @@ mod tests {
         assert_eq!(
             read(&mut input, end, &|| false)
                 .and_then(|h| h.created)
-                .map(|t| t.timestamp_millis()),
+                .map(|t| t.timestamp().as_millisecond()),
             Some(100_000)
         );
         assert!(input.bytes <= 64, "Only bounded movie headers are read");

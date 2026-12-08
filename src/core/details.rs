@@ -253,7 +253,7 @@ fn size(bytes: u64) -> String {
 /// file time; then the raw EXIF text.
 fn created(media: &Media, meta: &Metadata) -> Option<String> {
     use super::dates;
-    let time = |ms: i64| Some(dates::clock(ms)?.format("%Y-%m-%d %H:%M").to_string());
+    let time = |ms: i64| Some(dates::clock(ms)?.strftime("%Y-%m-%d %H:%M").to_string());
     meta.captured_ms
         .or_else(|| dates::timestamp(&meta.captured))
         .and_then(time)

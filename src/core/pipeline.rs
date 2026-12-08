@@ -97,8 +97,8 @@ struct CachedMetadata {
 }
 impl CachedMetadata {
     fn offset(meta: &Metadata) -> Option<i32> {
-        chrono::DateTime::from_timestamp_millis(meta.captured_ms?)
-            .map(|t| t.with_timezone(&chrono::Local).offset().local_minus_utc())
+        let captured = jiff::Timestamp::from_millisecond(meta.captured_ms?).ok()?;
+        Some(jiff::tz::TimeZone::system().to_offset(captured).seconds())
     }
     fn new(metadata: Metadata) -> Self {
         Self {

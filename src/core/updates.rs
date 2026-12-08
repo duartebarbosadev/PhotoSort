@@ -149,8 +149,8 @@ pub fn evaluate(source: &Source, current: &str, bytes: &[u8]) -> Result<State> {
         }
         let published_at = data
             .published_at
-            .and_then(|date| chrono::DateTime::parse_from_rfc3339(&date).ok())
-            .map(|date| date.format("%Y-%m-%d").to_string())
+            .and_then(|date| super::dates::written(&date))
+            .map(|date| super::dates::day(date.date()))
             .unwrap_or_default();
         Ok(State::Available(Arc::new(Release {
             version: version.to_string(),

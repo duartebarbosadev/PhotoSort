@@ -30,7 +30,7 @@ impl Dates {
     /// of capture, so a photo is always listed under the day it sorts in.
     fn assign(&mut self, slot: usize, raw: Option<&str>) {
         let clock = raw.and_then(super::dates::wall_clock);
-        self.day[slot] = clock.map(day);
+        self.day[slot] = clock.map(|clock| super::dates::day(clock.date()));
         self.time[slot] = clock.and_then(super::dates::local_millis);
     }
     /// A sidecar value replaces an embedded one only when it parses.
@@ -39,9 +39,6 @@ impl Dates {
             self.assign(slot, raw);
         }
     }
-}
-fn day(clock: chrono::NaiveDateTime) -> String {
-    clock.format("%Y-%m-%d").to_string()
 }
 
 /// EXIF SubSecTime digits are a decimal fraction of a second: "4" is 400 ms.
@@ -142,15 +139,15 @@ pub fn read_cancellable(path: &Path, cancelled: &impl Fn() -> bool) -> Result<Me
             if let Some(written) = movie.written {
                 // The camera wrote its own clock time: the video sits beside the
                 // photos taken with it, like a photo's naive EXIF time does.
-                let clock = written.naive_local();
-                result.captured = written.to_rfc3339();
+                let clock = written.datetime();
+                result.captured = super::dates::rfc3339(&written);
                 result.captured_ms = super::dates::local_millis(clock);
-                result.grouping_date = Some(day(clock));
+                result.grouping_date = Some(super::dates::day(clock.date()));
             } else if let Some(created) = movie.created {
                 // Only the UTC instant is known: this computer's clock stands in.
-                result.captured = created.to_rfc3339();
-                result.captured_ms = Some(created.timestamp_millis());
-                result.grouping_date = Some(created.format("%Y-%m-%d").to_string());
+                result.captured = super::dates::rfc3339(&created);
+                result.captured_ms = Some(created.timestamp().as_millisecond());
+                result.grouping_date = Some(super::dates::day(created.date()));
             }
         }
     }

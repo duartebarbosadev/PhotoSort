@@ -124,7 +124,7 @@ fn write(
     suffix: &str,
 ) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(directory)?;
-    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let stamp = jiff::ZonedDateTime::now().strftime("%Y%m%d-%H%M%S");
     // Several items can fail within one second; the sequence keeps each report.
     static SEQUENCE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let sequence = SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

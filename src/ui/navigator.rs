@@ -623,17 +623,17 @@ impl PhotoSortApp {
 /// A date in the navigator as words: the year, a month by name, a day with
 /// its weekday ("2025", "October", "Fri 24").
 fn date_label(date: &str) -> String {
-    use chrono::{Datelike, NaiveDate};
+    use jiff::civil::Date;
     if date.is_empty() {
         return "Unknown date".into();
     }
-    if let Ok(day) = NaiveDate::parse_from_str(date, "%Y-%m-%d") {
-        return format!("{} {}", day.format("%a"), day.day());
+    if let Ok(day) = Date::strptime("%Y-%m-%d", date) {
+        return format!("{} {}", day.strftime("%a"), day.day());
     }
-    if let Ok(month) = NaiveDate::parse_from_str(&format!("{date}-01"), "%Y-%m-%d")
+    if let Ok(month) = Date::strptime("%Y-%m-%d", format!("{date}-01"))
         && date.len() == 7
     {
-        return month.format("%B").to_string();
+        return month.strftime("%B").to_string();
     }
     date.into()
 }
