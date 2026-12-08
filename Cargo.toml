@@ -39,7 +39,7 @@ members = ["crates/imaging-vips"]
 photosort-imaging-vips = { path = "crates/imaging-vips" }
 moxcms = "0.8.1"
 # One bounded metadata cache owned by the shared imaging actor.
-lru = { version = "0.18.5", default-features = false }
+lru = { version = "0.19.2", default-features = false }
 # Preserve original ink channels only for ICC-tagged CMYK JPEGs. Faster than
 # libvips for embedded RAW previews (see color::Manager::decode).
 jpeg-decoder = { version = "0.3.2", default-features = false }
@@ -68,7 +68,7 @@ walkdir = "2.5"
 same-file = "1.0.6"
 # Windows: plain C:\ paths for the clipboard and the terminal (already built for aws-lc-sys).
 dunce = "1"
-dirs = "6"
+dirs = "7"
 # Composed and decomposed spellings of a name ("é" as one character or two)
 # compare equal. Already built for reqwest's URL handling, with this data.
 icu_normalizer = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
