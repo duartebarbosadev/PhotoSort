@@ -689,19 +689,20 @@ pub(super) fn card_tile(aspects: &[f32]) -> super::photo_rows::Tile {
 impl PhotoSortApp {
     /// The grids' scroll area. It restores a saved offset, or follows the
     /// current card whenever it changes, as Review's strip follows its photo.
-    /// `span` gives a card's top and height in the scrolled content.
+    /// `span` gives a card's top and height in the scrolled content. The
+    /// offset is where to move the view, if anywhere.
     fn card_scroll(
         &mut self,
         ui: &egui::Ui,
         salt: &str,
         current: Option<usize>,
         span: impl Fn(usize) -> (f32, f32),
-    ) -> egui::ScrollArea {
-        let mut scroll = egui::ScrollArea::vertical()
+    ) -> (egui::ScrollArea, Option<f32>) {
+        let scroll = egui::ScrollArea::vertical()
             .id_salt(("card_grid", salt))
             .auto_shrink([false, false]);
         if let Some(offset) = self.library_restore_offset.take() {
-            return scroll.vertical_scroll_offset(offset);
+            return (scroll, Some(offset));
         }
         let key = egui::Id::unique(("card_grid_current", salt));
         let previous = ui.data(|d| d.get_temp::<Option<usize>>(key));
@@ -716,13 +717,15 @@ impl PhotoSortApp {
             )
             .map_or(0.0, |state| state.clamped_offset().y);
             if top < offset {
-                scroll = scroll.vertical_scroll_offset(top);
+                return (scroll, Some(top));
             } else if top + height > offset + ui.available_height() {
-                scroll =
-                    scroll.vertical_scroll_offset((top + height - ui.available_height()).max(0.0));
+                return (
+                    scroll,
+                    Some((top + height - ui.available_height()).max(0.0)),
+                );
             }
         }
-        scroll
+        (scroll, None)
     }
 
     /// A virtualized grid of review cards in sections, each under a header
@@ -829,7 +832,7 @@ impl PhotoSortApp {
         }
         grid.lay_out(width, target, captions, gap);
 
-        let scroll = self.card_scroll(ui, salt, current, |position| {
+        let (scroll, set_to) = self.card_scroll(ui, salt, current, |position| {
             grid.spans.get(position).copied().unwrap_or((0.0, 0.0))
         });
         let mut clicked = None;
@@ -842,7 +845,7 @@ impl PhotoSortApp {
         let still = ui.style().animation_time == 0.0;
         let dt = ui.input(|i| i.stable_dt);
         let frame = ui.ctx().cumulative_frame_nr();
-        let output = scroll.show_viewport(ui, |ui, viewport| {
+        let output = crate::ui::theme::show_at(ui, scroll, set_to, |ui, viewport| {
             ui.set_min_height(grid.height);
             let origin = ui.max_rect().min;
             grid.reflow.begin(&reflow_key, frame, 0.0, dt, still);

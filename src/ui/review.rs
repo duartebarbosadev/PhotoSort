@@ -834,17 +834,16 @@ impl PhotoSortApp {
         if let Some(active) = self.active {
             ui.data_mut(|data| data.insert_temp(selection_key, active));
         }
-        let mut scroll = egui::ScrollArea::vertical()
+        let scroll = egui::ScrollArea::vertical()
             .id_salt(("review_side_strip", compact, names))
             .auto_shrink([false, false]);
         // A folder clicked in the navigator comes to the top of the strip;
         // the photo under review stays.
-        let mut folder = false;
-        if let Some(position) = self.take_folder_scroll() {
-            scroll = scroll.vertical_scroll_offset(lines.section_top(position));
-            folder = true;
-        }
-        let output = scroll.show_viewport(ui, |ui, viewport| {
+        let set_to = self
+            .take_folder_scroll()
+            .map(|position| lines.section_top(position));
+        let folder = set_to.is_some();
+        let output = crate::ui::theme::show_at(ui, scroll, set_to, |ui, viewport| {
             let origin = ui.max_rect().min;
             let at = |position: usize| {
                 egui::Rect::from_min_size(

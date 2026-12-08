@@ -123,25 +123,26 @@ impl PhotoSortApp {
     }
     /// A Cull grid or strip's scroll area, scrolled to what it must show
     /// once: a saved position, a folder chosen in the navigator, or the
-    /// active photo when it changed off screen.
+    /// active photo when it changed off screen. The offset is where to
+    /// move the view, if anywhere.
     pub(super) fn photos_scroll(
         &mut self,
         ui: &egui::Ui,
         lines: &Lines,
         id: egui::Id,
         restore: bool,
-    ) -> egui::ScrollArea {
-        let mut scroll = egui::ScrollArea::vertical()
+    ) -> (egui::ScrollArea, Option<f32>) {
+        let scroll = egui::ScrollArea::vertical()
             .id_salt(id)
             .auto_shrink([false, false]);
         if restore && let Some(offset) = self.library_restore_offset.take() {
-            return scroll.vertical_scroll_offset(offset);
+            return (scroll, Some(offset));
         }
         if self.step == Step::Cull
             && let Some(position) = self.take_folder_scroll()
         {
             self.library_reveal = false;
-            return scroll.vertical_scroll_offset(lines.section_top(position));
+            return (scroll, Some(lines.section_top(position)));
         }
         if self.step == Step::Cull
             && std::mem::take(&mut self.library_reveal)
@@ -157,13 +158,15 @@ impl PhotoSortApp {
             )
             .map_or(0.0, |state| state.clamped_offset().y);
             if top < offset {
-                scroll = scroll.vertical_scroll_offset(top);
+                return (scroll, Some(top));
             } else if top + lines.row > offset + ui.available_height() {
-                scroll = scroll
-                    .vertical_scroll_offset((top + lines.row - ui.available_height()).max(0.0));
+                return (
+                    scroll,
+                    Some((top + lines.row - ui.available_height()).max(0.0)),
+                );
             }
         }
-        scroll
+        (scroll, None)
     }
     /// After a Cull grid or strip is drawn: the navigator follows the
     /// photos, as Organize's sidebar follows its board.
@@ -207,8 +210,9 @@ impl PhotoSortApp {
             ui.spacing().item_spacing.y,
             SET_HEADER,
         );
-        let scroll = self.photos_scroll(ui, &lines, egui::Id::unique("library_grid"), true);
-        let output = scroll.show_viewport(ui, |ui, viewport| {
+        let (scroll, set_to) =
+            self.photos_scroll(ui, &lines, egui::Id::unique("library_grid"), true);
+        let output = crate::ui::theme::show_at(ui, scroll, set_to, |ui, viewport| {
             let origin = ui.max_rect().min;
             ui.set_min_size(egui::vec2(ui.available_width(), lines.height()));
             for line in lines.visible(viewport.top(), viewport.bottom()) {

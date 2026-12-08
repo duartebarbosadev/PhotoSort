@@ -460,6 +460,41 @@ fn moving_the_photo_at_the_top_of_the_view_leaves_the_board_where_it_was() {
         top(&pulled),
         top(&settled)
     );
+    // At the end of the board a narrower window makes it taller, and the
+    // photo held at the top lies past where the board used to end. The view
+    // goes to it and stays, rather than bouncing back off the old end.
+    frame(
+        &mut app,
+        &ctx,
+        size,
+        vec![
+            egui::Event::PointerMoved(over),
+            egui::Event::MouseWheel {
+                source: egui::MouseWheelSource::Wheel,
+                phase: egui::TouchPhase::Move,
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -1.0e5),
+                modifiers: Default::default(),
+            },
+        ],
+    );
+    for _ in 0..10 {
+        rendered(&mut app, &ctx, size);
+    }
+    let bottom = app.library_offset;
+    let narrow = egui::vec2(900.0, 900.0);
+    rendered(&mut app, &ctx, narrow);
+    let moved = app.library_offset;
+    assert!(moved > bottom + 100.0, "the board stayed at {moved}");
+    for _ in 0..30 {
+        frame(&mut app, &ctx, narrow, Vec::new());
+    }
+    rendered(&mut app, &ctx, narrow);
+    assert!(
+        (app.library_offset - moved).abs() < 1.0,
+        "the board drifted from {moved} to {}",
+        app.library_offset
+    );
     app.runtime.shutdown();
 }
 

@@ -179,6 +179,26 @@ pub(super) fn modal(id: egui::Id) -> egui::Modal {
 /// on others. Called just before showing panel `salt` in `ui`: the panel
 /// opens at the size it last had, whichever ui showed it then, and
 /// [`panel_state`] finds that size.
+/// Shows `scroll`, moved to `offset` when the app moves the view itself. The
+/// bounce past the ends is off for that frame: egui checks an offset against
+/// where last frame's content ended, so one past it, for content that grew
+/// this frame, would spring back and drift as if scrolled past the end.
+pub(super) fn show_at<R>(
+    ui: &mut egui::Ui,
+    scroll: egui::ScrollArea,
+    offset: Option<f32>,
+    add: impl FnOnce(&mut egui::Ui, egui::Rect) -> R,
+) -> egui::scroll_area::ScrollAreaOutput<R> {
+    let Some(offset) = offset else {
+        return scroll.show_viewport(ui, add);
+    };
+    let bounce = ui.spacing().scroll.kinetic.rubber_band;
+    ui.spacing_mut().scroll.kinetic.rubber_band = false;
+    let output = scroll.vertical_scroll_offset(offset).show_viewport(ui, add);
+    ui.spacing_mut().scroll.kinetic.rubber_band = bounce;
+    output
+}
+
 pub(super) fn share_panel(ui: &egui::Ui, salt: &'static str) {
     let last_shown = egui::Id::unique(("panel_shown_in", salt));
     let here = ui.scope_id().with(salt);

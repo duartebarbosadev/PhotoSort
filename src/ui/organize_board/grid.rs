@@ -620,7 +620,7 @@ impl PhotoSortApp {
             Row::Tiles(_, tiles) => tiles.range.contains(&position),
             Row::Header(_) => false,
         };
-        let mut scroll = egui::ScrollArea::vertical()
+        let scroll = egui::ScrollArea::vertical()
             .id_salt(("organize_board", self.group_mode))
             .auto_shrink([false, false]);
         let saved_offset = || {
@@ -672,6 +672,8 @@ impl PhotoSortApp {
             Some(tops[row].min(end))
         });
         let mut glide = None;
+        // Where the view is moved this frame, if it is.
+        let mut set_to = None;
         // The view scrolls to hold the photo at its top still.
         let mut holding = false;
         if let Some(target) = glide_to {
@@ -690,11 +692,11 @@ impl PhotoSortApp {
             } else {
                 next
             };
-            scroll = scroll.vertical_scroll_offset(next);
+            set_to = Some(next);
             glide = Some((next, target));
             ui.ctx().request_repaint();
         } else if std::mem::take(&mut self.board.to_top) {
-            scroll = scroll.vertical_scroll_offset(0.0);
+            set_to = Some(0.0);
         } else if std::mem::take(&mut self.library_reveal)
             && let Some(position) = self
                 .active
@@ -705,16 +707,15 @@ impl PhotoSortApp {
             let offset = anchor.or(saved_offset()).unwrap_or(0.0);
             let (top, height) = (tops[row], heights[row]);
             if top < offset {
-                scroll = scroll.vertical_scroll_offset((top - HEADER).max(0.0));
+                set_to = Some((top - HEADER).max(0.0));
             } else if top + height > offset + ui.available_height() {
-                scroll =
-                    scroll.vertical_scroll_offset((top + height - ui.available_height()).max(0.0));
+                set_to = Some((top + height - ui.available_height()).max(0.0));
             } else if let Some(offset) = anchor {
-                scroll = scroll.vertical_scroll_offset(offset);
+                set_to = Some(offset);
                 holding = true;
             }
         } else if let Some(offset) = anchor {
-            scroll = scroll.vertical_scroll_offset(offset);
+            set_to = Some(offset);
             holding = true;
         }
         let was_offset = saved_offset().unwrap_or(0.0);
@@ -734,7 +735,7 @@ impl PhotoSortApp {
             .and_then(|index| self.filtered.iter().position(|i| i == index));
         let selecting = self.library_selection_mode() && self.selection_ready();
         let mut marquee: Option<(egui::Rect, Vec<MediaId>)> = None;
-        let output = scroll.show_viewport(ui, |ui, viewport| {
+        let output = crate::ui::theme::show_at(ui, scroll, set_to, |ui, viewport| {
             let origin = ui.max_rect().min;
             ui.set_min_size(egui::vec2(width, total));
             // Tiles ease to the places a photo's new shape gave them.
