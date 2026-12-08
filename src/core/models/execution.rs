@@ -3,6 +3,7 @@ use super::Backend;
 use crate::core::processing::PrepStep;
 use anyhow::{Result, ensure};
 use ort::{
+    environment::Environment,
     ep::{self, ExecutionProvider},
     session::Session,
     value::Tensor,
@@ -108,7 +109,9 @@ fn disabled_optimizers(kind: &str, backend: Backend, threads: usize) -> Option<&
         && (2..=4).contains(&threads))
     .then_some("MatMulAddFusion")
 }
+#[allow(clippy::too_many_arguments)]
 fn build(
+    environment: &Environment,
     path: &Path,
     kind: &str,
     threads: usize,
@@ -121,7 +124,7 @@ fn build(
     let mut cache = None;
     let mut cache_detail = String::new();
     let _ = (&cache_config, &cancelled, &mut cache_detail);
-    let mut builder = Session::builder()?
+    let mut builder = Session::builder(environment)?
         .with_intra_threads(threads)
         .map_err(|e| anyhow::anyhow!(e.to_string()))?
         .with_parallel_execution(false)
@@ -143,7 +146,7 @@ fn build(
                 .with_model_format(ep::coreml::ModelFormat::MLProgram)
                 .with_compute_units(ep::coreml::ComputeUnits::All);
             ensure!(
-                provider.is_available()?,
+                ep::CoreML::is_available()?,
                 "Core ML is not included in this runtime"
             );
             step(backend, PrepStep::Checking);
@@ -197,7 +200,7 @@ fn build(
         Backend::Cuda => {
             let provider = cuda();
             ensure!(
-                provider.is_available()?,
+                ep::CUDA::is_available()?,
                 "CUDA is not included in this runtime"
             );
             Some(provider.build().error_on_failure())
@@ -206,7 +209,7 @@ fn build(
         Backend::DirectMl => {
             let provider = ep::DirectML::default();
             ensure!(
-                provider.is_available()?,
+                ep::DirectML::is_available()?,
                 "DirectML is not included in this runtime"
             );
             // DirectML requires sequential execution and disabled memory patterns.
@@ -276,16 +279,16 @@ fn build(
 /// Whether `backend` starts here: its provider is in the runtime, and a
 /// session on [`probe_model`] registers it and runs once, which loads the
 /// same driver and libraries a real model's convolutions need.
-pub(super) fn probe(backend: Backend) -> crate::core::processing::Probe {
+pub(super) fn probe(environment: &Environment, backend: Backend) -> crate::core::processing::Probe {
     use crate::core::processing::Probe;
-    match try_probe(backend) {
+    match try_probe(environment, backend) {
         Ok(true) => Probe::Works,
         Ok(false) => Probe::NotInRuntime,
         Err(error) => Probe::Fails(error.to_string()),
     }
 }
-fn try_probe(backend: Backend) -> Result<bool> {
-    let mut builder = Session::builder()?
+fn try_probe(environment: &Environment, backend: Backend) -> Result<bool> {
+    let mut builder = Session::builder(environment)?
         .with_intra_threads(1)
         .map_err(|e| anyhow::anyhow!(e.to_string()))?
         .with_parallel_execution(false)
@@ -296,7 +299,7 @@ fn try_probe(backend: Backend) -> Result<bool> {
             let provider = ep::CoreML::default()
                 .with_model_format(ep::coreml::ModelFormat::MLProgram)
                 .with_compute_units(ep::coreml::ComputeUnits::All);
-            if !provider.is_available()? {
+            if !ep::CoreML::is_available()? {
                 return Ok(false);
             }
             provider.build().error_on_failure()
@@ -304,7 +307,7 @@ fn try_probe(backend: Backend) -> Result<bool> {
         #[cfg(any(target_os = "windows", target_os = "linux"))]
         Backend::Cuda => {
             let provider = cuda();
-            if !provider.is_available()? {
+            if !ep::CUDA::is_available()? {
                 return Ok(false);
             }
             provider.build().error_on_failure()
@@ -312,7 +315,7 @@ fn try_probe(backend: Backend) -> Result<bool> {
         #[cfg(target_os = "windows")]
         Backend::DirectMl => {
             let provider = ep::DirectML::default();
-            if !provider.is_available()? {
+            if !ep::DirectML::is_available()? {
                 return Ok(false);
             }
             provider.build().error_on_failure()
@@ -477,7 +480,9 @@ fn choose<T>(
     };
     Ok((session, Backend::Cpu, detail))
 }
+#[allow(clippy::too_many_arguments)]
 pub(super) fn create(
+    environment: &Environment,
     path: &Path,
     kind: &str,
     threads: usize,
@@ -487,7 +492,16 @@ pub(super) fn create(
     step: &dyn Fn(Backend, PrepStep),
 ) -> Result<(NativeSession, Backend, String)> {
     let (session, backend, mut detail) = choose(requested, cancelled, |backend| {
-        build(path, kind, threads, backend, cache, cancelled, step)
+        build(
+            environment,
+            path,
+            kind,
+            threads,
+            backend,
+            cache,
+            cancelled,
+            step,
+        )
     })?;
     detail.push_str(&session.cache_detail);
     Ok((session, backend, detail))
@@ -522,7 +536,8 @@ mod tests {
     #[ignore = "Runs local native runtime to check the accelerator probe model and report"]
     fn probe_model_runs_on_the_cpu_and_the_check_reports_each_accelerator() -> Result<()> {
         let found = crate::core::models::check_accelerators().map_err(anyhow::Error::msg)?;
-        let mut session = Session::builder()?.commit_from_memory(&probe_model())?;
+        let environment = super::super::start_runtime()?;
+        let mut session = Session::builder(&environment)?.commit_from_memory(&probe_model())?;
         let input = Tensor::from_array(([1, 1, 1, 1], vec![2.0f32].into_boxed_slice()))?;
         let outputs = session.run(ort::inputs![input])?;
         let (shape, values) = outputs["Y"].try_extract_tensor::<f32>()?;
@@ -825,7 +840,7 @@ mod native_tests {
     #[ignore = "Prepares installed models with Core ML twice, as two launches would"]
     fn prepared_models_survive_relaunch() -> Result<()> {
         let _ = tracing_subscriber::fmt().with_test_writer().try_init();
-        ort::init_from(super::super::runtime_path().unwrap())?.commit();
+        let environment = super::super::start_runtime()?;
         // PHOTOSORT_PREP_CACHE keeps the cache between two runs of this test,
         // so the second run is a real relaunch in a new process.
         let temp = tempfile::tempdir()?;
@@ -852,6 +867,7 @@ mod native_tests {
                 let started = std::time::Instant::now();
                 control.preparing(kind, Backend::CoreMl);
                 let (session, backend, detail) = create(
+                    &environment,
                     &path,
                     kind,
                     4,

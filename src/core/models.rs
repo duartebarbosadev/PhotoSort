@@ -256,11 +256,12 @@ impl Models {
             .get(kind)
             .is_none_or(|(p, f, _, _)| p != path || *f != fingerprint)
         {
-            start_runtime()?;
+            let environment = start_runtime()?;
             self.sessions.remove(kind);
             self.processing.preparing(kind, self.backend);
             let processing = self.processing.clone();
             let (session, backend, detail) = match execution::create(
+                &environment,
                 path,
                 kind,
                 self.cpu_threads,
@@ -321,6 +322,7 @@ impl Models {
             format!("CPU fallback after inference error: {error}"),
         );
         let (mut session, _, _) = execution::create(
+            &start_runtime()?,
             path,
             kind,
             self.cpu_threads,
@@ -724,8 +726,17 @@ pub fn model_path(name: &str) -> Option<PathBuf> {
         .map(|p| p.join("models").join(name))
         .find(|p| p.is_file())
 }
-/// Loads ONNX Runtime for this process; the first library loaded stays.
-fn start_runtime() -> Result<()> {
+/// ONNX Runtime allows one environment per process, built once and never
+/// again, so the first one that starts is kept for every session after it.
+static RUNTIME: std::sync::Mutex<Option<ort::environment::Environment>> =
+    std::sync::Mutex::new(None);
+/// Loads ONNX Runtime for this process; the first library loaded stays. A
+/// failed start is not kept, so installing the runtime later still works.
+fn start_runtime() -> Result<ort::environment::Environment> {
+    let mut started = RUNTIME.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(environment) = started.as_ref() {
+        return Ok(environment.clone());
+    }
     let runtime = runtime_path()
         .context("Install ONNX Runtime or set ORT_DYLIB_PATH to its native library")?;
     anyhow::ensure!(
@@ -735,15 +746,15 @@ fn start_runtime() -> Result<()> {
     );
     #[cfg(target_os = "windows")]
     search_runtime_directory(&runtime);
-    ort::init_from(&runtime)?
+    let environment = ort::init_from(&runtime)?
         .with_name("PhotoSort")
         .with_telemetry(false)
         .with_logger(std::sync::Arc::new(runtime_log))
-        .commit();
+        .build()?;
     // A logger of our own starts at ONNX Runtime's most verbose level: put it
     // back at errors only, where its own stderr logger was.
-    ort::environment::Environment::current()?.set_log_level(ort::logging::LogLevel::Error);
-    Ok(())
+    environment.set_log_level(ort::logging::LogLevel::Error);
+    Ok(started.insert(environment).clone())
 }
 /// ONNX Runtime's messages, which it would print to stderr itself, go to
 /// PhotoSort's log instead, so one that is no failure can be kept quiet.
@@ -777,11 +788,11 @@ fn expected_runtime_message(message: &str) -> bool {
 /// can say where AI will run before any model loads. Fails only when ONNX
 /// Runtime itself cannot be loaded.
 pub(crate) fn check_accelerators() -> std::result::Result<super::processing::Accelerators, String> {
-    start_runtime().map_err(|error| error.to_string())?;
+    let environment = start_runtime().map_err(|error| error.to_string())?;
     let probes = Backend::ALL
         .into_iter()
         .filter(|b| b.on_this_platform() && !matches!(b, Backend::Cpu | Backend::Auto))
-        .map(|backend| (backend, execution::probe(backend)))
+        .map(|backend| (backend, execution::probe(&environment, backend)))
         .collect();
     Ok(super::processing::Accelerators {
         probes,
@@ -933,14 +944,10 @@ mod batch_probe {
             .unwrap_or_else(|_| "1".into())
             .parse()?;
         anyhow::ensure!([1, 2, 5].contains(&batch), "Use batch width 1, 2 or 5");
-        let runtime = runtime_path().context("Native runtime required")?;
         let path = model_path("dinov2-small.onnx").context("Native scene model required")?;
-        ort::init_from(&runtime)?
-            .with_name("PhotoSort batch measurement")
-            .with_telemetry(false)
-            .commit();
+        let environment = start_runtime()?;
         let threads = Models::default().cpu_threads();
-        let mut session = ort::session::Session::builder()?
+        let mut session = ort::session::Session::builder(&environment)?
             .with_intra_threads(threads)
             .map_err(|e| anyhow::anyhow!(e.to_string()))?
             .with_parallel_execution(false)

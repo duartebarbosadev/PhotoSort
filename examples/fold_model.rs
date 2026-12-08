@@ -9,6 +9,7 @@ fn main() -> anyhow::Result<()> {
 mod fold {
     use anyhow::{Context, Result, ensure};
     use ort::{
+        environment::Environment,
         session::{Session, builder::GraphOptimizationLevel},
         value::Tensor,
     };
@@ -26,11 +27,11 @@ mod fold {
             .unwrap_or(384);
         ensure!(!output.exists(), "Output must be a new file");
         let runtime = photosort::core::models::runtime_path().context("Native runtime required")?;
-        ort::init_from(&runtime)?
+        let environment = ort::init_from(&runtime)?
             .with_name("PhotoSort model folding")
             .with_telemetry(false)
-            .commit();
-        Session::builder()?
+            .build()?;
+        Session::builder(&environment)?
             .with_intra_threads(1)
             .map_err(|e| anyhow::anyhow!(e.to_string()))?
             .with_optimization_level(GraphOptimizationLevel::Level1)
@@ -39,7 +40,10 @@ mod fold {
             .map_err(|e| anyhow::anyhow!(e.to_string()))?
             .commit_from_file(&source)?;
         // Same session settings for both files, so only the graph differs.
-        let (mut before, mut after) = (session(&source)?, session(&output)?);
+        let (mut before, mut after) = (
+            session(&environment, &source)?,
+            session(&environment, &output)?,
+        );
         for round in 0..5 {
             let input: Vec<f32> = (0..3 * edge * edge)
                 .map(|i| ((i * 31 + round * 17) % 256) as f32 / 128. - 1.)
@@ -71,8 +75,8 @@ mod fold {
         Ok(())
     }
 
-    fn session(path: &Path) -> Result<Session> {
-        Ok(Session::builder()?
+    fn session(environment: &Environment, path: &Path) -> Result<Session> {
+        Ok(Session::builder(environment)?
             .with_intra_threads(1)
             .map_err(|e| anyhow::anyhow!(e.to_string()))?
             .commit_from_file(path)?)
