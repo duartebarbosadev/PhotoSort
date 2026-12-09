@@ -1,5 +1,5 @@
 use crate::test_support;
-use chrono::{DateTime, Local};
+use jiff::{Timestamp, tz::TimeZone};
 use photosort::core::{
     browsing::{self, Options, Sort},
     catalog::Catalog,
@@ -35,14 +35,14 @@ fn shared_metadata_drives_video_sort_calendar_and_grouping_without_decoding() {
         } else {
             1_700_000_000_000
         };
-        let local = DateTime::from_timestamp_millis(expected)
+        let local = Timestamp::from_millisecond(expected)
             .unwrap()
-            .with_timezone(&Local);
+            .to_zoned_datetime(TimeZone::system());
         for _ in 0..3 {
             let meta = pipeline.metadata(item).unwrap();
             assert_eq!(meta.captured_ms, Some(expected));
             assert_eq!(dates::capture_millis(item, Some(&meta)), Some(expected));
-            let date = Some(local.format("%Y-%m-%d").to_string());
+            let date = Some(local.strftime("%Y-%m-%d").to_string());
             assert_eq!(dates::calendar(Some(expected), Some(&meta)), date);
             assert_eq!(dates::label(item, &meta), date);
             assert_eq!(dates::timestamp(&meta.captured), Some(expected));
@@ -126,7 +126,7 @@ fn a_video_with_a_written_offset_sits_beside_the_photos_taken_with_it() {
     }
     // The header holds the UTC instant, as cameras write it.
     let header = |written: &str| {
-        let utc = DateTime::parse_from_rfc3339(written).unwrap().timestamp() as u32;
+        let utc = written.parse::<Timestamp>().unwrap().as_second() as u32;
         let mut body = vec![0; 4];
         body.extend((utc + 2_082_844_800).to_be_bytes());
         atom(b"mvhd", &body)

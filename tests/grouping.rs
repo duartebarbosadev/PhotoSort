@@ -159,13 +159,11 @@ fn date_preference_uses_metadata_filename_then_catalog_time_without_io() {
     // and modified times, the same in Organize, Cull and Details.
     let mut fallback = media(2, "/nonexistent/no-date.jpg");
     assert_eq!(dates::label(&fallback, &Metadata::default()), None);
-    use chrono::{Local, TimeZone};
     let (taken, copied) = (1_600_000_000_000_i64, 1_700_000_000_000_i64);
-    let expected = Local
-        .timestamp_millis_opt(taken)
-        .single()
+    let expected = jiff::Timestamp::from_millisecond(taken)
         .unwrap()
-        .format("%Y-%m-%d")
+        .to_zoned_datetime(jiff::tz::TimeZone::system())
+        .strftime("%Y-%m-%d")
         .to_string();
     for (modified, created) in [(taken, copied), (copied, taken)] {
         fallback.fingerprint.modified_ns = modified as u128 * 1_000_000;
@@ -213,7 +211,7 @@ fn date_preference_uses_metadata_filename_then_catalog_time_without_io() {
     assert_eq!(
         dates::clock(written.captured_ms.unwrap())
             .unwrap()
-            .format("%H:%M:%S")
+            .strftime("%H:%M:%S")
             .to_string(),
         "12:34:56"
     );

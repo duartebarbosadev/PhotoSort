@@ -1146,7 +1146,7 @@ impl PhotoSortApp {
                 .map(|id| {
                     let ms = meta(id)?.captured_ms?;
                     let time = crate::core::dates::clock(ms)?;
-                    Some(time.format("%H:%M:%S").to_string())
+                    Some(time.strftime("%H:%M:%S").to_string())
                 })
                 .collect();
             rows.push((times, none.clone()));
