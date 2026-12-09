@@ -5,7 +5,7 @@
 //! the app's data folder, which `models::runtime_path` already searches.
 use super::*;
 
-pub const ORT_VERSION: &str = "1.29.0";
+pub const ORT_VERSION: &str = "1.32.0";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Package {
@@ -50,22 +50,22 @@ const LIBRARY_SUFFIXES: [&str; 3] = [".dll", ".so", ".dylib"];
 const CATALOG: &[Info] = &[
     Info {
         package: Package::Cpu,
-        title: "ONNX Runtime 1.29.0",
+        title: "ONNX Runtime 1.32.0",
         publisher: "Microsoft",
         directory: "runtime",
         page: "https://onnxruntime.ai",
         license: "MIT",
         archives: &[Archive {
-            url: "https://github.com/microsoft/onnxruntime/releases/download/v1.29.0/onnxruntime-win-x64-1.29.0.zip",
-            bytes: 79_645_520,
-            sha256: "c9b4b7086b529ad814f428c1bad028e20a25d7dc0699836775faace4ab5b78b2",
+            url: "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-win-x64-1.32.0.zip",
+            bytes: 96_945_131,
+            sha256: "aaa1d04fcf86bd31e84b90bc0cbde80e632bd0720dcc5d8ba05c4fe45c09d127",
             members: &[
                 (
-                    "onnxruntime-win-x64-1.29.0/lib/onnxruntime.dll",
+                    "onnxruntime-win-x64-1.32.0/lib/onnxruntime.dll",
                     "onnxruntime.dll",
                 ),
                 (
-                    "onnxruntime-win-x64-1.29.0/lib/onnxruntime_providers_shared.dll",
+                    "onnxruntime-win-x64-1.32.0/lib/onnxruntime_providers_shared.dll",
                     "onnxruntime_providers_shared.dll",
                 ),
             ],
@@ -80,20 +80,20 @@ const CATALOG: &[Info] = &[
         license: "MIT · NVIDIA CUDA and cuDNN licences",
         archives: &[
             Archive {
-                url: "https://github.com/microsoft/onnxruntime/releases/download/v1.29.0/onnxruntime-win-x64-gpu_cuda12-1.29.0.zip",
-                bytes: 362_974_227,
-                sha256: "3526773ba1fef5849a3e9d18558d87bbbb75b0db3ddcde4f08694a746ac3169f",
+                url: "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-win-x64-gpu_cuda12-1.32.0.zip",
+                bytes: 463_230_136,
+                sha256: "11b2ee6bc3c25b559503ec52eca14515d6e38dc4c532cc3017644b0f01d83a39",
                 members: &[
                     (
-                        "onnxruntime-win-x64-gpu_cuda12-1.29.0/lib/onnxruntime.dll",
+                        "onnxruntime-win-x64-gpu_cuda12-1.32.0/lib/onnxruntime.dll",
                         "onnxruntime.dll",
                     ),
                     (
-                        "onnxruntime-win-x64-gpu_cuda12-1.29.0/lib/onnxruntime_providers_shared.dll",
+                        "onnxruntime-win-x64-gpu_cuda12-1.32.0/lib/onnxruntime_providers_shared.dll",
                         "onnxruntime_providers_shared.dll",
                     ),
                     (
-                        "onnxruntime-win-x64-gpu_cuda12-1.29.0/lib/onnxruntime_providers_cuda.dll",
+                        "onnxruntime-win-x64-gpu_cuda12-1.32.0/lib/onnxruntime_providers_cuda.dll",
                         "onnxruntime_providers_cuda.dll",
                     ),
                 ],
@@ -144,17 +144,17 @@ const CATALOG: &[Info] = &[
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 const CATALOG: &[Info] = &[Info {
     package: Package::Cpu,
-    title: "ONNX Runtime 1.29.0",
+    title: "ONNX Runtime 1.32.0",
     publisher: "Microsoft",
     directory: "runtime",
     page: "https://onnxruntime.ai",
     license: "MIT",
     archives: &[Archive {
-        url: "https://github.com/microsoft/onnxruntime/releases/download/v1.29.0/onnxruntime-osx-arm64-1.29.0.tgz",
-        bytes: 41_578_864,
-        sha256: "d0706fc34f315d8c88639d0a8c81f2e09e815f282cabed3493c06a054352cf92",
+        url: "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-osx-arm64-1.32.0.tgz",
+        bytes: 38_721_388,
+        sha256: "8ddca23f532b9d4fbb279ba9b08dab6c0ac94fdc9aec2eb44a1db7049216c043",
         members: &[(
-            "onnxruntime-osx-arm64-1.29.0/lib/libonnxruntime.dylib",
+            "onnxruntime-osx-arm64-1.32.0/lib/libonnxruntime.dylib",
             "libonnxruntime.dylib",
         )],
     }],
@@ -163,18 +163,18 @@ const CATALOG: &[Info] = &[Info {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 const CATALOG: &[Info] = &[Info {
     package: Package::Cpu,
-    title: "ONNX Runtime 1.29.0",
+    title: "ONNX Runtime 1.32.0",
     publisher: "Microsoft",
     directory: "runtime",
     page: "https://onnxruntime.ai",
     license: "MIT",
     archives: &[Archive {
-        url: "https://github.com/microsoft/onnxruntime/releases/download/v1.29.0/onnxruntime-linux-x64-1.29.0.tgz",
-        bytes: 11_082_880,
-        sha256: "c3fddc4f139a045b0c4902c57410f0694f1c2fdf9b6939fbe38b1aeae7cd14ba",
+        url: "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-linux-x64-1.32.0.tgz",
+        bytes: 13_425_244,
+        sha256: "bb169b7e374731730d2ae406fb39de7be4b315f413a9132efe896261c31bb503",
         // The versioned file is the library itself; the unversioned names are links.
         members: &[(
-            "onnxruntime-linux-x64-1.29.0/lib/libonnxruntime.so.1.29.0",
+            "onnxruntime-linux-x64-1.32.0/lib/libonnxruntime.so.1.32.0",
             "libonnxruntime.so",
         )],
     }],
@@ -470,7 +470,7 @@ mod tests {
             for archive in info.archives {
                 assert!(
                     archive.url.starts_with(
-                        "https://github.com/microsoft/onnxruntime/releases/download/v1.29.0/"
+                        "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/"
                     ) || archive
                         .url
                         .starts_with("https://developer.download.nvidia.com/compute/"),

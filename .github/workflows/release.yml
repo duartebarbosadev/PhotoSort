@@ -101,9 +101,9 @@ jobs:
       # Read by option_env! when the packager builds; enables update checks.
       PHOTOSORT_RELEASE_REPOSITORY: duartebarbosadev/PhotoSort
       MACOSX_DEPLOYMENT_TARGET: '15.0'
-      ORT_VERSION: 1.29.0
-      # onnxruntime-osx-arm64-1.29.0.tgz; resources/SHA256SUMS pins the library inside.
-      ORT_ARCHIVE_SHA256: d0706fc34f315d8c88639d0a8c81f2e09e815f282cabed3493c06a054352cf92
+      ORT_VERSION: 1.32.0
+      # onnxruntime-osx-arm64-1.32.0.tgz; resources/SHA256SUMS pins the library inside.
+      ORT_ARCHIVE_SHA256: 8ddca23f532b9d4fbb279ba9b08dab6c0ac94fdc9aec2eb44a1db7049216c043
       # Prerelease holding the converted models (docs/RELEASING.md#converted-models).
       MODELS_RELEASE: models-4
       # The tag this run releases: the one prepare created, or a pushed tag. Empty for a
@@ -317,9 +317,9 @@ jobs:
     env:
       # Read by option_env! when the release builds; enables update checks.
       PHOTOSORT_RELEASE_REPOSITORY: duartebarbosadev/PhotoSort
-      ORT_VERSION: 1.29.0
-      # onnxruntime-win-x64-1.29.0.zip, as src/core/model_assets/runtime.rs pins it.
-      ORT_ARCHIVE_SHA256: c9b4b7086b529ad814f428c1bad028e20a25d7dc0699836775faace4ab5b78b2
+      ORT_VERSION: 1.32.0
+      # onnxruntime-win-x64-1.32.0.zip, as src/core/model_assets/runtime.rs pins it.
+      ORT_ARCHIVE_SHA256: aaa1d04fcf86bd31e84b90bc0cbde80e632bd0720dcc5d8ba05c4fe45c09d127
       MODELS_RELEASE: models-4
       RELEASE_TAG: ${{ needs.prepare.outputs.tag || (github.ref_type == 'tag' && github.ref_name || '') }}
     outputs:
@@ -466,7 +466,7 @@ jobs:
       contents: read
     env:
       VERSION: ${{ needs.macos.outputs.version }}
-      ORT_VERSION: 1.29.0
+      ORT_VERSION: 1.32.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

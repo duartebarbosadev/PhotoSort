@@ -33,8 +33,8 @@ ONNX Runtime is a separate download; see [ONNX Runtime](#onnx-runtime).
 | `models/face_recognition_sface.onnx` | OpenCV Zoo `face_recognition_sface_2021dec.onnx`, unmodified (see below) | Apache-2.0; `licenses/APACHE-2.0.txt` |
 | `models/person_detector.onnx` | YOLOX-nano `yolox_nano.onnx` from the YOLOX 0.1.1rc0 release, unmodified (see below) | Apache-2.0; `licenses/APACHE-2.0.txt` |
 | `models/person_reid.onnx` | OpenCV Zoo YoutuReID `person_reid_youtu_2021nov.onnx` stored in half precision with `scripts/convert_person_reid.py` (see below) | Apache-2.0; `licenses/APACHE-2.0.txt` |
-| `runtime/libonnxruntime.dylib` | ONNX Runtime 1.29.0 shared library, unmodified from the official macOS arm64 release archive (see below) | MIT; `licenses/ONNXRUNTIME-MIT.txt` |
-| `runtime/onnxruntime.dll`, `runtime/onnxruntime_providers_shared.dll` | ONNX Runtime 1.29.0, unmodified from the official Windows x64 release archive (see below) | MIT; `licenses/ONNXRUNTIME-MIT.txt` |
+| `runtime/libonnxruntime.dylib` | ONNX Runtime 1.32.0 shared library, unmodified from the official macOS arm64 release archive (see below) | MIT; `licenses/ONNXRUNTIME-MIT.txt` |
+| `runtime/onnxruntime.dll`, `runtime/onnxruntime_providers_shared.dll` | ONNX Runtime 1.32.0, unmodified from the official Windows x64 release archive (see below) | MIT; `licenses/ONNXRUNTIME-MIT.txt` |
 | `locations.tsv` | 155,210 latitude/longitude/country/region/city records converted from reverse_geocode 1.6.6's GeoNames dataset | GeoNames CC BY 4.0, `licenses/GEONAMES-CC-BY-4.0.txt`; reverse_geocode package LGPL |
 | `fonts/Inter-*.ttf` | Inter 4.001 (Regular, Medium, SemiBold) | SIL OFL 1.1; `licenses/INTER-OFL-1.1.txt` |
 | `icons/app_icon.png` | PhotoSort's app icon, 1024×1024 RGBA; unchanged from the Python app's `assets/app_icon.png` (tag `python-final`). The app sets it as the window and Dock icon, and the macOS packager derives `AppIcon.icns` from it with `sips` and `iconutil` | Project artwork, Apache-2.0 with the source |
@@ -123,20 +123,20 @@ The resulting ONNX graphs are NCHW. Detector inputs use [-1, 1]; Face Mesh input
 
 ## ONNX Runtime
 
-Inference uses ONNX Runtime 1.29.0, loaded at run time. Official builds are published at
-https://github.com/microsoft/onnxruntime/releases/tag/v1.29.0. The download pins are in
+Inference uses ONNX Runtime 1.32.0, loaded at run time. Official builds are published at
+https://github.com/microsoft/onnxruntime/releases/tag/v1.32.0. The download pins are in
 [src/core/model_assets/runtime.rs](../src/core/model_assets/runtime.rs), and the search order
 is `runtime_path` in [src/core/models.rs](../src/core/models.rs).
 
 The pinned macOS library is `lib/libonnxruntime.dylib` from the official
-`onnxruntime-osx-arm64-1.29.0.tgz` (41,578,864 bytes, SHA-256
-`d0706fc34f315d8c88639d0a8c81f2e09e815f282cabed3493c06a054352cf92`, matching the digest
+`onnxruntime-osx-arm64-1.32.0.tgz` (38,721,388 bytes, SHA-256
+`8ddca23f532b9d4fbb279ba9b08dab6c0ac94fdc9aec2eb44a1db7049216c043`, matching the digest
 GitHub publishes for the asset). The release workflow downloads that archive and checks
 both hashes; locally, extract the same file into `resources/runtime/`.
 
 On Windows, the release ships `lib/onnxruntime.dll` and `lib/onnxruntime_providers_shared.dll`
-from the official `onnxruntime-win-x64-1.29.0.zip` (SHA-256
-`c9b4b7086b529ad814f428c1bad028e20a25d7dc0699836775faace4ab5b78b2`). The release workflow
+from the official `onnxruntime-win-x64-1.32.0.zip` (SHA-256
+`aaa1d04fcf86bd31e84b90bc0cbde80e632bd0720dcc5d8ba05c4fe45c09d127`). The release workflow
 checks the archive; `SHA256SUMS` pins only the macOS library. Locally, extract the two DLLs
 into `resources/runtime/`, or install them from Menu → AI models.
 
