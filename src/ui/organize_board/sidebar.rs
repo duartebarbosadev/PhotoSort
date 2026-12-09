@@ -27,9 +27,7 @@ pub(in crate::ui::workspace) fn folder_row(
         },
     );
     let name = format!("{title}  ·  {count}");
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Button, true, selected, &name)
-    });
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &name));
     let hover = ui
         .ctx()
         .animate_bool_responsive(response.id.with("hover"), response.hovered());
@@ -205,7 +203,7 @@ impl PhotoSortApp {
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                 if named(
                     ui.add_enabled(editable, egui::Button::new(icon::FOLDER_PLUS).frame(false)),
-                    egui::WidgetType::Button,
+                    egui::Role::Button,
                     "New folder",
                 )
                 .on_hover_text("New folder · inside the folder you clicked · Ctrl/Cmd+Shift+N")
@@ -405,7 +403,7 @@ impl PhotoSortApp {
                 });
             }
         });
-        self.board.tree_view = (output.state.offset.y, output.inner_rect.height());
+        self.board.tree_view = (output.state.clamped_offset().y, output.inner_rect.height());
         if let Some((path, modifiers)) = select {
             self.board_choose_folder(&path, modifiers);
         }
@@ -640,7 +638,7 @@ impl PhotoSortApp {
                 } else {
                     self.textures.get(&(id, false)).map(|t| t.handle.clone())
                 };
-                texture.map(|t| (t.id(), t.size_vec2()))
+                texture.map(|t| (t.id(), t.resolution_vec2()))
             })
             .collect();
         let depth = if path.is_empty() {
@@ -666,7 +664,7 @@ impl PhotoSortApp {
                     .selected(self.board.folders_open)
                     .min_size(egui::vec2(28.0, 0.0)),
             ),
-            egui::WidgetType::Button,
+            egui::Role::Button,
             "Folders",
         )
         .on_hover_text("Folders");
@@ -717,8 +715,8 @@ impl PhotoSortApp {
         }
         self.update_people(ui.ctx());
         self.board.sidebar_frame = Some(ui.ctx().cumulative_frame_nr());
-        let sidebar = egui::PanelState::load(ui.ctx(), egui::Id::new("organize_folder_panel"))
-            .map_or(240.0, |panel| panel.size().x);
+        let sidebar =
+            panel_state(ui.ctx(), "organize_folder_panel").map_or(240.0, |panel| panel.size().x);
         self.board.layout = board_layout(room, sidebar);
         if self.board.layout.preview {
             self.board.preview_open = false;
@@ -727,6 +725,7 @@ impl PhotoSortApp {
             return;
         }
         self.board.folders_open = false;
+        share_panel(ui, "organize_folder_panel");
         egui::Panel::left("organize_folder_panel")
             .resizable(true)
             .show_separator_line(false)

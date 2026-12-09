@@ -206,7 +206,7 @@ fn organize_mode_keys_preserve_text_modal_and_workflow_ownership() {
         app.step = Step::Organize;
         let ctx = egui::Context::default();
         theme_install(&ctx);
-        let field = egui::Id::new("mode_shortcut_text");
+        let field = egui::Id::unique("mode_shortcut_text");
         let mut text = String::new();
         match blocker {
             "text" => {
@@ -439,7 +439,7 @@ fn find_shortcut_replaces_existing_query_in_the_real_toolbar() {
 }
 #[test]
 fn find_does_not_replace_selection_when_another_owner_blocks_it() {
-    let search = egui::Id::new("library_search");
+    let search = egui::Id::unique("library_search");
     for guard in 0..6 {
         let mut app = app(Step::Cull);
         app.query = "existing query".into();
@@ -452,7 +452,7 @@ fn find_does_not_replace_selection_when_another_owner_blocks_it() {
         match guard {
             0 => app.busy = true,
             1 => app.help = true,
-            2 => egui::Popup::open_id(&ctx, egui::Id::new("find-guard")),
+            2 => egui::Popup::open_id(&ctx, egui::Id::unique("find-guard")),
             3 => app.step = Step::PickBest,
             4 => app.root = None,
             _ => ctx.input_mut(|input| {
@@ -481,7 +481,7 @@ fn search_focus_handles_text_input_but_dialogs_and_busy_state_keep_ownership() {
     let mut app = app(Step::Cull);
     let ctx = egui::Context::default();
     theme_install(&ctx);
-    let search = egui::Id::new("library_search");
+    let search = egui::Id::unique("library_search");
     let mut text = String::new();
     let _ = ctx.run_test(input(&[(egui::Key::F, egui::Modifiers::COMMAND)]), |ui| {
         let ctx = &ui.ctx().clone();
@@ -668,7 +668,7 @@ fn analysis_shortcut_respects_availability_modal_and_modifier_guards() {
                 1 => app.scanning = true,
                 2 => app.busy = true,
                 3 => app.help = true,
-                4 => egui::Popup::open_id(&ctx, egui::Id::new("analysis-guard")),
+                4 => egui::Popup::open_id(&ctx, egui::Id::unique("analysis-guard")),
                 5 => ctx.input_mut(|i| {
                     i.keys_down.insert(egui::Key::S);
                 }),
@@ -752,7 +752,7 @@ fn settings_access_respects_existing_modal_popup_repeat_and_modifier_guards() {
             match guard {
                 0 => app.busy = true,
                 1 => app.help = true,
-                2 => egui::Popup::open_id(&ctx, egui::Id::new("settings-guard")),
+                2 => egui::Popup::open_id(&ctx, egui::Id::unique("settings-guard")),
                 _ => ctx.input_mut(|i| {
                     i.keys_down.insert(key);
                 }),

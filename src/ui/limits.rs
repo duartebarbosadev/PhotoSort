@@ -233,7 +233,7 @@ impl PhotoSortApp {
             return;
         };
         let mut answer = None;
-        egui::Area::new(egui::Id::new("limit_notice"))
+        egui::Area::new(egui::Id::unique("limit_notice"))
             .order(egui::Order::Foreground)
             .anchor(
                 egui::Align2::CENTER_BOTTOM,

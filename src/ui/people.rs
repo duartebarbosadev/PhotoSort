@@ -447,7 +447,7 @@ impl PhotoSortApp {
             .or_else(|| self.texture(portrait.id, false))?;
         Some(FaceImage {
             texture: texture.id(),
-            uv: face_uv(portrait.bbox, texture.size_vec2()),
+            uv: face_uv(portrait.bbox, texture.resolution_vec2()),
         })
     }
     /// The faces to draw for a folder; empty until their thumbnails are in.

@@ -273,6 +273,7 @@ fn choose_five_stars(app: &mut PhotoSortApp, ctx: &egui::Context, size: Vec2) {
         vec![
             egui::Event::PointerMoved(first),
             egui::Event::MouseWheel {
+                source: egui::MouseWheelSource::Wheel,
                 phase: egui::TouchPhase::Move,
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0., -600.),

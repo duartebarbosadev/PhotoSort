@@ -44,7 +44,7 @@ fn trim(image: &RgbaImage) -> RgbaImage {
 
 /// The texture for an icon `height_px` screen pixels tall, made on first use.
 fn texture(ctx: &egui::Context, height_px: u32) -> Option<TextureHandle> {
-    let id = egui::Id::new("app-icon-textures");
+    let id = egui::Id::unique("app-icon-textures");
     if let Some(handle) = ctx.data(|d| {
         d.get_temp::<HashMap<u32, TextureHandle>>(id)
             .and_then(|cache| cache.get(&height_px).cloned())
@@ -80,7 +80,10 @@ pub(crate) fn app_logo(ui: &mut egui::Ui, height: f32) -> egui::Response {
     let Some(texture) = texture(ui.ctx(), height_px) else {
         return ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover());
     };
-    let size = egui::vec2(texture.size()[0] as f32, texture.size()[1] as f32) / ppp;
+    let size = egui::vec2(
+        texture.resolution()[0] as f32,
+        texture.resolution()[1] as f32,
+    ) / ppp;
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
     if ui.is_rect_visible(rect) {
         // Snapped to whole pixels so each texel lands on exactly one pixel.
@@ -106,7 +109,7 @@ mod tests {
 
         let ctx = egui::Context::default();
         let small = texture(&ctx, 40).unwrap();
-        assert_eq!(small.size()[1], 40);
+        assert_eq!(small.resolution()[1], 40);
         // Cached per pixel height.
         assert_eq!(texture(&ctx, 40).unwrap().id(), small.id());
         assert_ne!(texture(&ctx, 112).unwrap().id(), small.id());

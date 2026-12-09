@@ -1641,9 +1641,8 @@ impl PhotoSortApp {
                     sentence.clone()
                 };
                 let response = ui.add(egui::Label::new(job).truncate().selectable(false));
-                response.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &spoken)
-                });
+                response
+                    .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &spoken));
                 response.on_hover_text(crate::core::text::shown(&folder.path));
             },
         );
@@ -1754,7 +1753,7 @@ impl PhotoSortApp {
         let galley = painter.layout_job(job);
         painter.galley(egui::pos2(tile.left(), tile.bottom() + 4.0), galley, MUTED);
         let area = egui::Rect::from_min_size(tile.min, egui::vec2(slot, TILE.y + CAPTION));
-        let response = ui.interact(area, ui.id().with(("thumb", key)), Sense::hover());
+        let response = ui.interact(area, ui.scope_id().with(("thumb", key)), Sense::hover());
         let mut spoken = if thumb.name.ends_with(&thumb.caption) {
             thumb.name.clone()
         } else {
@@ -1763,7 +1762,7 @@ impl PhotoSortApp {
         if !thumb.first_said.is_empty() {
             spoken = format!("{spoken}. {}", thumb.first_said);
         }
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Image, true, &spoken));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &spoken));
         response.on_hover_text(&thumb.hover);
         // The Review step's Undo, over the top-right corner of the photo's place.
         let Some(text) = undo else {
@@ -1774,7 +1773,7 @@ impl PhotoSortApp {
             egui::pos2(tile.left() + slot - size - S1, tile.top() + S1),
             egui::vec2(size, size),
         );
-        let response = ui.interact(button, ui.id().with(("undo", key)), Sense::click());
+        let response = ui.interact(button, ui.scope_id().with(("undo", key)), Sense::click());
         let hovered = response.hovered() && ui.is_enabled();
         painter.circle(
             button.center(),
@@ -1800,9 +1799,8 @@ impl PhotoSortApp {
                 lerp_color(MUTED, INK, 0.5)
             },
         );
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), text)
-        });
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), text));
         response.on_hover_text(text).clicked()
     }
 
@@ -1865,7 +1863,7 @@ fn path_line(
         .add(egui::Label::new(RichText::new(format!("{shown}{display}")).color(color)).extend())
         .on_hover_text(crate::core::text::shown(path));
     let spoken = format!("{spoken}{display}");
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &spoken));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &spoken));
 }
 fn path_label(ui: &mut egui::Ui, prefix: &str, path: &Path, root: Option<&Path>) {
     let to = prefix.trim() == "To";
@@ -2247,7 +2245,7 @@ impl PhotoSortApp {
         let mut cancel = false;
         let mut discard = false;
         let mut save_quit = false;
-        modal(egui::Id::new("review_changes")).show(ctx, |ui| {
+        modal(egui::Id::unique("review_changes")).show(ctx, |ui| {
             ui.set_width((ctx.content_rect().width() - 64.0).clamp(240.0, 760.0));
             let top = ui.cursor().top();
             let retry = self.retry_plan.is_some();
@@ -2424,7 +2422,7 @@ impl PhotoSortApp {
         let Some(plan) = &self.plan else {
             return;
         };
-        modal(egui::Id::new("edit_pending_destination")).show(ctx, |ui| {
+        modal(egui::Id::unique("edit_pending_destination")).show(ctx, |ui| {
             ui.set_width((ctx.content_rect().width() - 64.).clamp(240., 720.));
             ui.heading("Edit pending destination");
             ui.label("Choose a move. Photo companions stay together; extensions keep their original spelling.");

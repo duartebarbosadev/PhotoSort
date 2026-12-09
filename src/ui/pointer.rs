@@ -149,7 +149,7 @@ mod tests {
             |ui| {
                 let ctx = &ui.ctx().clone();
                 {
-                    tracker.begin_frame(ctx, egui::Id::new(owner));
+                    tracker.begin_frame(ctx, egui::Id::unique(owner));
                 }
             },
         );
@@ -226,7 +226,7 @@ mod tests {
                     |ui| {
                         let ctx = &ui.ctx().clone();
                         {
-                            tracker.begin_frame(ctx, egui::Id::new("panes"));
+                            tracker.begin_frame(ctx, egui::Id::unique("panes"));
                             egui::CentralPanel::default().show(ui, |ui| {
                                 ui.horizontal(|ui| {
                                     for pane in 0..2 {

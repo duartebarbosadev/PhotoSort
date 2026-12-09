@@ -172,7 +172,7 @@ impl PhotoSortApp {
             let (headline, details) = error_parts(&error);
             let models = error.to_ascii_lowercase().contains("model");
             egui::Window::new("Something needs attention")
-                .id(egui::Id::new(ERROR_DIALOG))
+                .id(egui::Id::unique(ERROR_DIALOG))
                 .open(&mut open)
                 .resizable(false)
                 .collapsible(false)
@@ -223,7 +223,7 @@ impl PhotoSortApp {
             let width = (ctx.content_rect().width() - 64.0).clamp(280.0, 400.0);
             let height = (ctx.content_rect().height() - 80.0).max(120.0);
             egui::Window::new("Keyboard Shortcuts")
-                .id(egui::Id::new(HELP_DIALOG))
+                .id(egui::Id::unique(HELP_DIALOG))
                 .open(&mut self.help)
                 .collapsible(false)
                 .resizable(false)
@@ -274,7 +274,7 @@ impl PhotoSortApp {
         };
         let mut reveal = false;
         let mut dismiss = false;
-        modal(egui::Id::new("crash_notice")).show(ctx, |ui| {
+        modal(egui::Id::unique("crash_notice")).show(ctx, |ui| {
             ui.set_width((ctx.content_rect().width() - 64.0).clamp(280.0, 460.0));
             ui.heading(if previous {
                 "PhotoSort closed unexpectedly last time"
@@ -425,7 +425,7 @@ mod help_tests {
                 let _ = ctx.run_test(input, |ui| app.update_workspace(ui, false));
             }
             let dialog = ctx
-                .memory(|m| m.area_rect(egui::Id::new(HELP_DIALOG)))
+                .memory(|m| m.area_rect(egui::Id::unique(HELP_DIALOG)))
                 .expect("the shortcuts window is shown");
             assert!(
                 (dialog.center() - screen.center()).length() < 2.0,

@@ -47,6 +47,20 @@ fn listed(app: &mut PhotoSortApp) {
     }
 }
 
+/// A mouse wheel turned far past the end of the scroll area at `viewport`.
+fn wheel_past_end(viewport: egui::Rect) -> Vec<egui::Event> {
+    vec![
+        egui::Event::PointerMoved(viewport.center()),
+        egui::Event::MouseWheel {
+            source: egui::MouseWheelSource::Wheel,
+            phase: egui::TouchPhase::Move,
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -1.0e9),
+            modifiers: Default::default(),
+        },
+    ]
+}
+
 /// The accessible texts of the review dialog after a few frames at `size`.
 fn dialog_texts(app: &mut PhotoSortApp, ctx: &egui::Context, size: egui::Vec2) -> Vec<String> {
     let mut output = None;
@@ -269,11 +283,12 @@ fn plain_view_virtualizes_hundreds_of_thousands_of_photos() {
     assert_eq!(rows.folders[0].tally().photos, 100_000);
     let mut scroll = None;
     for at_end in [false, true] {
-        if at_end {
-            let (id, mut state): (egui::Id, egui::scroll_area::State) = scroll.take().unwrap();
-            state.offset.y = 1.0e9;
-            state.store(&ctx, id);
-        }
+        // Past the end; the scroll area stops at the last row whatever the row height.
+        let mut events = if at_end {
+            wheel_past_end(scroll.take().unwrap())
+        } else {
+            Vec::new()
+        };
         let mut output = None;
         for _ in 0..3 {
             output = Some(ctx.run_test(
@@ -282,13 +297,14 @@ fn plain_view_virtualizes_hundreds_of_thousands_of_photos() {
                         egui::Pos2::ZERO,
                         egui::vec2(640.0, 500.0),
                     )),
+                    events: std::mem::take(&mut events),
                     ..Default::default()
                 },
                 |ui| {
                     egui::CentralPanel::default().show(ui, |ui| {
                         let shown = app.plain_view(ui, &plan, &mut rows, 300.0);
                         assert!(shown.inner <= 8, "{} rendered pieces", shown.inner);
-                        scroll = Some((shown.id, shown.state));
+                        scroll = Some(shown.inner_rect);
                     });
                 },
             ));
@@ -333,12 +349,12 @@ fn review_virtualization_reaches_last_file_without_materializing_other_rows() {
     assert_eq!(index.ends.len(), 1);
     let mut scroll = None;
     for at_end in [false, true] {
-        if at_end {
-            let (id, mut state): (egui::Id, egui::scroll_area::State) = scroll.take().unwrap();
-            // Past the end; the scroll area clamps to the last row whatever the row height.
-            state.offset.y = 1.0e9;
-            state.store(&ctx, id);
-        }
+        // Past the end; the scroll area stops at the last row whatever the row height.
+        let mut events = if at_end {
+            wheel_past_end(scroll.take().unwrap())
+        } else {
+            Vec::new()
+        };
         let mut output = None;
         for _ in 0..3 {
             output = Some(ctx.run_test(
@@ -347,6 +363,7 @@ fn review_virtualization_reaches_last_file_without_materializing_other_rows() {
                         egui::Pos2::ZERO,
                         egui::vec2(640.0, 500.0),
                     )),
+                    events: std::mem::take(&mut events),
                     ..Default::default()
                 },
                 |ui| {
@@ -354,7 +371,7 @@ fn review_virtualization_reaches_last_file_without_materializing_other_rows() {
                         let shown =
                             file_rows(ui, &plan, &index, Some(Path::new("/library")), 220.0);
                         assert!(shown.inner <= 6, "{} rendered rows", shown.inner);
-                        scroll = Some((shown.id, shown.state));
+                        scroll = Some(shown.inner_rect);
                     });
                 },
             ));

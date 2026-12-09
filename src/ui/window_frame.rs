@@ -57,7 +57,7 @@ impl PhotoSortApp {
 /// as the system's own, so unsaved work is still asked about.
 fn window_buttons(ctx: &egui::Context, screen: Rect, maximized: bool, focused: bool) {
     let origin = pos2(screen.right() - BUTTONS_WIDTH, screen.top());
-    egui::Area::new(egui::Id::new("window-buttons"))
+    egui::Area::new(egui::Id::unique("window-buttons"))
         .order(Order::Tooltip)
         .fixed_pos(origin)
         .constrain(false)
@@ -76,9 +76,9 @@ fn window_buttons(ctx: &egui::Context, screen: Rect, maximized: bool, focused: b
                     Button::Maximize => "Maximize",
                     Button::Close => "Close",
                 };
-                let response = ui.interact(rect, ui.id().with(i), Sense::click());
+                let response = ui.interact(rect, ui.scope_id().with(i), Sense::click());
                 paint_button(ui, &response, button, maximized, focused);
-                let response = named(response, egui::WidgetType::Button, name).on_hover_text(name);
+                let response = named(response, egui::Role::Button, name).on_hover_text(name);
                 if response.clicked() {
                     ctx.send_viewport_cmd(match button {
                         Button::Minimize => ViewportCommand::Minimized(true),
@@ -174,7 +174,7 @@ fn resize_edges(ctx: &egui::Context, screen: Rect) {
         (SouthEast, zone(r - EDGE, b - CORNER, r, b)),
     ];
     for (i, (direction, rect)) in zones.into_iter().enumerate() {
-        egui::Area::new(egui::Id::new(("window-edge", i)))
+        egui::Area::new(egui::Id::unique(("window-edge", i)))
             .order(Order::Tooltip)
             .fixed_pos(rect.min)
             .constrain(false)
@@ -183,7 +183,8 @@ fn resize_edges(ctx: &egui::Context, screen: Rect) {
             .show(ctx, |ui| {
                 // Clicks and drags both, so the edge wins over any widget
                 // beneath it.
-                let response = ui.interact(rect, ui.id().with("edge"), Sense::click_and_drag());
+                let response =
+                    ui.interact(rect, ui.scope_id().with("edge"), Sense::click_and_drag());
                 ui.advance_cursor_after_rect(rect);
                 let down = response.is_pointer_button_down_on();
                 if response.hovered() || down {

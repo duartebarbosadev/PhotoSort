@@ -354,7 +354,7 @@ impl PhotoSortApp {
                 }
             },
         );
-        let menu = named(menu.response, egui::WidgetType::Button, name);
+        let menu = named(menu.response, egui::Role::Button, name);
         if compact {
             menu.on_hover_text(name);
         }
@@ -372,7 +372,7 @@ impl PhotoSortApp {
             } else {
                 "Close"
             };
-            let response = modal(egui::Id::new("preferences")).show(ctx, |ui| {
+            let response = modal(egui::Id::unique("preferences")).show(ctx, |ui| {
                 ui.set_width(width);
                 ui.horizontal(|ui| {
                     ui.heading("Settings");
@@ -403,7 +403,7 @@ impl PhotoSortApp {
                 };
                 ui.add_space(S2);
                 // The highlighted page follows the last one chosen this session.
-                let page_id = egui::Id::new("settings_tab");
+                let page_id = egui::Id::unique("settings_tab");
                 let mut current = requested.unwrap_or_else(|| {
                     ctx.data(|d| d.get_temp::<Section>(page_id))
                         .unwrap_or(Section::General)
@@ -436,7 +436,7 @@ impl PhotoSortApp {
                             ui.painter().circle_filled(dot.center(), 3.5, ACCENT);
                             ui.label(RichText::new("Unsaved changes").color(ACCENT));
                         }
-                        pages::trailing(ui, egui::Id::new("settings_footer"), |ui| {
+                        pages::trailing(ui, egui::Id::unique("settings_footer"), |ui| {
                             if ui
                                 .add_enabled(pending, egui::Button::new("Apply"))
                                 .on_hover_text("Save and keep Settings open")

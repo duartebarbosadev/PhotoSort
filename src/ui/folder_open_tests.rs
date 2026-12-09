@@ -254,7 +254,7 @@ fn unavailable_folder_explains_itself_in_a_centred_dialog_over_the_welcome_scree
             let _ = ctx.run_test(input, |ui| app.update_workspace(ui, false));
         }
         let dialog = ctx
-            .memory(|m| m.area_rect(egui::Id::new(super::dialogs::ERROR_DIALOG)))
+            .memory(|m| m.area_rect(egui::Id::unique(super::dialogs::ERROR_DIALOG)))
             .expect("the error dialog is shown");
         assert!(
             (dialog.center() - screen.center()).length() < 2.0,

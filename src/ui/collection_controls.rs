@@ -102,8 +102,8 @@ impl Keyboard {
         scroll: egui::ScrollArea,
         row: usize,
     ) -> egui::ScrollArea {
-        let offset =
-            egui::scroll_area::State::load(ui.ctx(), self.scroll_id).map_or(0., |s| s.offset.y);
+        let offset = egui::scroll_area::State::load(ui.ctx(), self.scroll_id)
+            .map_or(0., |s| s.clamped_offset().y);
         let top = row as f32 * self.row_extent;
         if top < offset {
             scroll.vertical_scroll_offset(top)
@@ -131,9 +131,8 @@ impl Keyboard {
         if request {
             ui.memory_mut(|m| m.request_focus(self.id));
         }
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Other, ui.is_enabled(), label)
-        });
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Unknown, ui.is_enabled(), label));
         ui.memory_mut(|m| {
             m.set_focus_lock_filter(
                 self.id,

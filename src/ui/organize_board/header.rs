@@ -68,7 +68,7 @@ impl PhotoSortApp {
                 ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
                     if named(
                         ui.small_button(icon::ARROW_LEFT),
-                        egui::WidgetType::Button,
+                        egui::Role::Button,
                         "Back to all folders",
                     )
                     .on_hover_text("All folders")
@@ -91,7 +91,7 @@ impl PhotoSortApp {
     /// or Ctrl/Cmd+F and stays open while it has text or focus.
     fn board_search(&mut self, ui: &mut egui::Ui) {
         use egui_phosphor::regular as icon;
-        let id = egui::Id::new("library_search");
+        let id = egui::Id::unique("library_search");
         // The title keeps about this much room before the field takes it.
         let room = ui.available_width() - 160.0;
         let focused = ui.memory(|m| m.has_focus(id));
@@ -119,7 +119,7 @@ impl PhotoSortApp {
                     .min_size(egui::vec2(28.0, 0.0)),
             )
             .on_hover_text(format!("Show: {}", self.filter.title()));
-        let button = named(button, egui::WidgetType::Button, "Show");
+        let button = named(button, egui::Role::Button, "Show");
         egui::Popup::menu(&button)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
@@ -143,7 +143,7 @@ impl PhotoSortApp {
         // With nothing planned, the plan is the folders on disk.
         let response = named(
             ui.add_enabled(self.organize_planned(), button),
-            egui::WidgetType::Button,
+            egui::Role::Button,
             "Show original",
         )
         .on_hover_text("Hold to see the folders on disk now · or hold \\")
@@ -183,7 +183,7 @@ impl PhotoSortApp {
         };
         let response = named(
             ui.add_enabled(self.organize_resettable(), egui::Button::new(text)),
-            egui::WidgetType::Button,
+            egui::Role::Button,
             "Reset changes",
         )
         .on_hover_text("Discard every planned move, rename and new folder")
@@ -212,7 +212,7 @@ impl PhotoSortApp {
         }
         let changes = self.board.changes;
         let mut reset = None;
-        let response = modal(egui::Id::new("reset_organize")).show(ctx, |ui| {
+        let response = modal(egui::Id::unique("reset_organize")).show(ctx, |ui| {
             ui.set_max_width(420.0_f32.min((ctx.content_rect().width() - 60.0).max(180.0)));
             ui.heading(if changes > 0 {
                 format!(

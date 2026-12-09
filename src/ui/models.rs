@@ -178,7 +178,7 @@ impl PhotoSortApp {
                 .frame(false)
                 .min_size(egui::vec2(0.0, 22.0)),
         );
-        if named(button, egui::WidgetType::Button, "AI model download")
+        if named(button, egui::Role::Button, "AI model download")
             .on_hover_text(format!("{} · show AI models", state.message))
             .clicked()
         {
@@ -290,7 +290,7 @@ impl PhotoSortApp {
         use egui_phosphor::regular as icon;
         let mut close = false;
         let error = state.error.as_deref().filter(|_| !state.running);
-        modal(egui::Id::new("model_setup")).show(ctx, |ui| {
+        modal(egui::Id::unique("model_setup")).show(ctx, |ui| {
             ui.set_width((ctx.content_rect().width() - 64.).clamp(260., 640.));
             ui.heading("AI models");
             ui.label(
@@ -854,7 +854,7 @@ fn asset_card(ui: &mut egui::Ui, card: Card, details: impl FnOnce(&mut egui::Ui)
                     card.page,
                 );
                 let name = format!("Source page for {}", card.title);
-                link.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Link, true, &name));
+                link.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, &name));
                 if link.clicked() {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(card.page));
                 }
@@ -1047,7 +1047,7 @@ fn status_pill(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Response 
     ui.painter()
         .galley(rect.min + egui::vec2(8.0, 3.0), galley, color);
     let label = text.to_owned();
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &label));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
     response
 }
 

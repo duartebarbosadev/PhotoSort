@@ -292,7 +292,7 @@ impl PhotoSortApp {
         };
         let painter = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Tooltip,
-            egui::Id::new("photo-drag"),
+            egui::Id::unique("photo-drag"),
         ));
         let galley = painter.layout_no_wrap(text, medium(13.0), ON_ACCENT);
         let rect = egui::Rect::from_min_size(

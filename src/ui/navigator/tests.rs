@@ -96,7 +96,7 @@ fn folder_expansion_navigator_context_menu_survives_compact_popup() {
         }
         if width < 780.0 {
             let rect = ctx
-                .data(|d| d.get_temp::<egui::Rect>(egui::Id::new("test_navigator_toggle")))
+                .data(|d| d.get_temp::<egui::Rect>(egui::Id::unique("test_navigator_toggle")))
                 .unwrap();
             frame(&mut app, click(rect.center(), egui::PointerButton::Primary));
             for _ in 0..3 {
@@ -119,7 +119,7 @@ fn folder_expansion_navigator_context_menu_survives_compact_popup() {
             );
         }
         let rect = ctx
-            .data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("test_navigator_node", &key))))
+            .data(|d| d.get_temp::<egui::Rect>(egui::Id::unique(("test_navigator_node", &key))))
             .unwrap();
         frame(
             &mut app,
@@ -210,7 +210,7 @@ fn tree_keyboard_navigator_reuses_worker_tree_and_accepts_input_during_refilter(
         }
         if width < 780. {
             let rect = ctx
-                .data(|d| d.get_temp::<egui::Rect>(egui::Id::new("test_navigator_toggle")))
+                .data(|d| d.get_temp::<egui::Rect>(egui::Id::unique("test_navigator_toggle")))
                 .unwrap();
             frame(&mut app, tree_controls::tests::click(rect.center()));
             for _ in 0..3 {
@@ -219,7 +219,7 @@ fn tree_keyboard_navigator_reuses_worker_tree_and_accepts_input_during_refilter(
         }
         let key = Key::Folder(library.join("A"));
         let rect = ctx
-            .data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("test_navigator_node", &key))))
+            .data(|d| d.get_temp::<egui::Rect>(egui::Id::unique(("test_navigator_node", &key))))
             .unwrap();
         frame(&mut app, tree_controls::tests::click(rect.center()));
         // Do not settle between inputs: old projection remains on screen.
@@ -319,29 +319,44 @@ fn responsive_navigator_keeps_scroll_across_panel_and_popup_without_image_work()
     };
     let scroll = || {
         ctx.data(|d| {
-            d.get_temp::<(egui::Id, egui::Rect, f32, f32)>(egui::Id::new("test_navigator_scroll"))
+            d.get_temp::<(egui::Id, egui::Rect, f32, f32)>(egui::Id::unique(
+                "test_navigator_scroll",
+            ))
         })
         .unwrap()
     };
     for _ in 0..3 {
         frame(&mut app, 1200.0, vec![]);
     }
-    let id = scroll().0;
-    let mut state = egui::scroll_area::State::load(&ctx, id).unwrap();
-    state.offset.y = 4000.0;
-    state.store(&ctx, id);
-    for _ in 0..3 {
+    let (id, viewport, ..) = scroll();
+    frame(
+        &mut app,
+        1200.0,
+        vec![
+            egui::Event::PointerMoved(viewport.center()),
+            egui::Event::MouseWheel {
+                source: egui::MouseWheelSource::Wheel,
+                phase: egui::TouchPhase::Move,
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -4000.0),
+                modifiers: Default::default(),
+            },
+        ],
+    );
+    for _ in 0..60 {
         frame(&mut app, 1200.0, vec![]);
     }
+    let scrolled = scroll().2;
+    assert!(scrolled > 1000.0, "the navigator scrolled only {scrolled}");
     let first = ctx
-        .data(|d| d.get_temp::<usize>(egui::Id::new("test_navigator_first_row")))
+        .data(|d| d.get_temp::<usize>(egui::Id::unique("test_navigator_first_row")))
         .unwrap();
     let row_height = scroll().3;
     for _ in 0..3 {
         frame(&mut app, 480.0, vec![]);
     }
     let toggle = ctx
-        .data(|d| d.get_temp::<egui::Rect>(egui::Id::new("test_navigator_toggle")))
+        .data(|d| d.get_temp::<egui::Rect>(egui::Id::unique("test_navigator_toggle")))
         .unwrap()
         .center();
     frame(
@@ -367,14 +382,14 @@ fn responsive_navigator_keeps_scroll_across_panel_and_popup_without_image_work()
         frame(&mut app, 480.0, vec![]);
     }
     assert_eq!(scroll().0, id);
-    assert!((scroll().2 - 4000.0).abs() < 1.0);
+    assert!((scroll().2 - scrolled).abs() < 1.0);
     assert_eq!(
         scroll().3,
         row_height,
         "Responsive layout must keep the same row metrics"
     );
     assert_eq!(
-        ctx.data(|d| d.get_temp::<usize>(egui::Id::new("test_navigator_first_row")))
+        ctx.data(|d| d.get_temp::<usize>(egui::Id::unique("test_navigator_first_row")))
             .unwrap(),
         first
     );
@@ -385,6 +400,7 @@ fn responsive_navigator_keeps_scroll_across_panel_and_popup_without_image_work()
         vec![
             egui::Event::PointerMoved(viewport.center()),
             egui::Event::MouseWheel {
+                source: egui::MouseWheelSource::Wheel,
                 phase: egui::TouchPhase::Move,
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, -100.0),
@@ -396,7 +412,7 @@ fn responsive_navigator_keeps_scroll_across_panel_and_popup_without_image_work()
         frame(&mut app, 480.0, vec![]);
     }
     let moved = scroll().2;
-    assert!(moved > 4020.0);
+    assert!(moved > scrolled + 20.0);
     for _ in 0..3 {
         frame(&mut app, 1200.0, vec![]);
     }
@@ -516,7 +532,7 @@ fn cull_navigator_shows_several_folders_chosen_with_ctrl_cmd_or_shift() {
         rendered(app, &ctx, size);
         let key = Key::Folder(root.join(folder));
         let pos = ctx
-            .data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("test_navigator_node", &key))))
+            .data(|d| d.get_temp::<egui::Rect>(egui::Id::unique(("test_navigator_node", &key))))
             .unwrap_or_else(|| panic!("{folder} is not in the navigator"))
             .center();
         for pressed in [true, false] {

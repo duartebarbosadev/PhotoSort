@@ -55,7 +55,7 @@ impl PhotoSortApp {
             ApplicationKey::Open => self.select_folder(ctx),
             ApplicationKey::Find => {
                 if self.root.is_some() && self.step != Step::PickBest {
-                    let search = egui::Id::new("library_search");
+                    let search = egui::Id::unique("library_search");
                     let mut state =
                         egui::text_edit::TextEditState::load(ctx, search).unwrap_or_default();
                     state

@@ -506,6 +506,7 @@ impl PhotoSortApp {
         if self.board.layout.preview {
             let widest = (ui.available_width() - BOARD_MIN - BOARD_GAP).clamp(PREVIEW_MIN, 1100.0);
             let preview_width = (ui.available_width() * 0.42).clamp(PREVIEW_MIN, widest.min(900.0));
+            share_panel(ui, "organize_preview_panel");
             egui::Panel::right("organize_preview_panel")
                 .resizable(true)
                 .default_size(preview_width)
@@ -619,7 +620,7 @@ impl PhotoSortApp {
             Row::Tiles(_, tiles) => tiles.range.contains(&position),
             Row::Header(_) => false,
         };
-        let mut scroll = egui::ScrollArea::vertical()
+        let scroll = egui::ScrollArea::vertical()
             .id_salt(("organize_board", self.group_mode))
             .auto_shrink([false, false]);
         let saved_offset = || {
@@ -627,13 +628,13 @@ impl PhotoSortApp {
                 ui.ctx(),
                 ui.make_persistent_id(egui::IdSalt::new(("organize_board", self.group_mode))),
             )
-            .map(|state| state.offset.y)
+            .map(|state| state.clamped_offset().y)
         };
         // Rows above the view change height as photos' sizes arrive with
         // their thumbnails, or as the window is resized: the photo at the
         // top of the view stays where it was.
         // Kept per library, so another folder's photo is never the anchor.
-        let anchor_key = egui::Id::new(("organize-board-anchor", self.group_mode, &self.root));
+        let anchor_key = egui::Id::unique(("organize-board-anchor", self.group_mode, &self.root));
         // A photo just moved to another folder is not followed there: the
         // view holds on one that stayed, see `board_hold_view`.
         let arranged = self.board.arranged;
@@ -671,6 +672,8 @@ impl PhotoSortApp {
             Some(tops[row].min(end))
         });
         let mut glide = None;
+        // Where the view is moved this frame, if it is.
+        let mut set_to = None;
         // The view scrolls to hold the photo at its top still.
         let mut holding = false;
         if let Some(target) = glide_to {
@@ -689,11 +692,11 @@ impl PhotoSortApp {
             } else {
                 next
             };
-            scroll = scroll.vertical_scroll_offset(next);
+            set_to = Some(next);
             glide = Some((next, target));
             ui.ctx().request_repaint();
         } else if std::mem::take(&mut self.board.to_top) {
-            scroll = scroll.vertical_scroll_offset(0.0);
+            set_to = Some(0.0);
         } else if std::mem::take(&mut self.library_reveal)
             && let Some(position) = self
                 .active
@@ -704,16 +707,15 @@ impl PhotoSortApp {
             let offset = anchor.or(saved_offset()).unwrap_or(0.0);
             let (top, height) = (tops[row], heights[row]);
             if top < offset {
-                scroll = scroll.vertical_scroll_offset((top - HEADER).max(0.0));
+                set_to = Some((top - HEADER).max(0.0));
             } else if top + height > offset + ui.available_height() {
-                scroll =
-                    scroll.vertical_scroll_offset((top + height - ui.available_height()).max(0.0));
+                set_to = Some((top + height - ui.available_height()).max(0.0));
             } else if let Some(offset) = anchor {
-                scroll = scroll.vertical_scroll_offset(offset);
+                set_to = Some(offset);
                 holding = true;
             }
         } else if let Some(offset) = anchor {
-            scroll = scroll.vertical_scroll_offset(offset);
+            set_to = Some(offset);
             holding = true;
         }
         let was_offset = saved_offset().unwrap_or(0.0);
@@ -733,7 +735,7 @@ impl PhotoSortApp {
             .and_then(|index| self.filtered.iter().position(|i| i == index));
         let selecting = self.library_selection_mode() && self.selection_ready();
         let mut marquee: Option<(egui::Rect, Vec<MediaId>)> = None;
-        let output = scroll.show_viewport(ui, |ui, viewport| {
+        let output = crate::ui::theme::show_at(ui, scroll, set_to, |ui, viewport| {
             let origin = ui.max_rect().min;
             ui.set_min_size(egui::vec2(width, total));
             // Tiles ease to the places a photo's new shape gave them.
@@ -747,7 +749,7 @@ impl PhotoSortApp {
             // or drags that photo; only empty space starts a rectangle.
             let background = ui.interact(
                 egui::Rect::from_min_size(origin + viewport.min.to_vec2(), viewport.size()),
-                egui::Id::new("organize-board-marquee"),
+                egui::Id::unique("organize-board-marquee"),
                 if selecting {
                     Sense::drag()
                 } else {
@@ -847,7 +849,7 @@ impl PhotoSortApp {
                         let section = &self.board.sections[*index];
                         let response = ui.interact(
                             rect,
-                            egui::Id::new(("organize-section", &section.path)),
+                            egui::Id::unique(("organize-section", &section.path)),
                             Sense::click(),
                         );
                         let count = section.range.len();
@@ -904,7 +906,7 @@ impl PhotoSortApp {
                             Some(path) => format!("Folder {path}"),
                         };
                         response.widget_info(|| {
-                            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name)
+                            egui::WidgetInfo::labeled(egui::Role::Button, true, &name)
                         });
                         let tip = "Click to select its photos";
                         // A person's folder shows their faces larger on hover.
@@ -1003,11 +1005,11 @@ impl PhotoSortApp {
             }
             looking
         });
-        self.library_offset = output.state.offset.y;
+        self.library_offset = output.state.clamped_offset().y;
         let looking = output.inner;
         // The photo at the top of the view once this frame's scrolling is
         // done, and how far below the top of the view its row starts.
-        let offset = output.state.offset.y;
+        let offset = output.state.clamped_offset().y;
         let top_photo = rows
             .iter()
             .zip(tops)
@@ -1039,7 +1041,7 @@ impl PhotoSortApp {
         // The board ending up anywhere but where the glide asked means you
         // scrolled it, which stops the glide; it stops on arriving too.
         if let Some((asked, target)) = glide {
-            if (output.state.offset.y - asked).abs() > 0.5 {
+            if (output.state.unclamped_offset().y - asked).abs() > 0.5 {
                 self.board.glide = None;
                 self.board.hold = None;
             } else if asked == target {
@@ -1048,7 +1050,11 @@ impl PhotoSortApp {
         }
         let (active, top) = looking;
         let path = |index: usize| self.board.sections[index].path.clone();
-        self.board_look_at(active.map(path), top.map(path), output.state.offset.y);
+        self.board_look_at(
+            active.map(path),
+            top.map(path),
+            output.state.clamped_offset().y,
+        );
         // The sidebar was drawn first, so it reveals the folder in the next
         // frame. Folded away with its popover closed, it reveals the folder
         // when it is next shown: asking for frames until then never ends.
