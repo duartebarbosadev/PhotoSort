@@ -560,6 +560,7 @@ fn a_folder_click_scrolls_the_board_to_it_and_the_sidebar_follows_your_scrolling
                 vec![
                     egui::Event::PointerMoved(over),
                     egui::Event::MouseWheel {
+                        source: egui::MouseWheelSource::Wheel,
                         phase: egui::TouchPhase::Move,
                         unit: egui::MouseWheelUnit::Point,
                         delta: egui::vec2(0.0, dy),

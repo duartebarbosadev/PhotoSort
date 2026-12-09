@@ -749,7 +749,7 @@ impl PhotoSortApp {
         // known from the frame before: a wrapping row cannot measure what it
         // holds in a scope of its own.
         let fits = |ui: &mut egui::Ui, key: &str| {
-            let id = egui::Id::new(("pick_bar_switch", key));
+            let id = egui::Id::unique(("pick_bar_switch", key));
             let width: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
             // A wrapping row's available width is the whole row's.
             let (at, right) = (ui.cursor().left(), ui.max_rect().right());
@@ -776,7 +776,7 @@ impl PhotoSortApp {
                         let selected = modes.iter().position(|m| *m == self.pick_modes.mode);
                         mode = segmented_on(
                             ui,
-                            ui.id().with("pick_mode"),
+                            ui.scope_id().with("pick_mode"),
                             &[
                                 segment(
                                     "Same subject",
@@ -800,7 +800,7 @@ impl PhotoSortApp {
                         let selected = people.iter().position(|p| *p == self.pick_modes.people);
                         filter = segmented_on(
                             ui,
-                            ui.id().with("pick_people"),
+                            ui.scope_id().with("pick_people"),
                             &[
                                 segment("All", "For going through everything, people or not."),
                                 segment(
@@ -828,7 +828,7 @@ impl PhotoSortApp {
                             .position(|o| *o == self.pick_modes.orientation);
                         orientation = segmented_on(
                             ui,
-                            ui.id().with("pick_orientation"),
+                            ui.scope_id().with("pick_orientation"),
                             &[
                                 segment(
                                     "All",

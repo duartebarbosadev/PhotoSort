@@ -556,7 +556,7 @@ impl PhotoSortApp {
         let one = question.count == 1;
         let mut answer = None;
         let mut cancel = false;
-        let response = modal(egui::Id::new("wanted_raw")).show(ctx, |ui| {
+        let response = modal(egui::Id::unique("wanted_raw")).show(ctx, |ui| {
             ui.set_max_width(440.0_f32.min((ctx.content_rect().width() - 60.0).max(180.0)));
             ui.heading(if one {
                 "Trash the RAW file you kept?"

@@ -253,7 +253,7 @@ impl PhotoSortApp {
             return 0.0;
         }
         let (id, default) = super::review::side_strip_panel(self.preferences.compact_strip);
-        egui::PanelState::load(ctx, egui::Id::new(id)).map_or(default, |p| p.size().x)
+        panel_state(ctx, id).map_or(default, |p| p.size().x)
     }
     /// Whether the navigator is a sidebar, this frame or the last; its top
     /// row then names the library folder.
@@ -261,11 +261,11 @@ impl PhotoSortApp {
         self.step == Step::Cull
             && self.navigator.enabled
             && ctx
-                .data(|d| d.get_temp::<u64>(egui::Id::new(SIDEBAR_FRAME)))
+                .data(|d| d.get_temp::<u64>(egui::Id::unique(SIDEBAR_FRAME)))
                 .is_some_and(|frame| frame.saturating_add(1) >= ctx.cumulative_frame_nr())
     }
     fn navigator_popup_id(&self) -> egui::Id {
-        egui::Id::new(("navigator_popup_open", &self.root))
+        egui::Id::unique(("navigator_popup_open", &self.root))
     }
     pub(super) fn navigator_popup_open(&self, ctx: &egui::Context) -> bool {
         ctx.data(|data| data.get_temp::<(bool, u64)>(self.navigator_popup_id()))
@@ -290,8 +290,9 @@ impl PhotoSortApp {
         let popup_state = self.navigator_popup_id();
         root.ctx().data_mut(|data| {
             data.remove::<(bool, u64)>(popup_state);
-            data.insert_temp(egui::Id::new(SIDEBAR_FRAME), frame);
+            data.insert_temp(egui::Id::unique(SIDEBAR_FRAME), frame);
         });
+        share_panel(root, "library_tree_panel");
         egui::Panel::left("library_tree_panel")
             .resizable(true)
             .show_separator_line(false)
@@ -316,7 +317,7 @@ impl PhotoSortApp {
         let frame = ui.ctx().cumulative_frame_nr();
         if ui
             .ctx()
-            .data(|d| d.get_temp::<u64>(egui::Id::new(SIDEBAR_FRAME)))
+            .data(|d| d.get_temp::<u64>(egui::Id::unique(SIDEBAR_FRAME)))
             == Some(frame)
         {
             return;
@@ -324,6 +325,7 @@ impl PhotoSortApp {
         if ui.available_width() - self.review_strip_width(ui.ctx()) >= INLINE_WIDTH {
             ui.ctx()
                 .data_mut(|data| data.remove::<(bool, u64)>(popup_state));
+            share_panel(ui, "library_tree_panel");
             egui::Panel::left("library_tree_panel")
                 .resizable(true)
                 .show_separator_line(false)
@@ -350,8 +352,9 @@ impl PhotoSortApp {
             let height = (ui.ctx().content_rect().height() - 180.).clamp(160., 420.);
             let response = ui.add(egui::Button::new(label).truncate());
             #[cfg(test)]
-            ui.ctx()
-                .data_mut(|d| d.insert_temp(egui::Id::new("test_navigator_toggle"), response.rect));
+            ui.ctx().data_mut(|d| {
+                d.insert_temp(egui::Id::unique("test_navigator_toggle"), response.rect)
+            });
             // Context menus use egui's single memory-owned popup slot. Keep
             // this enclosing browser independently open so they cannot evict it.
             let mut open = self.navigator_popup_open(ui.ctx());
@@ -376,7 +379,7 @@ impl PhotoSortApp {
     fn navigator_contents(&mut self, ui: &mut egui::Ui, height: f32) {
         // Only one presentation is rendered: inline panel or compact popup.
         ui.scope_builder(
-            egui::UiBuilder::new().id(egui::Id::new(("library_navigator", &self.root))),
+            egui::UiBuilder::new().scope_id(egui::Id::unique(("library_navigator", &self.root))),
             |ui| self.navigator_body(ui, height),
         );
     }
@@ -393,7 +396,7 @@ impl PhotoSortApp {
                 let current = mode == choice;
                 let text = caption(choice.title()).color(if current { INK } else { FAINT });
                 let response = ui.add(egui::Button::new(text).frame(false));
-                let response = named(response, egui::WidgetType::Button, choice.title());
+                let response = named(response, egui::Role::Button, choice.title());
                 if response.clicked() {
                     self.set_navigator_mode(choice);
                 }
@@ -415,7 +418,7 @@ impl PhotoSortApp {
                             .frame(false)
                             .min_size(egui::vec2(22.0, 20.0)),
                     );
-                    if named(response, egui::WidgetType::Button, name)
+                    if named(response, egui::Role::Button, name)
                         .on_hover_text(format!("{name} {} at the same level", mode.entry()))
                         .clicked()
                         && let Some((index, view)) = index.zip(view.as_ref())
@@ -475,7 +478,7 @@ impl PhotoSortApp {
                 .show_rows(ui, row_height, view.visible.len(), |ui, range| {
                     #[cfg(test)]
                     ui.ctx().data_mut(|d| {
-                        d.insert_temp(egui::Id::new("test_navigator_first_row"), range.start)
+                        d.insert_temp(egui::Id::unique("test_navigator_first_row"), range.start)
                     });
                     for row in range {
                         let i = view.visible[row];
@@ -545,7 +548,7 @@ impl PhotoSortApp {
                             #[cfg(test)]
                             ui.ctx().data_mut(|d| {
                                 d.insert_temp(
-                                    egui::Id::new(("test_navigator_node", &node.key)),
+                                    egui::Id::unique(("test_navigator_node", &node.key)),
                                     response.rect,
                                 )
                             });
@@ -606,11 +609,11 @@ impl PhotoSortApp {
             #[cfg(test)]
             ui.ctx().data_mut(|d| {
                 d.insert_temp(
-                    egui::Id::new("test_navigator_scroll"),
+                    egui::Id::unique("test_navigator_scroll"),
                     (
                         output.id,
                         output.inner_rect,
-                        output.state.offset.y,
+                        output.state.clamped_offset().y,
                         row_height,
                     ),
                 )

@@ -235,7 +235,7 @@ impl PhotoSortApp {
                             egui::pos2(x(*split), area.center().y),
                             egui::vec2(18.0, area.height()),
                         ),
-                        ui.id().with(("swipe-divider", i)),
+                        ui.scope_id().with(("swipe-divider", i)),
                         Sense::click_and_drag(),
                     )
                     .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
@@ -380,7 +380,8 @@ impl PhotoSortApp {
                 .anchor_size(at.center(), galley.size() + egui::vec2(14.0, 6.0));
             let response = ui.interact(
                 pill,
-                ui.id().with(("swipe-label", photo, swipe.solo.is_some())),
+                ui.scope_id()
+                    .with(("swipe-label", photo, swipe.solo.is_some())),
                 Sense::click(),
             );
             let fill = if on {
@@ -400,8 +401,7 @@ impl PhotoSortApp {
                 Some(photo) => format!("Show photo {} whole", photo + 1),
                 None => "Show every photo in slices".to_owned(),
             };
-            response
-                .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
             if response.on_hover_text(&name).clicked() {
                 *picked = Some(photo);
             }
@@ -474,7 +474,7 @@ impl PhotoSortApp {
         } else {
             "Swipe compare: drag the dividers"
         };
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, text));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Unknown, true, text));
     }
     /// Whether D acts on `id`, which lights its label: the photo clicked or
     /// picked by number, otherwise every compared selected photo, as the
@@ -527,7 +527,7 @@ impl PhotoSortApp {
         let viewport = [content.width(), content.height()];
         let preview = texture
             .as_ref()
-            .map(|t| [t.size()[0] as u32, t.size()[1] as u32]);
+            .map(|t| [t.resolution()[0] as u32, t.resolution()[1] as u32]);
         // As in `photo_canvas`: only a size read from metadata can show the
         // preview is complete, and 1:1 always loads the source pixels.
         let known_size = self
@@ -585,7 +585,7 @@ impl PhotoSortApp {
                     );
                     ui.interact(
                         text.intersect(slice),
-                        ui.id().with(("swipe-detail-error", photo)),
+                        ui.scope_id().with(("swipe-detail-error", photo)),
                         Sense::hover(),
                     )
                     .on_hover_text(error);
@@ -651,7 +651,7 @@ impl PhotoSortApp {
             .or_else(|| {
                 self.texture(id, true)
                     .or_else(|| self.texture(id, false))
-                    .map(|t| [t.size()[0] as u32, t.size()[1] as u32])
+                    .map(|t| [t.resolution()[0] as u32, t.resolution()[1] as u32])
             })
     }
 }

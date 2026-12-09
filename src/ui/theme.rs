@@ -113,16 +113,12 @@ pub(super) fn icon_button(ui: &mut egui::Ui, icon: &str, tooltip: &str) -> egui:
         .on_hover_text(tooltip);
     let name = tooltip.lines().next().unwrap_or(tooltip).to_owned();
     let enabled = response.enabled();
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, &name));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &name));
     response
 }
 /// Gives an icon-only control a readable accessible name, so assistive
 /// technology never reads the icon font's private-use glyph.
-pub(super) fn named(
-    response: egui::Response,
-    kind: egui::WidgetType,
-    name: &str,
-) -> egui::Response {
+pub(super) fn named(response: egui::Response, kind: egui::Role, name: &str) -> egui::Response {
     let enabled = response.enabled();
     response.widget_info(|| egui::WidgetInfo::labeled(kind, enabled, name));
     response
@@ -153,9 +149,8 @@ pub(super) fn icon_text_button_min(
             .selected(selected)
             .min_size(egui::vec2(min_width, 0.0)),
     );
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Button, enabled, selected, text)
-    });
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, selected, text));
     response
 }
 
@@ -177,6 +172,53 @@ pub(super) fn modal(id: egui::Id) -> egui::Modal {
                     color: Color32::from_black_alpha(110),
                 }),
         )
+}
+
+/// egui keeps a panel's size under the ui that shows it, and some panels
+/// here are shown from the window on most frames but from inside the page
+/// on others. Called just before showing panel `salt` in `ui`: the panel
+/// opens at the size it last had, whichever ui showed it then, and
+/// [`panel_state`] finds that size.
+/// Shows `scroll`, moved to `offset` when the app moves the view itself. The
+/// bounce past the ends is off for that frame: egui checks an offset against
+/// where last frame's content ended, so one past it, for content that grew
+/// this frame, would spring back and drift as if scrolled past the end.
+pub(super) fn show_at<R>(
+    ui: &mut egui::Ui,
+    scroll: egui::ScrollArea,
+    offset: Option<f32>,
+    add: impl FnOnce(&mut egui::Ui, egui::Rect) -> R,
+) -> egui::scroll_area::ScrollAreaOutput<R> {
+    let Some(offset) = offset else {
+        return scroll.show_viewport(ui, add);
+    };
+    let bounce = ui.spacing().scroll.kinetic.rubber_band;
+    ui.spacing_mut().scroll.kinetic.rubber_band = false;
+    let output = scroll.vertical_scroll_offset(offset).show_viewport(ui, add);
+    ui.spacing_mut().scroll.kinetic.rubber_band = bounce;
+    output
+}
+
+pub(super) fn share_panel(ui: &egui::Ui, salt: &'static str) {
+    let last_shown = egui::Id::unique(("panel_shown_in", salt));
+    let here = ui.scope_id().with(salt);
+    ui.ctx().data_mut(|d| {
+        if let Some(last) = d.get_temp::<egui::Id>(last_shown)
+            && last != here
+            && let Some(state) = d.get_persisted::<egui::PanelState>(last)
+        {
+            d.insert_persisted(here, state);
+        }
+        d.insert_temp(last_shown, here);
+    });
+}
+
+/// Panel `salt` as it was last shown, see [`share_panel`].
+pub(super) fn panel_state(ctx: &egui::Context, salt: &'static str) -> Option<egui::PanelState> {
+    ctx.data_mut(|d| {
+        let last = d.get_temp::<egui::Id>(egui::Id::unique(("panel_shown_in", salt)))?;
+        d.get_persisted(last)
+    })
 }
 
 /// A floating toolbar: a raised rounded panel centred in the row. It keeps
@@ -271,9 +313,8 @@ impl egui::Widget for Switch<'_> {
         let on = *self.on;
         let enabled = ui.is_enabled();
         let label = self.label.clone();
-        response.widget_info(|| {
-            egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, on, &label)
-        });
+        response
+            .widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, on, &label));
         if ui.is_rect_visible(rect) {
             let t = ui.ctx().animate_bool_responsive(response.id, on);
             let track_rect = egui::Rect::from_min_size(
@@ -400,7 +441,7 @@ pub(super) fn segmented_on(
         let is_selected = selected == Some(index);
         let name = segment.name.clone();
         response.widget_info(|| {
-            egui::WidgetInfo::selected(egui::WidgetType::Button, true, is_selected, &name)
+            egui::WidgetInfo::selected(egui::Role::Button, true, is_selected, &name)
         });
         let response = match &segment.hover {
             Some(hover) => response.on_hover_text(hover),
@@ -642,7 +683,7 @@ fn install_style(ctx: &egui::Context) {
     // Text fields sit inset: darker than the controls around them.
     visuals.extreme_bg_color = BG;
     visuals.faint_bg_color = CARD;
-    visuals.code_bg_color = CARD;
+    visuals.code.bg_color = CARD;
     visuals.override_text_color = Some(INK);
     visuals.hyperlink_color = ACCENT;
     visuals.selection.bg_fill = ACCENT_SOFT;
@@ -651,7 +692,7 @@ fn install_style(ctx: &egui::Context) {
     visuals.error_fg_color = RED;
     visuals.handle_shape = egui::style::HandleShape::Circle;
     visuals.slider_trailing_fill = true;
-    visuals.striped = false;
+    visuals.grid.striped = false;
     let radius = CornerRadius::same(R_CONTROL);
     let w = &mut visuals.widgets;
     w.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
@@ -814,7 +855,7 @@ mod tests {
     fn floating_bar_keeps_its_left_edge_when_content_narrows() {
         let ctx = egui::Context::default();
         install(&ctx);
-        let id = egui::Id::new("bar");
+        let id = egui::Id::unique("bar");
         let first = |labels: &[&str]| {
             let mut rect = egui::Rect::NOTHING;
             let _ = ctx.run_test(

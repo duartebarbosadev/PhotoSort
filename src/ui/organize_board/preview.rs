@@ -47,7 +47,7 @@ impl PhotoSortApp {
             egui::pos2(board.right() - width, board.top()),
             egui::vec2(width, board.height()),
         );
-        egui::Area::new(egui::Id::new("organize-preview-overlay"))
+        egui::Area::new(egui::Id::unique("organize-preview-overlay"))
             .order(egui::Order::Middle)
             .fixed_pos(rect.min)
             .show(ctx, |ui| {
@@ -96,7 +96,7 @@ impl PhotoSortApp {
                 .selected(open)
                 .min_size(egui::vec2(28.0, 0.0)),
             ),
-            egui::WidgetType::Button,
+            egui::Role::Button,
             name,
         )
         .on_hover_text(name);
@@ -115,7 +115,7 @@ impl PhotoSortApp {
         let background = self.selection_compared().then(|| {
             ui.interact(
                 ui.max_rect(),
-                ui.id().with("preview-background"),
+                ui.scope_id().with("preview-background"),
                 Sense::click(),
             )
         });
@@ -252,7 +252,7 @@ impl PhotoSortApp {
         // panel, so it never widens it over the board. The photo leaves room
         // for the rows it took in the last frame.
         let narrow = ui.available_width() < 560.0;
-        let bar_id = egui::Id::new(("organize_bar", narrow));
+        let bar_id = egui::Id::unique(("organize_bar", narrow));
         let controls = ui
             .data(|d| d.get_temp::<f32>(bar_id.with("height")))
             .unwrap_or(if narrow { 96.0 } else { 52.0 });
@@ -397,14 +397,13 @@ impl PhotoSortApp {
     ) {
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
         let name = self.shown_name(&self.media[self.index[&id]]);
-        response.widget_info(|| {
-            egui::WidgetInfo::selected(egui::WidgetType::Button, true, active, &name)
-        });
+        response
+            .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, active, &name));
         let painter = ui.painter();
         painter.rect_filled(rect, R_CONTROL, CARD);
         if let Some(texture) = self.texture(id, false) {
             // The whole photo, fitted inside the square.
-            let image = texture.size_vec2();
+            let image = texture.resolution_vec2();
             let scale = ((size - 4.0) / image.x.max(1.0)).min((size - 4.0) / image.y.max(1.0));
             let shown = egui::Rect::from_center_size(rect.center(), image * scale);
             painter.image(

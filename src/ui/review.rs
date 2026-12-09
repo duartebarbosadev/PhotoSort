@@ -223,6 +223,7 @@ impl PhotoSortApp {
         if side_strip {
             let rows = self.preferences.compact_strip;
             let (id, default) = side_strip_panel(rows);
+            share_panel(ui, id);
             egui::Panel::left(id)
                 .resizable(true)
                 .default_size(default)
@@ -245,7 +246,7 @@ impl PhotoSortApp {
         // The floating bar's height as last drawn: in a narrow panel its
         // controls can wrap to another row. Beside a grid it is one row
         // until the panel is too narrow for that.
-        let bar_key = egui::Id::new(("review_bar_height", shape));
+        let bar_key = egui::Id::unique(("review_bar_height", shape));
         let controls_height = ui.data(|d| d.get_temp::<f32>(bar_key)).unwrap_or(
             match (compact && !beside_grid, short) {
                 (true, true) => 80.0,
@@ -317,7 +318,7 @@ impl PhotoSortApp {
         } else {
             ((height - ROW_GAP * (rows - 1) as f32) / rows as f32).max(100.0)
         };
-        let focus_key = egui::Id::new("inspection_focus_layout");
+        let focus_key = egui::Id::unique("inspection_focus_layout");
         let focus_layout = (
             self.focused_slot,
             columns,
@@ -335,7 +336,7 @@ impl PhotoSortApp {
                     ui.cursor().min,
                     egui::vec2(ui.available_width(), height),
                 ),
-                ui.id().with("comparison-background"),
+                ui.scope_id().with("comparison-background"),
                 Sense::click(),
             )
         });
@@ -416,12 +417,12 @@ impl PhotoSortApp {
         // or the zoom slider apart from Fit. The bar keeps a width per number
         // of rows, so neither a first frame of one long row nor a window made
         // narrower leaves it wider than its rows.
-        let groups_key = egui::Id::new(("review_bar_groups", shape));
+        let groups_key = egui::Id::unique(("review_bar_groups", shape));
         let rows = ui.data(|d| {
             d.get_temp::<(Vec<f32>, Vec<f32>)>(groups_key)
                 .map_or(0, |(_, rows)| rows.len())
         });
-        floating_bar(ui, egui::Id::new(("review_bar", shape, rows)), |ui| {
+        floating_bar(ui, egui::Id::unique(("review_bar", shape, rows)), |ui| {
             use egui_phosphor::regular as icon;
             let mut groups = BarGroups::new(ui, groups_key);
             const NAVIGATION: &str = "Hold Ctrl or Cmd to include marked photos";
@@ -479,7 +480,7 @@ impl PhotoSortApp {
                     );
                     if named(
                         ui.add(decision_button(side, keep)),
-                        egui::WidgetType::Button,
+                        egui::Role::Button,
                         &name,
                     )
                     .on_hover_text(super::review_card::keep_text(kept, side))
@@ -585,7 +586,7 @@ impl PhotoSortApp {
                     }))
                     .frame(false),
                 ),
-                egui::WidgetType::Button,
+                egui::Role::Button,
                 &name,
             )
             .on_hover_text(if rating == star {
@@ -675,7 +676,7 @@ impl PhotoSortApp {
                             .logarithmic(true)
                             .show_value(false),
                     ),
-                    egui::WidgetType::Slider,
+                    egui::Role::Slider,
                     "Zoom",
                 )
                 .on_hover_text("Zoom")
@@ -731,7 +732,7 @@ impl PhotoSortApp {
         const HEIGHT: f32 = 56.0;
         let name = if self.strip_names() { STRIP_NAME } else { 0.0 };
         let stride = WIDTH + ui.spacing().item_spacing.x;
-        let selection_key = egui::Id::new("filmstrip_selection");
+        let selection_key = egui::Id::unique("filmstrip_selection");
         let previous = ui.data(|data| data.get_temp::<MediaId>(selection_key));
         let follow = previous != self.active;
         if let Some(active) = self.active {
@@ -827,23 +828,22 @@ impl PhotoSortApp {
         let gap = if image.is_none() { 2.0 } else { spacing.y };
         let stride_x = cell.x + spacing.x;
         let lines = self.photo_lines(ui.ctx(), columns, cell.y, gap, super::library::SET_HEADER);
-        let selection_key = egui::Id::new("side_strip_selection");
+        let selection_key = egui::Id::unique("side_strip_selection");
         let previous = ui.data(|data| data.get_temp::<MediaId>(selection_key));
         let follow = previous != self.active;
         if let Some(active) = self.active {
             ui.data_mut(|data| data.insert_temp(selection_key, active));
         }
-        let mut scroll = egui::ScrollArea::vertical()
+        let scroll = egui::ScrollArea::vertical()
             .id_salt(("review_side_strip", compact, names))
             .auto_shrink([false, false]);
         // A folder clicked in the navigator comes to the top of the strip;
         // the photo under review stays.
-        let mut folder = false;
-        if let Some(position) = self.take_folder_scroll() {
-            scroll = scroll.vertical_scroll_offset(lines.section_top(position));
-            folder = true;
-        }
-        let output = scroll.show_viewport(ui, |ui, viewport| {
+        let set_to = self
+            .take_folder_scroll()
+            .map(|position| lines.section_top(position));
+        let folder = set_to.is_some();
+        let output = crate::ui::theme::show_at(ui, scroll, set_to, |ui, viewport| {
             let origin = ui.max_rect().min;
             let at = |position: usize| {
                 egui::Rect::from_min_size(
@@ -957,12 +957,12 @@ impl PhotoSortApp {
         }
         let sense = if go { Sense::click() } else { Sense::hover() };
         let response = ui
-            .interact(chip, ui.id().with(("group-chip", id)), sense)
+            .interact(chip, ui.scope_id().with(("group-chip", id)), sense)
             .on_hover_text(hover);
         let kind = if go {
-            egui::WidgetType::Button
+            egui::Role::Button
         } else {
-            egui::WidgetType::Label
+            egui::Role::Label
         };
         response.widget_info(|| egui::WidgetInfo::labeled(kind, true, &text));
         let painter = ui.painter();
@@ -999,7 +999,7 @@ impl PhotoSortApp {
         type Groups = std::sync::Weak<HashMap<MediaId, usize>>;
         let same_groups =
             |groups: &Groups| std::ptr::eq(groups.as_ptr(), Arc::as_ptr(&self.cull_groups));
-        let at = egui::Id::new("group_standing_members");
+        let at = egui::Id::unique("group_standing_members");
         let cached = ctx.data(|d| d.get_temp::<(usize, Groups, Arc<Vec<MediaId>>)>(at));
         let members = match cached {
             Some((for_group, groups, members)) if for_group == group && same_groups(&groups) => {
@@ -1026,7 +1026,7 @@ impl PhotoSortApp {
                 .map_or(u64::MAX, |a| a.score.to_bits());
             (hash.rotate_left(5) ^ score).wrapping_mul(0x5851_f42d_4c95_7f2d)
         });
-        let at = egui::Id::new("group_standing_rank");
+        let at = egui::Id::unique("group_standing_rank");
         let rank = match ctx.data(|d| d.get_temp::<((MediaId, usize, u64), Groups, usize)>(at)) {
             Some((key, groups, rank)) if key == (id, group, scores) && same_groups(&groups) => rank,
             _ => {
@@ -1036,7 +1036,7 @@ impl PhotoSortApp {
                 rank
             }
         };
-        let at = egui::Id::new("group_standing_best_shown");
+        let at = egui::Id::unique("group_standing_best_shown");
         let key = (
             best,
             self.filtered.len(),
@@ -1139,7 +1139,7 @@ impl PhotoSortApp {
         };
         self.canvas_drag.begin_frame(
             ui.ctx(),
-            egui::Id::new(("review-pan", self.step, self.comparison_ids())),
+            egui::Id::unique(("review-pan", self.step, self.comparison_ids())),
         );
         let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
         if !ui.is_rect_visible(rect) {
@@ -1225,7 +1225,7 @@ impl PhotoSortApp {
             .or_else(|| {
                 texture
                     .as_ref()
-                    .map(|t| [t.size()[0] as u32, t.size()[1] as u32])
+                    .map(|t| [t.resolution()[0] as u32, t.resolution()[1] as u32])
             });
         let mut detail = false;
         if let Some(source) = source {
@@ -1260,7 +1260,7 @@ impl PhotoSortApp {
             }
             let preview = texture
                 .as_ref()
-                .map(|t| [t.size()[0] as u32, t.size()[1] as u32]);
+                .map(|t| [t.resolution()[0] as u32, t.resolution()[1] as u32]);
             // Only a size read from metadata can show the preview is complete;
             // the texture fallback above would always look complete. 1:1 is an
             // explicit request for source pixels and always loads them.
@@ -1414,7 +1414,7 @@ impl PhotoSortApp {
         let pixels = texture.is_some() || detail;
         response.widget_info(|| {
             egui::WidgetInfo::selected(
-                egui::WidgetType::Button,
+                egui::Role::Button,
                 true,
                 self.focused_slot == slot,
                 format!(
@@ -1506,7 +1506,7 @@ impl PhotoSortApp {
             );
             ui.interact(
                 area,
-                ui.id().with(("image-warning", id)),
+                ui.scope_id().with(("image-warning", id)),
                 egui::Sense::hover(),
             )
             .on_hover_text(warning);
@@ -1547,8 +1547,12 @@ impl PhotoSortApp {
                     self.delete_keep_why(id)
                 };
                 if let Some(why) = why {
-                    ui.interact(badge, ui.id().with(("suggested", slot)), Sense::hover())
-                        .on_hover_text(why);
+                    ui.interact(
+                        badge,
+                        ui.scope_id().with(("suggested", slot)),
+                        Sense::hover(),
+                    )
+                    .on_hover_text(why);
                 }
             }
         } else if pixels && d.rejected {
@@ -2215,7 +2219,7 @@ impl PhotoSortApp {
                     origin + egui::vec2(size.x * f32::from(star - 1), 0.0),
                     size,
                 );
-                let id = ui.id().with(("slot-star", id, star));
+                let id = ui.scope_id().with(("slot-star", id, star));
                 (star, ui.interact(rect, id, Sense::click()))
             })
             .collect();
@@ -2241,8 +2245,7 @@ impl PhotoSortApp {
             } else {
                 format!("Rate {star}")
             };
-            response
-                .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
             if response.on_hover_text(&label).clicked() {
                 self.rating(id, if rating == star { 0 } else { star });
             }

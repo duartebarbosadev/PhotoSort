@@ -390,7 +390,7 @@ impl PhotoSortApp {
         };
         let response = ui.add_enabled(enabled && (undo || acceptable), button);
         let response = if short && !undo {
-            named(response, egui::WidgetType::Button, "Accept all suggestions")
+            named(response, egui::Role::Button, "Accept all suggestions")
                 .on_hover_text("Accept all suggestions · Shift+A")
         } else {
             response.on_hover_text(key)
@@ -436,7 +436,7 @@ impl PhotoSortApp {
         if folded {
             super::top_bar::overflow_popover(
                 ui,
-                egui::Id::new("bar_photo_size"),
+                egui::Id::unique("bar_photo_size"),
                 "Photo size",
                 |ui| {
                     ui.horizontal(|ui| self.size_slider(ui));
@@ -689,21 +689,22 @@ pub(super) fn card_tile(aspects: &[f32]) -> super::photo_rows::Tile {
 impl PhotoSortApp {
     /// The grids' scroll area. It restores a saved offset, or follows the
     /// current card whenever it changes, as Review's strip follows its photo.
-    /// `span` gives a card's top and height in the scrolled content.
+    /// `span` gives a card's top and height in the scrolled content. The
+    /// offset is where to move the view, if anywhere.
     fn card_scroll(
         &mut self,
         ui: &egui::Ui,
         salt: &str,
         current: Option<usize>,
         span: impl Fn(usize) -> (f32, f32),
-    ) -> egui::ScrollArea {
-        let mut scroll = egui::ScrollArea::vertical()
+    ) -> (egui::ScrollArea, Option<f32>) {
+        let scroll = egui::ScrollArea::vertical()
             .id_salt(("card_grid", salt))
             .auto_shrink([false, false]);
         if let Some(offset) = self.library_restore_offset.take() {
-            return scroll.vertical_scroll_offset(offset);
+            return (scroll, Some(offset));
         }
-        let key = egui::Id::new(("card_grid_current", salt));
+        let key = egui::Id::unique(("card_grid_current", salt));
         let previous = ui.data(|d| d.get_temp::<Option<usize>>(key));
         ui.data_mut(|d| d.insert_temp(key, current));
         if previous != Some(current)
@@ -714,15 +715,17 @@ impl PhotoSortApp {
                 ui.ctx(),
                 ui.make_persistent_id(egui::IdSalt::new(("card_grid", salt))),
             )
-            .map_or(0.0, |state| state.offset.y);
+            .map_or(0.0, |state| state.clamped_offset().y);
             if top < offset {
-                scroll = scroll.vertical_scroll_offset(top);
+                return (scroll, Some(top));
             } else if top + height > offset + ui.available_height() {
-                scroll =
-                    scroll.vertical_scroll_offset((top + height - ui.available_height()).max(0.0));
+                return (
+                    scroll,
+                    Some((top + height - ui.available_height()).max(0.0)),
+                );
             }
         }
-        scroll
+        (scroll, None)
     }
 
     /// A virtualized grid of review cards in sections, each under a header
@@ -829,7 +832,7 @@ impl PhotoSortApp {
         }
         grid.lay_out(width, target, captions, gap);
 
-        let scroll = self.card_scroll(ui, salt, current, |position| {
+        let (scroll, set_to) = self.card_scroll(ui, salt, current, |position| {
             grid.spans.get(position).copied().unwrap_or((0.0, 0.0))
         });
         let mut clicked = None;
@@ -842,7 +845,7 @@ impl PhotoSortApp {
         let still = ui.style().animation_time == 0.0;
         let dt = ui.input(|i| i.stable_dt);
         let frame = ui.ctx().cumulative_frame_nr();
-        let output = scroll.show_viewport(ui, |ui, viewport| {
+        let output = crate::ui::theme::show_at(ui, scroll, set_to, |ui, viewport| {
             ui.set_min_height(grid.height);
             let origin = ui.max_rect().min;
             grid.reflow.begin(&reflow_key, frame, 0.0, dt, still);
@@ -852,7 +855,11 @@ impl PhotoSortApp {
                 origin + egui::vec2(width, viewport.max.y),
             );
             if ui
-                .interact(background, ui.id().with("grid_background"), Sense::click())
+                .interact(
+                    background,
+                    ui.scope_id().with("grid_background"),
+                    Sense::click(),
+                )
                 .clicked()
             {
                 clicked = Some(GridClick::Background);
@@ -926,7 +933,7 @@ impl PhotoSortApp {
                 ui.ctx().request_repaint();
             }
         });
-        self.library_offset = output.state.offset.y;
+        self.library_offset = output.state.clamped_offset().y;
         self.grids.rows = grid;
         clicked
     }
@@ -942,7 +949,7 @@ impl PhotoSortApp {
         aspects: &[f32],
     ) -> Option<CardEvent> {
         let mut event = None;
-        let response = ui.interact(rect, ui.id().with("card"), Sense::click());
+        let response = ui.interact(rect, ui.scope_id().with("card"), Sense::click());
         let photos = card
             .photos
             .iter()
@@ -951,7 +958,7 @@ impl PhotoSortApp {
             .join(" and ");
         response.widget_info(|| {
             egui::WidgetInfo::labeled(
-                egui::WidgetType::Button,
+                egui::Role::Button,
                 true,
                 if card.title.is_empty() {
                     photos.clone()
@@ -1003,14 +1010,10 @@ impl PhotoSortApp {
                     egui::vec2(glyph.size().x + 10.0, HEADER + 4.0),
                 );
                 let response = ui
-                    .interact(rect, ui.id().with(("button", index)), Sense::click())
+                    .interact(rect, ui.scope_id().with(("button", index)), Sense::click())
                     .on_hover_text(&button.hover);
                 response.widget_info(|| {
-                    egui::WidgetInfo::labeled(
-                        egui::WidgetType::Button,
-                        button.enabled,
-                        &button.hover,
-                    )
+                    egui::WidgetInfo::labeled(egui::Role::Button, button.enabled, &button.hover)
                 });
                 if button.enabled && response.hovered() {
                     painter.rect_filled(rect, R_CONTROL, ACCENT_SOFT);
@@ -1126,7 +1129,7 @@ impl PhotoSortApp {
                 (None, true) => None,
             };
             if let Some(hover) = hover {
-                ui.interact(title_rect, ui.id().with("title"), Sense::hover())
+                ui.interact(title_rect, ui.scope_id().with("title"), Sense::hover())
                     .on_hover_text(hover);
             }
         }
@@ -1155,10 +1158,10 @@ impl PhotoSortApp {
             left = slot.right() + PHOTO_GAP;
             last = Some(slot);
             let (pill, mark) = self.card_photo(ui, &painter, slot, fill, photo);
-            let response = ui.interact(slot, ui.id().with(("photo", side)), Sense::click());
+            let response = ui.interact(slot, ui.scope_id().with(("photo", side)), Sense::click());
             response.widget_info(|| {
                 egui::WidgetInfo::labeled(
-                    egui::WidgetType::Button,
+                    egui::Role::Button,
                     true,
                     format!(
                         "Photo {}: {} · {}",
@@ -1201,17 +1204,19 @@ impl PhotoSortApp {
                 }
             }
             if let (Some(mark), Some(hover)) = (mark, &photo.suggested_hover) {
-                ui.interact(mark, ui.id().with(("suggested", side)), Sense::hover())
-                    .on_hover_text(hover);
+                ui.interact(
+                    mark,
+                    ui.scope_id().with(("suggested", side)),
+                    Sense::hover(),
+                )
+                .on_hover_text(hover);
             }
             if let Some(hover) = &photo.toggle {
                 let response = ui
-                    .interact(pill, ui.id().with(("pill", side)), Sense::click())
+                    .interact(pill, ui.scope_id().with(("pill", side)), Sense::click())
                     .on_hover_text(hover)
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
-                response.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::Button, true, hover)
-                });
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, hover));
                 if response.hovered() {
                     painter.rect_stroke(
                         pill.expand(1.0),
@@ -1259,7 +1264,7 @@ impl PhotoSortApp {
                     .map(|f| f.text.as_str())
                     .collect::<Vec<_>>()
                     .join(" · ");
-                ui.interact(rect, ui.id().with(("facts", side)), Sense::hover())
+                ui.interact(rect, ui.scope_id().with(("facts", side)), Sense::hover())
                     .on_hover_text(full);
             }
             if layout.captions && !photo.caption.is_empty() {
@@ -1341,7 +1346,7 @@ impl PhotoSortApp {
         }
         let trash = ui
             .ctx()
-            .animate_bool_responsive(ui.id().with(("trash", id, photo.turns)), photo.trash);
+            .animate_bool_responsive(ui.scope_id().with(("trash", id, photo.turns)), photo.trash);
         if let Some(texture) = texture {
             let drawn = paint_image_tinted(
                 ui,
@@ -1380,7 +1385,7 @@ impl PhotoSortApp {
         // A staged turn is edged in green, as Trash is in red: a page of
         // cards shows at a glance which photos Apply will turn.
         let turn = ui.ctx().animate_bool_responsive(
-            ui.id().with(("turn", id, photo.turns)),
+            ui.scope_id().with(("turn", id, photo.turns)),
             matches!(photo.badge, Badge::Turn(_)),
         );
         if turn > 0.0 {
@@ -1525,7 +1530,7 @@ fn undo_link(
     };
     let link = align.anchor_size(at, size);
     let mut response = ui
-        .interact(link, ui.id().with("undo"), Sense::click())
+        .interact(link, ui.scope_id().with("undo"), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     if style == LinkStyle::Arrow {
         response = response.on_hover_text(if hover.is_empty() {
@@ -1536,7 +1541,7 @@ fn undo_link(
     } else if !hover.is_empty() {
         response = response.on_hover_text(hover);
     }
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     if filled {
         let fill = if response.hovered() {
             ACCENT.gamma_multiply(0.85)
@@ -1717,7 +1722,7 @@ impl PhotoSortApp {
                 egui::Slider::new(&mut value, crate::core::preferences::PHOTO_SIZES)
                     .show_value(false),
             ),
-            egui::WidgetType::Slider,
+            egui::Role::Slider,
             "Photo size",
         )
         .on_hover_text("Photo size");
@@ -1753,7 +1758,9 @@ pub(super) fn panel_layout(
     width: &mut Option<f32>,
 ) -> PanelLayout {
     let area = ui.available_rect_before_wrap();
-    let slide = ui.ctx().animate_bool_responsive(egui::Id::new(salt), shown);
+    let slide = ui
+        .ctx()
+        .animate_bool_responsive(egui::Id::unique(salt), shown);
     let widest = (area.width() - 460.0).max(360.0);
     let panel = width.unwrap_or(area.width() * 0.45).clamp(360.0, widest);
     *width = Some(panel);
@@ -1806,7 +1813,7 @@ pub(super) fn side_panel(
         rect.top()..=rect.bottom(),
     );
     let response = ui
-        .interact(handle, egui::Id::new((salt, "resize")), Sense::drag())
+        .interact(handle, egui::Id::unique((salt, "resize")), Sense::drag())
         .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
     response.dragged().then(|| width - response.drag_delta().x)
 }

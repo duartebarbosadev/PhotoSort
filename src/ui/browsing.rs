@@ -452,7 +452,7 @@ impl PhotoSortApp {
         // This parent owns its transient state so nested rating/folder
         // ComboBoxes can use egui's normal popup state independently.
         egui::Popup::from_response(&response)
-            .id(egui::Id::new("compact_browse_filters"))
+            .id(egui::Id::unique("compact_browse_filters"))
             .open_bool(&mut open)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .width(width)
@@ -777,8 +777,7 @@ fn header_toggle(ui: &mut egui::Ui, glyph: &str, on: bool, hover: &str) -> egui:
         )
         .on_hover_text(hover);
     let enabled = response.enabled();
-    response
-        .widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, enabled, on, hover));
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, hover));
     response
 }
 

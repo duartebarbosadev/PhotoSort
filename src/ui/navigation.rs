@@ -88,11 +88,11 @@ impl PhotoSortApp {
                 )
             };
             let response = ui
-                .interact(rect, egui::Id::new(("step-tab", *step)), Sense::click())
+                .interact(rect, egui::Id::unique(("step-tab", *step)), Sense::click())
                 .on_hover_text(tip);
             let name = step.title();
             response.widget_info(|| {
-                egui::WidgetInfo::selected(egui::WidgetType::Button, enabled, active, name)
+                egui::WidgetInfo::selected(egui::Role::Button, enabled, active, name)
             });
             let ctx = ui.ctx();
             let hover = ctx.animate_bool_with_time(
@@ -127,7 +127,7 @@ impl PhotoSortApp {
         let mut pill = None;
         if let Some(&(_, rect, ..)) = tabs.iter().find(|t| t.2) {
             let ctx = ui.ctx();
-            let id = egui::Id::new("step-indicator");
+            let id = egui::Id::unique("step-indicator");
             let left = ctx.animate_value_with_time(id.with("left"), rect.left(), time);
             let right = ctx.animate_value_with_time(id.with("right"), rect.right(), time);
             let slid = egui::Rect::from_x_y_ranges(left..=right, rect.y_range());
@@ -485,7 +485,7 @@ impl PhotoSortApp {
         } else {
             button.on_hover_text("Keyboard shortcuts")
         };
-        if named(button, egui::WidgetType::Button, "Keyboard shortcuts").clicked() {
+        if named(button, egui::Role::Button, "Keyboard shortcuts").clicked() {
             self.help = true;
         }
     }
@@ -715,7 +715,7 @@ impl PhotoSortApp {
         let mut query = self.query.clone();
         let response = ui.add(
             egui::TextEdit::singleline(&mut query)
-                .id(egui::Id::new("library_search"))
+                .id(egui::Id::unique("library_search"))
                 .hint_text(format!(
                     "{}  Search",
                     egui_phosphor::regular::MAGNIFYING_GLASS
@@ -778,7 +778,7 @@ impl PhotoSortApp {
                     let enabled = open.enabled();
                     open.widget_info(|| {
                         egui::WidgetInfo::labeled(
-                            egui::WidgetType::Button,
+                            egui::Role::Button,
                             enabled,
                             "Open a photo folder",
                         )
@@ -814,11 +814,7 @@ impl PhotoSortApp {
                                     .on_hover_text(crate::core::text::shown(&path));
                                 let enabled = row.enabled();
                                 row.widget_info(|| {
-                                    egui::WidgetInfo::labeled(
-                                        egui::WidgetType::Button,
-                                        enabled,
-                                        &name,
-                                    )
+                                    egui::WidgetInfo::labeled(egui::Role::Button, enabled, &name)
                                 });
                                 if row.clicked() {
                                     self.open(path);
@@ -948,7 +944,7 @@ fn draw_piece(ui: &mut egui::Ui, piece: &Piece) -> Option<Act> {
             hover,
         } => {
             let response = ui.label(RichText::new(*glyph).size(FOOTER_GLYPH).color(*color));
-            hovered(named(response, egui::WidgetType::Label, name), hover);
+            hovered(named(response, egui::Role::Label, name), hover);
         }
         Piece::Button {
             text,
@@ -957,7 +953,7 @@ fn draw_piece(ui: &mut egui::Ui, piece: &Piece) -> Option<Act> {
             hover,
         } => {
             let response = ui.add(egui::Button::new(RichText::new(text).small()));
-            if named(response, egui::WidgetType::Button, name)
+            if named(response, egui::Role::Button, name)
                 .on_hover_text(hover)
                 .clicked()
             {
@@ -975,7 +971,7 @@ fn draw_piece(ui: &mut egui::Ui, piece: &Piece) -> Option<Act> {
                     .frame(false)
                     .min_size(egui::vec2(FOOTER_ICON_BUTTON, FOOTER_ICON_BUTTON)),
             );
-            if named(response, egui::WidgetType::Button, name)
+            if named(response, egui::Role::Button, name)
                 .on_hover_text(hover)
                 .clicked()
             {
@@ -1298,7 +1294,7 @@ mod step_bar_tests {
             .collect()
     }
     fn indicator(ctx: &egui::Context) -> egui::Rect {
-        ctx.data(|d| d.get_temp(egui::Id::new("step-indicator")))
+        ctx.data(|d| d.get_temp(egui::Id::unique("step-indicator")))
             .expect("the step bar paints its indicator")
     }
     #[test]

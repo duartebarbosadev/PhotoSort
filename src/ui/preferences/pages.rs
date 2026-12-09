@@ -126,9 +126,7 @@ fn nav_item(
 ) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 32.0), egui::Sense::click());
     let title = section.title();
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Button, true, selected, title)
-    });
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, title));
     let response = match (compact, pending) {
         (true, true) => response.on_hover_text(format!("{title} · unsaved changes")),
         (true, false) => response.on_hover_text(title),
@@ -231,7 +229,7 @@ impl Rows<'_> {
     ) {
         self.separate();
         let ui = &mut *self.ui;
-        let id = ui.id().with(("settings_row", label));
+        let id = ui.scope_id().with(("settings_row", label));
         fixed_width(ui, |ui| {
             let width = ui.available_width();
             ui.add_space(ROW_PAD);
@@ -297,7 +295,7 @@ fn text_block(ui: &mut egui::Ui, glyph: Option<&str>, label: &str, hint: &str, i
         ui.add(egui::Label::new(RichText::new(label).color(INK)).wrap());
         if let Some(info) = info {
             let response = paint_glyph(ui, icon::INFO, FAINT, 14.0);
-            let response = named(response, egui::WidgetType::Label, "More about this setting");
+            let response = named(response, egui::Role::Label, "More about this setting");
             response.on_hover_ui(|ui| {
                 ui.set_max_width(320.0);
                 ui.label(info);
@@ -431,7 +429,7 @@ fn choice<T: PartialEq + Copy>(
     let selected = options.iter().position(|(v, _, _)| v == value);
     if let Some(clicked) = segmented(
         ui,
-        ui.id().with(id),
+        ui.scope_id().with(id),
         &segments,
         selected,
         ui.spacing().interact_size.y + 4.0,
@@ -486,7 +484,7 @@ fn scale(
         .on_hover_text("Back to the default");
     named(
         response,
-        egui::WidgetType::Button,
+        egui::Role::Button,
         &format!("Reset {}", name.to_lowercase()),
     )
     .clicked()

@@ -150,7 +150,7 @@ fn model_dialog_fits_compact_and_wide_windows_without_loading_models_or_images()
                     "{width}x{height}"
                 );
                 let rect = ctx
-                    .memory(|memory| memory.area_rect(egui::Id::new("model_setup")))
+                    .memory(|memory| memory.area_rect(egui::Id::unique("model_setup")))
                     .unwrap();
                 assert!(
                     rect.width() <= width && rect.height() <= height,
