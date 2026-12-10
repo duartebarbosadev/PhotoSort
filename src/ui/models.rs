@@ -517,10 +517,11 @@ impl PhotoSortApp {
             (_, Some(_)) => Some(("Working…".to_owned(), ACCENT)),
             (Health::Verified(_), None) => Some(("Installed".to_owned(), GREEN)),
             (Health::Missing, None) => None,
+            (Health::Outdated(_), None) => Some(("Update available".to_owned(), ACCENT)),
             (Health::Invalid(..), None) => Some(("Damaged".to_owned(), RED)),
         };
         let hover = match &row.health {
-            Health::Verified(path) => Some(crate::core::text::shown(path)),
+            Health::Verified(path) | Health::Outdated(path) => Some(crate::core::text::shown(path)),
             Health::Invalid(path, why) => {
                 Some(format!("{why}\n{}", crate::core::text::shown(path)))
             }
@@ -771,7 +772,8 @@ impl PhotoSortApp {
         let Some(cuda) = runtime::info(Package::Cuda) else {
             return;
         };
-        if snapshot.cuda.is_none() && !runtime::nvidia_driver_present() {
+        let outdated = snapshot.cuda.is_none() && snapshot.cuda_outdated;
+        if snapshot.cuda.is_none() && !outdated && !runtime::nvidia_driver_present() {
             return;
         }
         let card = Card {
@@ -785,17 +787,23 @@ impl PhotoSortApp {
                 cuda.license
             ),
             note: None,
-            pill: pill(snapshot.cuda.as_ref(), Package::Cuda),
+            pill: pill(snapshot.cuda.as_ref(), Package::Cuda)
+                .or_else(|| outdated.then(|| ("Update available".to_owned(), ACCENT, None))),
             action: (snapshot.cuda.is_none() && installing(Package::Cuda).is_none()).then(|| {
                 (
-                    format!("Download {}", download_size(cuda.download_bytes())),
+                    format!(
+                        "{} {}",
+                        if outdated { "Update" } else { "Download" },
+                        download_size(cuda.download_bytes())
+                    ),
                     None,
                     editable,
                 )
             }),
         };
         let mut remove = false;
-        let installed = snapshot.cuda.is_some();
+        // An older install can be removed too: it is GBs nothing loads.
+        let installed = snapshot.cuda.is_some() || outdated;
         ui.push_id("runtime-cuda", |ui| {
             if asset_card(ui, card, |ui| {
                 if installed {
@@ -949,6 +957,8 @@ fn download_label(row: &model_assets::Row) -> String {
             "Continue download · {:.1} MB left",
             (bytes - row.partial.min(bytes)) as f64 / 1e6
         )
+    } else if matches!(row.health, Health::Outdated(_)) {
+        format!("Update {:.1} MB", bytes as f64 / 1e6)
     } else {
         format!("Download {:.1} MB", bytes as f64 / 1e6)
     }

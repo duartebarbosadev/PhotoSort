@@ -294,6 +294,7 @@ fn download_all_takes_the_runtime_and_what_is_missing_but_never_gpu_support() {
         runtime: None,
         orientation_override: None,
         cuda: None,
+        cuda_outdated: false,
         hash_reads: 0,
     };
     let named = |snapshot: &model_assets::Snapshot| {
@@ -388,6 +389,7 @@ fn retry_requires_verified_prerequisites_and_the_original_workflow_context() {
             runtime: None,
             orientation_override: None,
             cuda: None,
+            cuda_outdated: false,
             hash_reads: 0,
         })),
         ..Default::default()
@@ -424,6 +426,7 @@ fn verified_setup() -> model_assets::State {
             runtime: Some("verified-runtime".into()),
             orientation_override: None,
             cuda: None,
+            cuda_outdated: false,
             hash_reads: 0,
         })),
         ..Default::default()

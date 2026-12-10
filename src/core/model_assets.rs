@@ -251,6 +251,10 @@ pub fn preflight(ids: &[Id]) -> Issue {
 pub enum Health {
     Missing,
     Verified(PathBuf),
+    /// The copy in the data folder is another build's version of the model.
+    /// Every install there is checked before it is kept, so a copy that no
+    /// longer matches came from another build, not from damage.
+    Outdated(PathBuf),
     Invalid(PathBuf, String),
 }
 #[derive(Clone)]
@@ -269,6 +273,9 @@ pub struct Snapshot {
     pub runtime: Option<PathBuf>,
     /// The installed NVIDIA GPU support package, when complete.
     pub cuda: Option<PathBuf>,
+    /// NVIDIA GPU support from another build is installed; see
+    /// [`runtime::outdated`].
+    pub cuda_outdated: bool,
     pub hash_reads: usize,
 }
 #[derive(Default)]
@@ -349,6 +356,7 @@ impl Inspector {
                 None => Health::Missing,
                 Some(path) => match self.verify(&asset, path, cancelled) {
                     Ok(true) => Health::Verified(path.clone()),
+                    Ok(false) if Some(path) == candidates.first() => Health::Outdated(path.clone()),
                     Ok(false) => Health::Invalid(
                         path.clone(),
                         "Size or SHA-256 differs from this build’s model".into(),
@@ -387,6 +395,9 @@ impl Inspector {
             cuda: roots
                 .first()
                 .and_then(|root| runtime::installed(root, runtime::Package::Cuda)),
+            cuda_outdated: roots
+                .first()
+                .is_some_and(|root| runtime::outdated(root, runtime::Package::Cuda)),
             hash_reads: self.hash_reads,
         })
     }

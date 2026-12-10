@@ -207,6 +207,15 @@ pub fn installed(root: &Path, package: Package) -> Option<PathBuf> {
     (marker.trim() == marker_text(info)).then_some(directory)
 }
 
+/// A complete install of `package` from another build: its marker names
+/// other pins, so this build does not load it until it is updated.
+pub fn outdated(root: &Path, package: Package) -> bool {
+    info(package).is_some_and(|info| {
+        std::fs::read_to_string(root.join(info.directory).join(MARKER))
+            .is_ok_and(|marker| marker.trim() != marker_text(info))
+    })
+}
+
 fn marker_text(info: &Info) -> String {
     let sums: Vec<_> = info.archives.iter().map(|a| a.sha256).collect();
     format!("{} {}", info.title, sums.join(" "))
@@ -561,10 +570,16 @@ mod tests {
         let directory = root.path().join(info.directory);
         std::fs::create_dir_all(&directory).unwrap();
         assert!(installed(root.path(), Package::Cpu).is_none());
+        assert!(
+            !outdated(root.path(), Package::Cpu),
+            "unfinished, not older"
+        );
         std::fs::write(directory.join(MARKER), "an older package").unwrap();
         assert!(installed(root.path(), Package::Cpu).is_none());
+        assert!(outdated(root.path(), Package::Cpu));
         std::fs::write(directory.join(MARKER), marker_text(info)).unwrap();
         assert_eq!(installed(root.path(), Package::Cpu), Some(directory));
+        assert!(!outdated(root.path(), Package::Cpu));
         remove(root.path(), Package::Cpu).unwrap();
         assert!(installed(root.path(), Package::Cpu).is_none());
     }
