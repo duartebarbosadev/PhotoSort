@@ -109,14 +109,15 @@ fn worker_removes_only_selected_copy_and_publishes_fallback_or_missing_state() {
         let mut worker = Worker::new(roots, Arc::new(|| {}));
         worker.start(Work::Inspect).unwrap();
         let before = wait(&worker).snapshot.unwrap();
-        let copy = before
+        let row = before
             .rows
             .iter()
             .find(|row| row.id == Id::Detector)
-            .unwrap()
-            .managed
-            .clone()
             .unwrap();
+        // A data-folder copy that differs from this build's is another
+        // version, never "damaged"; a bundled one that differs is.
+        assert!(matches!(&row.health, Health::Outdated(path) if path.starts_with(dir.path())));
+        let copy = row.managed.clone().unwrap();
         worker.start(Work::Remove(copy)).unwrap();
         let after = wait(&worker);
         assert!(after.error.is_none(), "{:?}", after.error);

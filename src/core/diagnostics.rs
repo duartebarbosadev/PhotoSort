@@ -64,6 +64,7 @@ fn from_snapshot(snapshot: Snapshot) -> Report {
             let (status, path, detail) = match row.health {
                 Health::Missing => ("missing", None, None),
                 Health::Verified(path) => ("verified", Some(path), None),
+                Health::Outdated(path) => ("outdated", Some(path), None),
                 Health::Invalid(path, error) => ("invalid", Some(path), Some(error)),
             };
             Model {
@@ -143,6 +144,7 @@ mod tests {
                 .collect(),
             runtime: Some("runtime".into()),
             cuda: None,
+            cuda_outdated: false,
             orientation_override: None,
             hash_reads: 6,
         }
