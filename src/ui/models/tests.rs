@@ -600,7 +600,7 @@ fn model_panel_groups_models_and_links_every_source() {
     // the executable, ORT_DYLIB_PATH), not under the test's folder; this test
     // is about a computer without one.
     Arc::make_mut(state.snapshot.as_mut().unwrap()).runtime = None;
-    // An NVIDIA driver adds the GPU support card: one more Missing and link.
+    // An NVIDIA driver adds the GPU support card: one more link.
     let gpu = usize::from(
         model_assets::runtime::info(model_assets::runtime::Package::Cuda).is_some()
             && model_assets::runtime::nvidia_driver_present(),
@@ -638,16 +638,15 @@ fn model_panel_groups_models_and_links_every_source() {
         .filter(|(role, _)| *role != egui::accesskit::Role::TextRun)
         .filter_map(|(_, l)| l.clone())
         .collect();
-    // The same two sections whatever the paused analysis needs; what it
-    // needs (here the runtime and the scene model) says so on its card.
+    // The same two sections whatever the paused analysis needs.
     for group in [
         "RUNTIME AND SHARED MODELS",
         "FOR PEOPLE FOLDERS AND FIX ROTATION",
     ] {
         assert!(labels.iter().any(|l| l == group), "{group}: {labels:?}");
     }
-    assert_eq!(labels.iter().filter(|l| *l == "Needed now").count(), 2);
-    assert_eq!(labels.iter().filter(|l| *l == "Missing").count(), 8 + gpu);
+    // A missing model shows its Download button and no status beside it.
+    assert!(!labels.iter().any(|l| l == "Missing" || l == "Needed now"));
     let runtime = model_assets::runtime::info(model_assets::runtime::Package::Cpu);
     // Every model downloads from its pinned file; Import stays in Details.
     // GPU support's download is in GB, so it is not among these.
