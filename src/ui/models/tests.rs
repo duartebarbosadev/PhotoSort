@@ -36,8 +36,18 @@ fn missing_models_pause_all_ai_workflows_preserve_decisions_and_ignore_stale_res
         app.models_needed(4, issue.clone());
         assert!(!app.model_dialog);
         assert_eq!(app.analysis_run, Some(5));
+        // The step's film is playing or about to: the panel waits for it.
+        let ctx = egui::Context::default();
+        app.intro = super::super::intro::Intro::Due(
+            super::super::intro::Clip::Step(step),
+            "film.mp4".into(),
+        );
         app.models_needed(5, issue);
-        assert!(app.model_dialog && app.resume_suspended);
+        app.open_due_model_setup(&ctx);
+        assert!(!app.model_dialog && app.resume_suspended);
+        app.intro = super::super::intro::Intro::Off;
+        app.open_due_model_setup(&ctx);
+        assert!(app.model_dialog);
         assert!(app.analysis_run.is_none());
         assert!(app.pick_run.is_none());
         assert_eq!(app.decisions[&MediaId(8)].rating, Some(5));

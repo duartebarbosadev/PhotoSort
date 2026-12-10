@@ -218,7 +218,22 @@ impl PhotoSortApp {
             ),
             None => self.set_status("AI models needed · open AI models".into()),
         }
+        // A step's film plays first; see `open_due_model_setup`.
+        self.model_dialog_due = true;
+    }
+    /// Opens the models panel a paused analysis asked for, once no film is
+    /// playing or waiting to play, and only while the folder and step are
+    /// still the ones it was for.
+    pub(super) fn open_due_model_setup(&mut self, ctx: &egui::Context) {
+        if !matches!(self.intro, super::intro::Intro::Off)
+            || !std::mem::take(&mut self.model_dialog_due)
+            || !self.model_retry_valid()
+        {
+            return;
+        }
         self.open_model_setup();
+        // This frame's dialogs are already drawn.
+        ctx.request_repaint();
     }
     fn model_retry_valid(&self) -> bool {
         self.model_retry
