@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/duartebarbosadev/PhotoSort/actions/workflows/check.yml"><img src="https://github.com/duartebarbosadev/PhotoSort/actions/workflows/check.yml/badge.svg" alt="Rust checks"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
-  <a href="#build-from-source"><img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey.svg" alt="Platforms: macOS, Windows, Linux"></a>
+  <a href="#quick-start"><img src="https://img.shields.io/badge/download-macOS%20%7C%20Windows-lightgrey.svg" alt="Download for macOS and Windows"></a>
 </p>
 
 PhotoSort helps you go from a folder full of new photos to the ones worth keeping. It finds
@@ -23,13 +23,23 @@ uploaded.
 
 [![PhotoSort reviewing a photo in Cull](assets/screenshots/cull.webp)](assets/screenshots/cull.webp)
 
-PhotoSort 3 is a native rewrite; the Python version is at the
-[`python-final`](https://github.com/duartebarbosadev/PhotoSort/tree/python-final) tag.
+PhotoSort 3 is a native rewrite. The 2.x releases are the old Python version, whose code is
+at the [`python-final`](https://github.com/duartebarbosadev/PhotoSort/tree/python-final) tag.
 
-## Download
+## Quick start
 
-PhotoSort 3 has no release yet, so [build it from source](#build-from-source). Its releases
-will include an app for Apple Silicon Macs and a zip for Windows x64.
+1. Download PhotoSort from the
+   [latest release](https://github.com/duartebarbosadev/PhotoSort/releases/latest):
+   `PhotoSort-<version>-macos-arm64.zip` for an Apple Silicon Mac, or
+   `PhotoSort-<version>-windows-x64.zip` for Windows.
+2. **Mac:** unzip it and drag PhotoSort to Applications. **Windows:** unzip it anywhere and
+   run `photosort.exe`. If Windows SmartScreen warns you, click **More info**, then
+   **Run anyway**.
+3. [Back up your photos](#keep-your-photos-safe), then open a folder with Ctrl/Cmd+O. For
+   the AI suggestions, download the models from **Menu → AI models**.
+4. Use the steps you need, then open **Review** and click **Apply**.
+
+On an Intel Mac or Linux, [build it from source](#build-from-source).
 
 PhotoSort opens JPEG, PNG, TIFF, WebP, HEIC, GIF, BMP and most camera RAW formats, and plays common
 video formats. Ratings and rotations go into the photo's metadata or an XMP sidecar, so
@@ -57,13 +67,22 @@ Sort photos into folders by date, place, camera, people or similar scenes. Drag 
 between folders and rename folders in place. RAW + JPEG pairs and their sidecars move
 together.
 
+**Fast way:** press Alt/Option+2 to sort by date and split similar scenes into their own
+folders in one go. Step through the folders with Up/Down, and hold `\` to see where each photo
+came from. F2 renames a photo and Ctrl/Cmd+Shift+N adds a folder.
+
 [![Organize sorting photos into folders](assets/screenshots/organize.webp)](assets/screenshots/organize.webp)
 
 ### Easy Delete
 
 PhotoSort finds exact and near duplicates, JPEG and HEIC copies of the same shot, blurry
-shots and bad exposures, and shows each next to its better match. Accept its suggestions in
-one click, or let them start as your choices in Settings.
+shots and bad exposures, and shows each next to its better match. Nothing starts marked:
+accept one suggestion with A, or all of them with **Accept all**. To have them marked from
+the start, turn on **Settings → Easy Delete → Apply suggestions automatically**.
+
+**Fast way:** if the suggestions look right, Shift+A accepts them all and Shift+U takes that
+back. To go card by card, press A to accept, 1–9 to switch a photo between Keep and Trash,
+and Enter for the next card. U undoes.
 
 [![Easy Delete comparing a photo with a near duplicate](assets/screenshots/easy-delete.webp)](assets/screenshots/easy-delete.webp)
 
@@ -72,32 +91,52 @@ one click, or let them start as your choices in Settings.
 Compare each sideways or upside-down photo with the suggested correction, then confirm it or
 turn the photo yourself. Rotations are saved without re-compressing the photo.
 
+**Fast way:** Shift+A accepts every suggestion. For the unsure ones, press A to take the
+suggestion or R / Shift+R to turn the photo yourself, then Enter for the next one.
+
 [![Fix Rotation showing the original and the suggested correction](assets/screenshots/fix-rotation.webp)](assets/screenshots/fix-rotation.webp)
 
 ### Pick Best
 
-PhotoSort shows a burst two shots at a time and suggests the sharper, better composed one
-with everyone's eyes open, until one winner is left. You make every final call, and you can
-keep more than one.
+PhotoSort puts each group of shots on one card, best first: the sharper, better composed one
+with everyone's eyes open. **Similar** groups bursts and near-identical shots; **Same subject**
+also groups other angles of the same thing, so you keep one of each. Filter by photos with or
+without people, or by orientation to keep a tall and a wide shot of each. You make every final
+call, and you can keep more than one.
 
-[![Pick Best comparing two similar shots](assets/screenshots/pick-best.webp)](assets/screenshots/pick-best.webp)
+**Fast way:** Shift+A keeps the suggested best of every group. To check a group yourself,
+press a photo's number (1–9) to switch it between Keep and Trash, F to see one photo large,
+and Enter for the next group.
+
+[![Pick Best showing groups of similar shots with the best one first](assets/screenshots/pick-best.webp)](assets/screenshots/pick-best.webp)
 
 ### Cull
 
-Scan the folder as a grid, open a photo full screen, or compare up to nine similar shots side
-by side with shared zoom. Rate your favorites, mark the rest for Trash, and filter by rating
+Scan the folder as a grid, rate your favorites, mark the rest for Trash, and filter by rating
 or by group of similar shots.
 
-[![Cull comparing three similar shots side by side](assets/screenshots/cull-compare.webp)](assets/screenshots/cull-compare.webp)
+Open the **Viewer** to see one photo large (F1), or compare up to nine similar shots side by
+side with shared zoom (F2). Press C to swipe between two of them.
+
+**Fast way:** Left/Right steps through the photos and Up/Down jumps to the next group of
+similar shots. Press D to mark a photo for Trash and Ctrl/Cmd+1–5 to rate it. Select several
+photos first to mark, rate or turn them all at once.
+
+[![The Viewer comparing similar shots side by side](assets/screenshots/viewer-compare.webp)](assets/screenshots/viewer-compare.webp)
 
 ### Review: nothing changes until you say so
 
 Folder plans, Trash marks, ratings and rotations stay staged while you move between steps.
-Photos marked for Trash stay visible in the other steps, dimmed, so you can still change your
-mind. The **Review** step (Shift+Enter) lists every move, rename, rating, rotation and photo
-sent to Trash, grouped by what happens to it. Undo any single change there, or go back to a
+Photos marked for Trash stay visible in the other steps with a red edge, so you can still
+change your mind. The **Review** step lists every move, rename, rating, rotation and photo
+sent to Trash, grouped by what happens to it. The **Review** button in the top bar shows how
+many changes are waiting. Undo any single change or a whole section there, or go back to a
 step to change more. **Apply** applies them all: moves and renames first, then everything
 else. If PhotoSort stops halfway, reopen the folder to finish the rest.
+
+**Fast way:** press Shift+Enter from any step to jump here.
+
+[![Review listing every staged change before it is applied](assets/screenshots/review.webp)](assets/screenshots/review.webp)
 
 ## Keep your photos safe
 
@@ -116,19 +155,14 @@ library:
 
 ## Useful shortcuts
 
-Each step shows its keys in the status bar. **Menu → Keyboard Shortcuts** has the full list.
+These work in every step. Each step above has its own keys, and **Menu → Keyboard Shortcuts**
+lists them all.
 
 | What you want to do | Shortcut |
 | --- | --- |
 | Open a folder | Ctrl/Cmd+O |
 | Switch step | Ctrl/Cmd+Alt+1–6 |
-| Run this step's analysis | Ctrl/Cmd+S |
-| Keep / trash the shown card (Easy Delete) | Left / Right |
-| Switch a shown photo between Keep and Trash (Easy Delete, Pick Best) | 1–9 |
-| Move to the next or previous photo (Cull) | Left / Right |
-| Mark or unmark for Trash (Cull) | D |
-| Rate, or clear the rating with 0 | Ctrl/Cmd+0–5 |
-| Show one photo or compare side by side | F1 |
+| Search | Ctrl/Cmd+F |
 | Go to Review to check and apply your changes | Shift+Enter |
 
 ## Local AI
@@ -165,7 +199,7 @@ CI builds and tests all three platforms. Desktop use on Linux is not verified.
 
 | Component | Used for | Version |
 | --- | --- | --- |
-| [Rust](https://www.rust-lang.org) and [egui](https://github.com/emilk/egui) | The app and its interface | Rust 1.95+, egui 0.36 |
+| [Rust](https://www.rust-lang.org) and [egui](https://github.com/emilk/egui) | The app and its interface | Rust 1.95+, egui 0.38 |
 | [ONNX Runtime](https://onnxruntime.ai) | Local AI on the CPU, Apple Core ML or NVIDIA CUDA | 1.32.0 |
 | [libvips](https://www.libvips.org) and [Little CMS](https://www.littlecms.com) | JPEG, PNG, TIFF and GIF photos, color management | 8.18+, 2.16+ |
 | [LibRaw](https://www.libraw.org) | RAW photos | 0.21+ |
