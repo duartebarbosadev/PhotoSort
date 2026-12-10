@@ -790,11 +790,22 @@ impl PhotoSortApp {
                     )
                 }),
         };
+        let mut remove = false;
         ui.push_id("runtime", |ui| {
-            if asset_card(ui, card, |ui| manual_runtime_help(ui, snapshot)) {
+            if asset_card(ui, card, |ui| {
+                runtime_details(ui, snapshot);
+                if snapshot.cpu.is_some() {
+                    ui.add_enabled_ui(editable, |ui| {
+                        remove = ui.small_button("Remove runtime").clicked();
+                    });
+                }
+            }) {
                 self.start_model_operation(Work::InstallRuntime(Package::Cpu));
             }
         });
+        if remove {
+            self.start_model_operation(Work::RemoveRuntime(Package::Cpu));
+        }
         ui.add_space(S1 + 2.0);
         // NVIDIA GPU support: offered only where it can work (an NVIDIA
         // driver), since it is a large download.
@@ -960,9 +971,9 @@ fn download_size(bytes: u64) -> String {
         format!("{:.0} MB", bytes as f64 / 1e6)
     }
 }
-/// The runtime card's Details: where it is installed, and the manual route
-/// for installing it by hand.
-fn manual_runtime_help(ui: &mut egui::Ui, snapshot: &model_assets::Snapshot) {
+/// The runtime card's Details: where it is installed, or while it is
+/// missing, how to install it by hand.
+fn runtime_details(ui: &mut egui::Ui, snapshot: &model_assets::Snapshot) {
     let name = if cfg!(target_os = "windows") {
         "onnxruntime.dll"
     } else if cfg!(target_os = "macos") {
@@ -976,6 +987,7 @@ fn manual_runtime_help(ui: &mut egui::Ui, snapshot: &model_assets::Snapshot) {
                 .small()
                 .color(MUTED),
         );
+        return;
     }
     let folder = crate::core::session::data_dir().join("runtime");
     ui.add(

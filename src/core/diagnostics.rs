@@ -143,6 +143,7 @@ mod tests {
                 })
                 .collect(),
             runtime: Some("runtime".into()),
+            cpu: None,
             cuda: None,
             cuda_outdated: false,
             orientation_override: None,

@@ -271,6 +271,9 @@ pub struct Snapshot {
     pub orientation_override: Option<(PathBuf, bool)>,
     pub rows: Vec<Row>,
     pub runtime: Option<PathBuf>,
+    /// The ONNX Runtime downloaded into the data folder, when complete. It
+    /// can be removed; a copy inside the app cannot.
+    pub cpu: Option<PathBuf>,
     /// The installed NVIDIA GPU support package, when complete.
     pub cuda: Option<PathBuf>,
     /// NVIDIA GPU support from another build is installed; see
@@ -392,6 +395,9 @@ impl Inspector {
                 }),
             rows,
             runtime: runtime_file(),
+            cpu: roots
+                .first()
+                .and_then(|root| runtime::installed(root, runtime::Package::Cpu)),
             cuda: roots
                 .first()
                 .and_then(|root| runtime::installed(root, runtime::Package::Cuda)),
