@@ -180,6 +180,9 @@ pub struct PhotoSortApp {
     update_dialog: bool,
     update_startup_checked: bool,
     model_dialog: bool,
+    /// A paused analysis asked for the models panel while a film played or
+    /// was about to: it opens once the film is over.
+    model_dialog_due: bool,
     model_removal: Option<crate::core::model_assets::ManagedCopy>,
     model_issue: Option<crate::core::model_assets::Issue>,
     model_retry: Option<model_setup::Retry>,
@@ -590,6 +593,7 @@ impl PhotoSortApp {
             update_dialog: false,
             update_startup_checked: false,
             model_dialog: false,
+            model_dialog_due: false,
             model_removal: None,
             model_issue: None,
             model_retry: None,
@@ -2309,6 +2313,7 @@ impl PhotoSortApp {
         self.handle_close_request(ctx, native_requested || smoke_requested);
         self.dialogs(ctx);
         self.intro_overlay(ctx);
+        self.open_due_model_setup(ctx);
         self.draw_window_frame(ctx);
         // Include detail requested by the preview canvases drawn this frame,
         // then a few of Organize's sharp face crops.

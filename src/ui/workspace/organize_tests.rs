@@ -669,6 +669,7 @@ fn choosing_faces_starts_finding_faces_with_progress_or_says_why_it_waits() {
             ..Default::default()
         },
     );
+    app.open_due_model_setup(&egui::Context::default());
     assert!(app.model_dialog && app.analysis_run.is_none());
     assert_eq!(
         app.workflow_status(),
