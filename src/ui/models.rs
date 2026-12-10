@@ -489,13 +489,6 @@ impl PhotoSortApp {
             });
         }
     }
-    /// What the paused analysis still needs, when it is the one this panel
-    /// was opened for.
-    fn needed_now(&self) -> Option<&model_assets::Issue> {
-        self.model_issue
-            .as_ref()
-            .filter(|_| self.model_retry_valid())
-    }
     /// One model: name, what it does, status and the one action
     /// that fixes it; size, licence, source and file details underneath.
     fn model_card(
@@ -512,22 +505,19 @@ impl PhotoSortApp {
             .flatten()
             .filter(|p| p.id == Some(row.id));
         let editable = !state.running && !self.busy && self.analysis_run.is_none();
-        let needed = self
-            .needed_now()
-            .is_some_and(|issue| issue.missing.contains(&row.id));
-        let (text, color) = match (&row.health, transferring) {
-            (_, Some(p)) if p.total > 0 => (
+        // A missing model shows only its Download button.
+        let status = match (&row.health, transferring) {
+            (_, Some(p)) if p.total > 0 => Some((
                 format!(
                     "Downloading {:.0}%",
                     p.bytes as f64 * 100.0 / p.total as f64
                 ),
                 ACCENT,
-            ),
-            (_, Some(_)) => ("Working…".to_owned(), ACCENT),
-            (Health::Verified(_), None) => ("Installed".to_owned(), GREEN),
-            (_, None) if needed => ("Needed now".to_owned(), ACCENT),
-            (Health::Missing, None) => ("Missing".to_owned(), MUTED),
-            (Health::Invalid(..), None) => ("Damaged".to_owned(), RED),
+            )),
+            (_, Some(_)) => Some(("Working…".to_owned(), ACCENT)),
+            (Health::Verified(_), None) => Some(("Installed".to_owned(), GREEN)),
+            (Health::Missing, None) => None,
+            (Health::Invalid(..), None) => Some(("Damaged".to_owned(), RED)),
         };
         let hover = match &row.health {
             Health::Verified(path) => Some(crate::core::text::shown(path)),
@@ -550,7 +540,7 @@ impl PhotoSortApp {
             meta: format!("{:.1} MB · {}", asset.bytes as f64 / 1e6, asset.license),
             // Terms worth reading before choosing to download.
             note: asset.download_note.filter(|_| !ready),
-            pill: (text, color, hover),
+            pill: status.map(|(text, color)| (text, color, hover)),
             action: action.map(|(label, hover)| (label, hover, editable)),
         };
         let clicked = asset_card(ui, card, |ui| self.model_details(ui, state, row, editable));
@@ -719,28 +709,27 @@ impl PhotoSortApp {
                 .flatten()
                 .filter(|p| p.package == Some(package))
         };
-        let pill = |installed: Option<&PathBuf>, package: Package, needed: bool| match (
+        // Not installed: only its Download button.
+        let pill = |installed: Option<&PathBuf>, package: Package| match (
             installed,
             installing(package),
         ) {
-            (_, Some(p)) if p.total > 0 => (
+            (_, Some(p)) if p.total > 0 => Some((
                 format!(
                     "Downloading {:.0}%",
                     p.bytes as f64 * 100.0 / p.total as f64
                 ),
                 ACCENT,
                 None,
-            ),
-            (_, Some(_)) => ("Working…".to_owned(), ACCENT, None),
-            (Some(path), None) => (
+            )),
+            (_, Some(_)) => Some(("Working…".to_owned(), ACCENT, None)),
+            (Some(path), None) => Some((
                 "Installed".to_owned(),
                 GREEN,
                 Some(crate::core::text::shown(path)),
-            ),
-            (None, None) if needed => ("Needed now".to_owned(), ACCENT, None),
-            (None, None) => ("Missing".to_owned(), MUTED, None),
+            )),
+            (None, None) => None,
         };
-        let needed = self.needed_now().is_some_and(|issue| issue.runtime_missing);
         let cpu = runtime::info(Package::Cpu);
         let missing = snapshot.runtime.is_none();
         let card = Card {
@@ -760,7 +749,7 @@ impl PhotoSortApp {
                 None => "Not offered for download on this computer".to_owned(),
             },
             note: None,
-            pill: pill(snapshot.runtime.as_ref(), Package::Cpu, needed),
+            pill: pill(snapshot.runtime.as_ref(), Package::Cpu),
             action: cpu
                 .filter(|_| missing && installing(Package::Cpu).is_none())
                 .map(|info| {
@@ -796,7 +785,7 @@ impl PhotoSortApp {
                 cuda.license
             ),
             note: None,
-            pill: pill(snapshot.cuda.as_ref(), Package::Cuda, false),
+            pill: pill(snapshot.cuda.as_ref(), Package::Cuda),
             action: (snapshot.cuda.is_none() && installing(Package::Cuda).is_none()).then(|| {
                 (
                     format!("Download {}", download_size(cuda.download_bytes())),
@@ -840,8 +829,9 @@ struct Card<'a> {
     meta: String,
     /// Terms to read before downloading, in the accent colour.
     note: Option<&'a str>,
-    /// Status text, its colour, and what hovering it says.
-    pill: (String, Color32, Option<String>),
+    /// Status text, its colour, and what hovering it says; none while it is
+    /// not installed.
+    pill: Option<(String, Color32, Option<String>)>,
     /// The one action that gets it working: label, hover and whether it can
     /// be pressed now.
     action: Option<(String, Option<&'a str>, bool)>,
@@ -882,10 +872,11 @@ fn asset_card(ui: &mut egui::Ui, card: Card, details: impl FnOnce(&mut egui::Ui)
                         };
                         clicked = button.clicked();
                     }
-                    let (text, color, hover) = card.pill;
-                    let pill = status_pill(ui, &text, color);
-                    if let Some(hover) = hover {
-                        hover_within(pill, bounds, hover);
+                    if let Some((text, color, hover)) = card.pill {
+                        let pill = status_pill(ui, &text, color);
+                        if let Some(hover) = hover {
+                            hover_within(pill, bounds, hover);
+                        }
                     }
                 });
             });
