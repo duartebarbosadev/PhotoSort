@@ -307,7 +307,12 @@ impl PhotoSortApp {
         let error = state.error.as_deref().filter(|_| !state.running);
         modal(egui::Id::unique("model_setup")).show(ctx, |ui| {
             ui.set_width((ctx.content_rect().width() - 64.).clamp(260., 640.));
-            ui.heading("AI models");
+            ui.horizontal(|ui| {
+                ui.heading("AI models");
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    self.models_folder_button(ui, state);
+                });
+            });
             ui.label(
                 RichText::new(format!(
                     "{}  Models run on this computer. Photos are never uploaded.",
@@ -487,6 +492,30 @@ impl PhotoSortApp {
                     self.cancel_analysis();
                 }
             });
+        }
+    }
+    /// Opens the folder holding the models in use, in the file manager.
+    fn models_folder_button(&mut self, ui: &mut egui::Ui, state: &model_assets::State) {
+        use egui_phosphor::regular as icon;
+        let folder = models_folder(state.snapshot.as_deref());
+        let request = folder.as_ref().and_then(|path| {
+            crate::core::desktop::Request::for_path(path, crate::core::desktop::Action::OpenFolder)
+                .ok()
+        });
+        let hover = folder.as_ref().map_or_else(
+            || "No model files on this computer yet".to_owned(),
+            |path| crate::core::text::shown(path),
+        );
+        if ui
+            .add_enabled(
+                request.is_some() && self.desktop_available(),
+                egui::Button::new(format!("{}  Open models folder", icon::FOLDER_OPEN)).small(),
+            )
+            .on_hover_text(hover)
+            .clicked()
+            && let Some(request) = request
+        {
+            self.dispatch_desktop(request);
         }
     }
     /// One model: name, what it does, status and the one action
@@ -900,6 +929,21 @@ fn asset_card(ui: &mut egui::Ui, card: Card, details: impl FnOnce(&mut egui::Ui)
     clicked
 }
 
+/// Where the models in use are: the data folder's models, once anything was
+/// downloaded or imported, or else the folder of the first model found, such
+/// as the copies inside the app.
+fn models_folder(snapshot: Option<&model_assets::Snapshot>) -> Option<PathBuf> {
+    let managed = crate::core::session::data_dir().join("models");
+    if managed.is_dir() {
+        return Some(managed);
+    }
+    snapshot?.rows.iter().find_map(|row| match &row.health {
+        Health::Verified(path) | Health::Outdated(path) | Health::Invalid(path, _) => {
+            path.parent().map(std::path::Path::to_path_buf)
+        }
+        Health::Missing => None,
+    })
+}
 /// How far the running download is, when it counts bytes.
 pub(super) fn download_percent(state: &model_assets::State) -> Option<u64> {
     state

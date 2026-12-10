@@ -661,6 +661,8 @@ fn model_panel_groups_models_and_links_every_source() {
     );
     // One action, in the footer, downloads them all.
     assert_eq!(count(&|l| l.starts_with("Download all · ")), 1);
+    // The models' folder opens from the header.
+    assert_eq!(count(&|l| l.ends_with("Open models folder")), 1);
     assert_eq!(count(&|l| l == "Import prepared model…"), 0);
     assert_eq!(count(&|l| l.contains("no public download")), 0);
     // The aesthetic model's AGPL-3.0 licence is stated beside its download.
