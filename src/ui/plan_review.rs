@@ -2070,9 +2070,9 @@ impl PhotoSortApp {
     /// The files Apply sends to the Trash with each listed Trash mark: its
     /// XMP sidecars ("IMG.xmp", "IMG.JPG.xmp") and RAW twin, a video's XMP. A file with a mark of its own is listed on
     /// its own. A RAW the user rated, rotated or chose to keep follows only
-    /// once they said so; kept, it keeps the XMP it shares with the photo.
+    /// once they said so for it; kept, it keeps the XMP it shares with the
+    /// photo.
     fn trash_followers(&self, staged: &[(MediaId, Decision)]) -> Followers {
-        use crate::core::preferences::WantedRaw;
         let mut found = Followers::default();
         let rejected: HashSet<MediaId> = staged
             .iter()
@@ -2083,10 +2083,6 @@ impl PhotoSortApp {
             return found;
         };
         let index = catalog.companion_index();
-        let keep = self
-            .raw_answer
-            .or(self.preferences.limit_prompts.wanted_raw)
-            != Some(WantedRaw::Trash);
         // Kept over another photo in Pick Best or Easy Delete. Only a RAW
         // beside a JPEG follows, and only with companions on.
         let mut chosen = HashSet::new();
@@ -2105,11 +2101,11 @@ impl PhotoSortApp {
                 photo: photo.to_path_buf(),
                 sidecars: Vec::new(),
                 rating: decision.and_then(|d| d.rating),
-                rotated: decision.is_some_and(|d| d.turns % 4 != 0),
+                turns: decision.map_or(0, |d| d.turns % 4),
                 kept: chosen.contains(&id),
             };
             (MediaKind::from_path(p) == Some(MediaKind::Raw)
-                && (file.rating.is_some() || file.rotated || file.kept))
+                && (file.rating.is_some() || file.turns != 0 || file.kept))
                 .then_some(file)
         };
         for id in &rejected {
@@ -2131,16 +2127,30 @@ impl PhotoSortApp {
                 .collect();
             // A kept RAW keeps its own "IMG.CR2.xmp" and the "IMG.xmp" it
             // shares. A sidecar naming a file that goes still goes.
-            let going: Vec<PathBuf> = std::iter::once(media.path.clone())
-                .chain(followers.iter().cloned())
-                .filter(|p| !is_xmp(p) && !kept.iter().any(|k| k.raw == *p))
-                .collect();
-            let stays =
-                |p: &Path| is_xmp(p) && !going.iter().any(|g| g == p || *g == p.with_extension(""));
+            let left = |followers: &[PathBuf], raws: &[&Path]| -> Vec<PathBuf> {
+                let going: Vec<&Path> = std::iter::once(media.path.as_path())
+                    .chain(followers.iter().map(PathBuf::as_path))
+                    .filter(|p| !is_xmp(p) && !raws.contains(p))
+                    .collect();
+                followers
+                    .iter()
+                    .filter(|p| {
+                        raws.contains(&p.as_path())
+                            || is_xmp(p)
+                                && !going
+                                    .iter()
+                                    .any(|g| *g == p.as_path() || *g == p.with_extension(""))
+                    })
+                    .cloned()
+                    .collect()
+            };
             // The sidecars that go only with a kept RAW: its own, and one
-            // shared with the photo, named with the first RAW.
-            let mut sidecars: Vec<PathBuf> =
-                followers.iter().filter(|p| stays(p)).cloned().collect();
+            // shared with the photo, named with the RAW listed first.
+            let raws: Vec<&Path> = kept.iter().map(|k| k.raw.as_path()).collect();
+            let mut sidecars: Vec<PathBuf> = left(&followers, &raws)
+                .into_iter()
+                .filter(|p| is_xmp(p))
+                .collect();
             for file in &kept {
                 let own: Vec<PathBuf> = sidecars
                     .extract_if(.., |p| p.with_extension("") == file.raw)
@@ -2155,13 +2165,26 @@ impl PhotoSortApp {
             if let Some(first) = found
                 .wanted
                 .iter_mut()
-                .find(|w| kept.iter().any(|k| k.id == w.id))
+                .filter(|w| kept.iter().any(|k| k.id == w.id))
+                .min_by(|a, b| a.raw.cmp(&b.raw))
             {
-                first.sidecars.append(&mut sidecars);
+                // Two marks of one name, "IMG_1.JPG" and "IMG_1.HEIC", share it.
+                for sidecar in sidecars {
+                    if !first.sidecars.contains(&sidecar) {
+                        first.sidecars.push(sidecar);
+                    }
+                }
                 first.sidecars.sort();
             }
-            if keep && !kept.is_empty() {
-                followers.retain(|p| !stays(p) && !kept.iter().any(|k| k.raw == *p));
+            // The RAW files the user has not said go stay, with their XMP.
+            let staying: Vec<&Path> = kept
+                .iter()
+                .filter(|k| !self.raw_goes(&k.id))
+                .map(|k| k.raw.as_path())
+                .collect();
+            if !staying.is_empty() {
+                let stay = left(&followers, &staying);
+                followers.retain(|p| !stay.contains(p));
             }
             if followers.is_empty() {
                 continue;
@@ -2231,6 +2254,8 @@ impl PhotoSortApp {
         if trash.is_empty() && rotate.is_empty() && rate.is_empty() && moves.is_empty() {
             return;
         }
+        // What the RAW answer changed is no longer the whole story.
+        self.review_notice = None;
         // The list is made again without these photos, where it was scrolled to.
         self.plan_rows.hold_scroll();
         if !trash.is_empty() {

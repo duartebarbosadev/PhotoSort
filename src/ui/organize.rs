@@ -753,7 +753,8 @@ pub(super) struct MarksKey {
     organize: u64,
     /// The staged choices, as one number.
     marks: u64,
-    keep_raws: bool,
+    /// Which RAW files the user said go to the Trash, as one number.
+    raws: u64,
 }
 
 /// What [`PhotoSortApp::organize_change_count`] was last worked out from.
@@ -816,23 +817,19 @@ impl PhotoSortApp {
     /// last scan, as the Review step later does from the disk, and again
     /// only when a staged choice or Organize's plan changes.
     pub(super) fn marks_folder_count(&self) -> usize {
-        use crate::core::preferences::WantedRaw;
         // Brings Organize's own count up to date: this one builds on it.
         self.organize_change_count();
         let key = MarksKey {
             organize: self.organize_generation.get(),
             marks: self.staged_choices_stamp(),
-            keep_raws: self
-                .raw_answer
-                .or(self.preferences.limit_prompts.wanted_raw)
-                != Some(WantedRaw::Trash),
+            raws: self.raw_answers_stamp(),
         };
         if let Some((cached, count)) = self.marks_folders.get()
             && cached == key
         {
             return count;
         }
-        let count = self.count_marks_folders(key.keep_raws);
+        let count = self.count_marks_folders();
         self.marks_folders.set(Some((key, count)));
         count
     }
@@ -854,7 +851,29 @@ impl PhotoSortApp {
                 )
             })
     }
-    fn count_marks_folders(&self, keep_raws: bool) -> usize {
+    /// Whether a RAW file the user rated, rotated or kept goes to the Trash
+    /// with its JPEG: they said so for it, or for every RAW for good.
+    pub(super) fn raw_goes(&self, id: &MediaId) -> bool {
+        use crate::core::preferences::WantedRaw;
+        self.raw_answers
+            .get(id)
+            .copied()
+            .or(self.preferences.limit_prompts.wanted_raw)
+            == Some(WantedRaw::Trash)
+    }
+    /// The RAW files the user said go to the Trash, as one number.
+    fn raw_answers_stamp(&self) -> u64 {
+        use crate::core::preferences::WantedRaw;
+        let mut stamp =
+            u64::from(self.preferences.limit_prompts.wanted_raw == Some(WantedRaw::Trash));
+        for (id, answer) in &self.raw_answers {
+            if *answer == WantedRaw::Trash {
+                stamp = stamp.wrapping_add(id.0.wrapping_mul(0xD6E8_FEB8_6659_FD93));
+            }
+        }
+        stamp
+    }
+    fn count_marks_folders(&self) -> usize {
         use std::path::Path;
         let cached = self.organize_count.borrow();
         let (Some(catalog), Some((_, changes))) = (self.catalog.as_deref(), &*cached) else {
@@ -916,7 +935,7 @@ impl PhotoSortApp {
             for raw in group.iter().filter(|other| other.kind == MediaKind::Raw) {
                 if photos_go
                     && !rejected(&raw.id)
-                    && !(keep_raws && wanted(&raw.id))
+                    && !(wanted(&raw.id) && !self.raw_goes(&raw.id))
                     && in_place(&raw.id, folder)
                     && followers.insert(raw.id)
                 {

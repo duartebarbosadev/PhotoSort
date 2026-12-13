@@ -206,7 +206,8 @@ impl PhotoSortApp {
             // The Review step's list and result belong to it alone.
             if self.step == Step::Review {
                 self.review_outcome = None;
-                self.raw_answer = None;
+                self.raw_answers.clear();
+                self.review_notice = None;
                 self.plan_rows.release_scroll();
                 if !self.plan_open && self.retry_plan.is_none() && !self.busy {
                     self.set_review_plan(None);

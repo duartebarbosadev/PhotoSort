@@ -1043,21 +1043,11 @@ fn reopen_review(app: &mut PhotoSortApp) {
     listed(app);
 }
 
-/// A photo marked for Trash lists the files Apply sends to the Trash with
-/// it: its RAW twin and XMP sidecar. A RAW the user kept stays out of them
-/// until Apply has asked.
-#[test]
-fn a_listed_trash_mark_names_the_raw_and_xmp_that_go_with_it() {
+/// A folder of `names` open on the Review step, its Trash a stand-in:
+/// the folder, the stand-in Trash and the app.
+fn raw_folder(names: &[&str]) -> (tempfile::TempDir, tempfile::TempDir, PhotoSortApp) {
     let dir = tempfile::tempdir().unwrap();
-    // Both sidecar spellings: "IMG_1.xmp" is shared, the others name one file.
-    for name in [
-        "IMG_1.JPG",
-        "IMG_1.CR2",
-        "IMG_1.xmp",
-        "IMG_1.JPG.xmp",
-        "IMG_1.CR2.xmp",
-        "IMG_2.JPG",
-    ] {
+    for name in names {
         std::fs::write(dir.path().join(name), name).unwrap();
     }
     let catalog = crate::core::catalog::Catalog::scan(dir.path(), || false, |_| {}).unwrap();
@@ -1073,13 +1063,34 @@ fn a_listed_trash_mark_names_the_raw_and_xmp_that_go_with_it() {
         .map(|(i, m)| (m.id, i))
         .collect();
     app.catalog = Some(std::sync::Arc::new(catalog));
-    let id = |name: &str| {
-        app.media
-            .iter()
-            .find(|m| m.name() == name)
-            .map(|m| m.id)
-            .unwrap()
-    };
+    app.step = Step::Review;
+    (dir, trash, app)
+}
+
+/// The id of the file called `name` in `app`'s folder.
+fn media_id(app: &PhotoSortApp, name: &str) -> MediaId {
+    app.media
+        .iter()
+        .find(|m| m.name() == name)
+        .map(|m| m.id)
+        .unwrap()
+}
+
+/// A photo marked for Trash lists the files Apply sends to the Trash with
+/// it: its RAW twin and XMP sidecar. A RAW the user kept stays out of them
+/// until Apply has asked.
+#[test]
+fn a_listed_trash_mark_names_the_raw_and_xmp_that_go_with_it() {
+    // Both sidecar spellings: "IMG_1.xmp" is shared, the others name one file.
+    let (dir, _trash, mut app) = raw_folder(&[
+        "IMG_1.JPG",
+        "IMG_1.CR2",
+        "IMG_1.xmp",
+        "IMG_1.JPG.xmp",
+        "IMG_1.CR2.xmp",
+        "IMG_2.JPG",
+    ]);
+    let id = |name: &str| media_id(&app, name);
     let (jpeg, other, raw) = (id("IMG_1.JPG"), id("IMG_2.JPG"), id("IMG_1.CR2"));
     let sidecar = |name: &str| MediaId::for_path(&app.root.as_ref().unwrap().join(name));
     let (shared, of_jpeg, of_raw) = (
@@ -1096,7 +1107,6 @@ fn a_listed_trash_mark_names_the_raw_and_xmp_that_go_with_it() {
             },
         );
     }
-    app.step = Step::Review;
     app.set_review_plan(Some(Plan::default()));
     assert_eq!(
         app.plan_rows.followers.get(&jpeg).map(String::as_str),
@@ -1144,13 +1154,36 @@ fn a_listed_trash_mark_names_the_raw_and_xmp_that_go_with_it() {
     assert_eq!(
         question.sentence(),
         format!(
-            "IMG_1.JPG is going to the {TRASH}, but you rated its RAW file. Trash them both, or keep the RAW?"
+            "IMG_1.JPG is going to the {TRASH}, but you rated its RAW file. Trash the RAW too, or keep it?"
         )
     );
     assert_eq!(question.files[0].did(), "★★★★");
     assert_eq!(
         question.files[0].sidecar_line().as_deref(),
         Some("+ IMG_1.CR2.xmp, IMG_1.xmp")
+    );
+    // One photo with two RAW files is still one photo; a cleared rating is
+    // not "rated".
+    let two = review_step::RawQuestion {
+        files: vec![
+            review_step::WantedRawFile {
+                rating: Some(0),
+                ..question.files[0].clone()
+            },
+            review_step::WantedRawFile {
+                raw: app.root.as_ref().unwrap().join("IMG_1.DNG"),
+                rating: None,
+                turns: 1,
+                ..question.files[0].clone()
+            },
+        ],
+        quiet: false,
+    };
+    assert_eq!(
+        two.sentence(),
+        format!(
+            "IMG_1.JPG is going to the {TRASH}, but you rotated or cleared the rating of its 2 RAW files. Trash the RAWs too, or keep them?"
+        )
     );
     app.answer_raw_question(None);
     assert!(app.raw_question.is_none() && !app.busy && app.review_outcome.is_none());
@@ -1165,24 +1198,9 @@ fn a_listed_trash_mark_names_the_raw_and_xmp_that_go_with_it() {
         .iter()
         .all(|name| dir.path().join(name).is_file())
     };
-    // An answer only lists the changes again: Apply is pressed once more.
-    // Kept, the RAW stays listed under Ratings with the XMP files it keeps.
-    app.apply_review();
-    app.answer_raw_question(Some(crate::core::preferences::WantedRaw::Keep));
-    listed(&mut app);
-    assert!(app.raw_question.is_none() && app.review_outcome.is_none() && on_disk());
-    assert_eq!(app.plan_rows.follower_ids(), HashSet::from([of_jpeg]));
-    assert_eq!(app.plan_rows.ratings.len(), 1);
-    // Leaving the Review step forgets the answer: the next Apply asks again.
-    reopen_review(&mut app);
-    app.apply_review();
-    assert!(app.raw_question.is_some());
-    // "Trash them" with "Don't ask again": the RAW and XMP are named on the
-    // mark, the rating is no longer listed or counted, and the answer is
-    // remembered. Nothing is applied yet.
-    app.raw_question.as_mut().unwrap().quiet = true;
-    app.answer_raw_question(Some(crate::core::preferences::WantedRaw::Trash));
-    listed(&mut app);
+    // "Trash RAW too": the RAW and XMP are named on the mark, the rating
+    // is no longer listed or counted, and a notice over the list says so.
+    // Nothing is applied: Apply is pressed once more.
     let trash_listed = |app: &PhotoSortApp| {
         assert_eq!(
             app.plan_rows.followers.get(&jpeg).map(String::as_str),
@@ -1194,8 +1212,33 @@ fn a_listed_trash_mark_names_the_raw_and_xmp_that_go_with_it() {
         );
         assert!(app.plan_rows.ratings.is_empty());
     };
+    app.apply_review();
+    app.answer_raw_question(Some(crate::core::preferences::WantedRaw::Trash));
+    listed(&mut app);
     trash_listed(&app);
     assert!(app.raw_question.is_none() && app.review_outcome.is_none() && on_disk());
+    assert_eq!(
+        app.review_notice.as_deref(),
+        Some(
+            format!(
+                "IMG_1.CR2 and its 2 XMP files now go to the {TRASH} with IMG_1.JPG. Check the list, then apply."
+            )
+            .as_str()
+        )
+    );
+    assert_eq!(app.preferences.limit_prompts.wanted_raw, None);
+    // Leaving the Review step forgets the answer: the RAW is listed under
+    // Ratings again, and the next Apply asks again.
+    reopen_review(&mut app);
+    assert!(app.review_notice.is_none());
+    assert_eq!(app.plan_rows.follower_ids(), HashSet::from([of_jpeg]));
+    app.apply_review();
+    assert!(app.raw_question.is_some());
+    // "Trash them" with "Don't ask again" is remembered for every RAW.
+    app.raw_question.as_mut().unwrap().quiet = true;
+    app.answer_raw_question(Some(crate::core::preferences::WantedRaw::Trash));
+    listed(&mut app);
+    trash_listed(&app);
     assert_eq!(
         app.preferences.limit_prompts.wanted_raw,
         Some(crate::core::preferences::WantedRaw::Trash)
@@ -1212,6 +1255,84 @@ fn a_listed_trash_mark_names_the_raw_and_xmp_that_go_with_it() {
         Some(format!("Sent 2 photos to the {TRASH}.").as_str())
     );
     assert!(app.busy);
+    app.runtime.shutdown();
+}
+
+/// An answer to the RAW question covers the RAW files it asked about: one
+/// the user rates afterwards is asked about at Apply. "Keep RAW" changes
+/// nothing on the list, so it applies at once.
+#[test]
+fn a_raw_rated_after_the_answer_is_asked_about_and_keep_applies_at_once() {
+    // "IMG_1.HEIC" is marked too: the XMP it shares is named once.
+    let (dir, trash, mut app) = raw_folder(&[
+        "IMG_1.JPG",
+        "IMG_1.HEIC",
+        "IMG_1.CR2",
+        "IMG_1.xmp",
+        "IMG_2.JPG",
+        "IMG_2.CR2",
+    ]);
+    let id = |name: &str| media_id(&app, name);
+    let (first, second) = (id("IMG_1.CR2"), id("IMG_2.CR2"));
+    for photo in [id("IMG_1.JPG"), id("IMG_1.HEIC"), id("IMG_2.JPG")] {
+        app.decisions.insert(
+            photo,
+            Decision {
+                rejected: true,
+                ..Default::default()
+            },
+        );
+    }
+    app.decisions.entry(first).or_default().rating = Some(3);
+    app.list_review(Plan::default());
+    listed(&mut app);
+    app.apply_review();
+    let asked = app.raw_question.clone().unwrap();
+    assert_eq!(asked.files.len(), 1);
+    assert_eq!(
+        asked.files[0].sidecar_line().as_deref(),
+        Some("+ IMG_1.xmp")
+    );
+    app.answer_raw_question(Some(crate::core::preferences::WantedRaw::Trash));
+    listed(&mut app);
+    assert!(app.plan_rows.follower_ids().contains(&first));
+    // One XMP, though two marked photos share it.
+    let notice = app.review_notice.clone().unwrap();
+    assert!(
+        notice.starts_with(&format!(
+            "IMG_1.CR2 and its XMP now go to the {TRASH} with IMG_1."
+        )),
+        "{notice}"
+    );
+    // The other RAW is rated after the answer: the list changes, the notice
+    // goes, and Apply asks about that RAW alone.
+    app.decisions.entry(second).or_default().rating = Some(2);
+    app.changed_item(second);
+    app.review_stale = false;
+    app.list_review(Plan::default());
+    listed(&mut app);
+    assert!(app.review_notice.is_none());
+    assert!(app.plan_rows.follower_ids().contains(&first));
+    app.apply_review();
+    let question = app.raw_question.clone().unwrap();
+    assert_eq!(
+        question.files.iter().map(|f| f.id).collect::<Vec<_>>(),
+        [second]
+    );
+    // Kept: applied straight away. The first RAW goes with its JPEG, the
+    // second stays.
+    app.answer_raw_question(Some(crate::core::preferences::WantedRaw::Keep));
+    assert!(app.raw_question.is_none() && app.review_outcome.is_some());
+    listed(&mut app);
+    // The kept RAW's rating is written to a sidecar of its own.
+    let mut left: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["IMG_2.CR2", "IMG_2.xmp"]);
+    assert!(std::fs::read_dir(trash.path()).unwrap().next().is_some());
     app.runtime.shutdown();
 }
 
