@@ -389,7 +389,8 @@ pub struct PhotoSortApp {
     /// The Review step's Apply waits for an answer: what to do with the
     /// RAW files the user kept whose JPEG goes to the Trash.
     raw_question: Option<review_step::RawQuestion>,
-    /// That answer, for the one Apply it was given to.
+    /// That answer: the list shows it, and the next Apply uses it. Leaving
+    /// the Review step or the folder forgets it.
     raw_answer: Option<crate::core::preferences::WantedRaw>,
     /// An Undo or link clicked in the Review step's list this frame.
     review_action: Option<plan_review::ReviewAction>,
@@ -896,6 +897,7 @@ impl PhotoSortApp {
         self.review_targets = false;
         self.review_tidy = false;
         self.raw_question = None;
+        self.raw_answer = None;
         self.scan_folder(folder);
         // Another spelling of the same folder (a link, say) is only known to
         // be the same once the scan resolves it; it then gets its views back.

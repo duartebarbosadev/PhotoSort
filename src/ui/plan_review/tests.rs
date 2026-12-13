@@ -1033,6 +1033,16 @@ fn the_review_step_lists_changes_from_every_step_and_undoes_one_or_a_whole_secti
     app.runtime.shutdown();
 }
 
+/// Leaves the Review step and comes back: listed again, as `refresh_review`
+/// lists it with no Organize changes, once the list's details are in.
+fn reopen_review(app: &mut PhotoSortApp) {
+    app.set_step(Step::Cull);
+    app.set_step(Step::Review);
+    app.review_stale = false;
+    app.list_review(Plan::default());
+    listed(app);
+}
+
 /// A photo marked for Trash lists the files Apply sends to the Trash with
 /// it: its RAW twin and XMP sidecar. A RAW the user kept stays out of them
 /// until Apply has asked.
@@ -1051,6 +1061,8 @@ fn a_listed_trash_mark_names_the_raw_and_xmp_that_go_with_it() {
         std::fs::write(dir.path().join(name), name).unwrap();
     }
     let catalog = crate::core::catalog::Catalog::scan(dir.path(), || false, |_| {}).unwrap();
+    let trash = tempfile::tempdir().unwrap();
+    crate::core::operations::trash_stand_in(&catalog.root, trash.path());
     let mut app = PhotoSortApp::with_runtime(crate::core::jobs::Runtime::new(|| {}), None);
     app.root = Some(catalog.root.clone());
     app.media = catalog.media.clone();
@@ -1096,7 +1108,7 @@ fn a_listed_trash_mark_names_the_raw_and_xmp_that_go_with_it() {
         HashSet::from([raw, shared, of_jpeg, of_raw])
     );
     // A RAW nobody chose follows without a question.
-    assert_eq!(app.plan_rows.wanted_raws(), 0);
+    assert_eq!(app.plan_rows.wanted_raws().len(), 0);
     // Kept in Pick Best over its JPEG: it stays, with the XMP they share,
     // until the user says otherwise.
     let scores = HashMap::from([(raw, 0.9), (jpeg, 0.5)]);
@@ -1107,7 +1119,7 @@ fn a_listed_trash_mark_names_the_raw_and_xmp_that_go_with_it() {
             scores,
         )]);
     app.list_review(Plan::default());
-    assert_eq!(app.plan_rows.wanted_raws(), 1);
+    assert_eq!(app.plan_rows.wanted_raws().len(), 1);
     // The JPEG's own sidecar still goes with it; the RAW keeps the other two.
     assert_eq!(
         app.plan_rows.followers.get(&jpeg).map(String::as_str),
@@ -1125,39 +1137,81 @@ fn a_listed_trash_mark_names_the_raw_and_xmp_that_go_with_it() {
     // nothing without an answer.
     listed(&mut app);
     app.apply_review();
+    // It names the RAW, the photo it follows, what the user did to it and
+    // every sidecar that would go with it.
+    let question = app.raw_question.clone().unwrap();
+    assert_eq!(question.title(), "Keep IMG_1.CR2?");
     assert_eq!(
-        app.raw_question,
-        Some(review_step::RawQuestion {
-            count: 1,
-            quiet: false
-        })
+        question.sentence(),
+        format!(
+            "IMG_1.JPG is going to the {TRASH}, but you rated its RAW file. Trash them both, or keep the RAW?"
+        )
+    );
+    assert_eq!(question.files[0].did(), "★★★★");
+    assert_eq!(
+        question.files[0].sidecar_line().as_deref(),
+        Some("+ IMG_1.CR2.xmp, IMG_1.xmp")
     );
     app.answer_raw_question(None);
     assert!(app.raw_question.is_none() && !app.busy && app.review_outcome.is_none());
+    let on_disk = || {
+        [
+            "IMG_1.JPG",
+            "IMG_1.CR2",
+            "IMG_1.xmp",
+            "IMG_1.JPG.xmp",
+            "IMG_1.CR2.xmp",
+        ]
+        .iter()
+        .all(|name| dir.path().join(name).is_file())
+    };
+    // An answer only lists the changes again: Apply is pressed once more.
+    // Kept, the RAW stays listed under Ratings with the XMP files it keeps.
+    app.apply_review();
+    app.answer_raw_question(Some(crate::core::preferences::WantedRaw::Keep));
+    listed(&mut app);
+    assert!(app.raw_question.is_none() && app.review_outcome.is_none() && on_disk());
+    assert_eq!(app.plan_rows.follower_ids(), HashSet::from([of_jpeg]));
+    assert_eq!(app.plan_rows.ratings.len(), 1);
+    // Leaving the Review step forgets the answer: the next Apply asks again.
+    reopen_review(&mut app);
+    app.apply_review();
+    assert!(app.raw_question.is_some());
     // "Trash them" with "Don't ask again": the RAW and XMP are named on the
     // mark, the rating is no longer listed or counted, and the answer is
-    // remembered. The plan is never polled, so nothing reaches the Trash.
-    app.apply_review();
+    // remembered. Nothing is applied yet.
     app.raw_question.as_mut().unwrap().quiet = true;
     app.answer_raw_question(Some(crate::core::preferences::WantedRaw::Trash));
-    assert_eq!(
-        app.plan_rows.followers.get(&jpeg).map(String::as_str),
-        Some("+ RAW, XMP")
-    );
-    assert_eq!(
-        app.plan_rows.follower_ids(),
-        HashSet::from([raw, shared, of_jpeg, of_raw])
-    );
-    assert!(app.plan_rows.ratings.is_empty());
-    assert_eq!(
-        app.review_outcome.as_ref().map(|o| o.sentence()).as_deref(),
-        Some(format!("Sent 2 photos to the {TRASH}.").as_str())
-    );
-    assert!(app.busy && app.raw_question.is_none());
+    listed(&mut app);
+    let trash_listed = |app: &PhotoSortApp| {
+        assert_eq!(
+            app.plan_rows.followers.get(&jpeg).map(String::as_str),
+            Some("+ RAW, XMP")
+        );
+        assert_eq!(
+            app.plan_rows.follower_ids(),
+            HashSet::from([raw, shared, of_jpeg, of_raw])
+        );
+        assert!(app.plan_rows.ratings.is_empty());
+    };
+    trash_listed(&app);
+    assert!(app.raw_question.is_none() && app.review_outcome.is_none() && on_disk());
     assert_eq!(
         app.preferences.limit_prompts.wanted_raw,
         Some(crate::core::preferences::WantedRaw::Trash)
     );
+    // The remembered answer lists the RAW under Trash from the start, and
+    // Apply goes ahead without asking. The plan is never polled, so nothing
+    // reaches the Trash.
+    reopen_review(&mut app);
+    trash_listed(&app);
+    app.apply_review();
+    assert!(app.raw_question.is_none());
+    assert_eq!(
+        app.review_outcome.as_ref().map(|o| o.sentence()).as_deref(),
+        Some(format!("Sent 2 photos to the {TRASH}.").as_str())
+    );
+    assert!(app.busy);
     app.runtime.shutdown();
 }
 
@@ -1272,13 +1326,13 @@ fn a_photo_that_moves_and_goes_to_the_trash_is_listed_once_under_trash() {
         "{}",
         tile.hover
     );
-    assert_eq!(app.plan_rows.wanted_raws(), 0);
+    assert_eq!(app.plan_rows.wanted_raws().len(), 0);
     // A RAW the user rated stays until Apply has asked: it is listed as
     // moving, with the XMP it keeps, and the question counts it.
     app.decisions.entry(raw).or_default().rating = Some(4);
     app.changed_item(raw);
     settle(&mut app);
-    assert_eq!(app.plan_rows.wanted_raws(), 1);
+    assert_eq!(app.plan_rows.wanted_raws().len(), 1);
     assert_eq!(
         moving(&app),
         [

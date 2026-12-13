@@ -51,7 +51,7 @@ pub(super) struct Rows {
     emptied: Vec<(PathBuf, Vec<String>)>,
     /// RAW files the user rated, rotated or chose to keep whose JPEG is
     /// listed for the Trash: Apply asks what happens to them.
-    wanted_raws: usize,
+    wanted_raws: Vec<review_step::WantedRawFile>,
     /// Shown on the Review step: each photo has an Undo button, and the
     /// folder sections a link back to Organize.
     pub(super) editable: bool,
@@ -73,7 +73,7 @@ struct Followers {
     paths: Vec<PathBuf>,
     /// The RAW files among them, or left out of them, that the user rated,
     /// rotated or chose to keep.
-    wanted: HashSet<MediaId>,
+    wanted: Vec<review_step::WantedRawFile>,
 }
 
 /// One photo in the plain view: a plan group, or a choice staged for after
@@ -392,7 +392,7 @@ impl Rows {
         self.moves_first.clear();
         self.trash_paths.clear();
         self.emptied.clear();
-        self.wanted_raws = 0;
+        self.wanted_raws.clear();
         self.layout.clear();
         self.columns = 0;
         self.pair_columns = 0;
@@ -651,9 +651,9 @@ impl Rows {
     pub(super) fn follower_ids(&self) -> HashSet<MediaId> {
         self.follower_ids.clone()
     }
-    /// How many RAW files Apply asks about before it trashes their JPEG.
-    pub(super) fn wanted_raws(&self) -> usize {
-        self.wanted_raws
+    /// The RAW files Apply asks about before it trashes their JPEG.
+    pub(super) fn wanted_raws(&self) -> &[review_step::WantedRawFile] {
+        &self.wanted_raws
     }
     /// Nothing to show: no file operation and no staged choice.
     pub(super) fn is_empty(&self) -> bool {
@@ -1685,7 +1685,7 @@ impl PhotoSortApp {
         undo: Option<&str>,
     ) -> bool {
         let painter = ui.painter().clone();
-        self.paint_tile(ui, thumb, tile, 0);
+        self.paint_tile(ui, thumb.id, thumb.folder, tile, 0, CARD);
         if thumb.turns != 0 {
             let after = tile.translate(egui::vec2(TILE.x + ARROW, 0.0));
             painter.text(
@@ -1695,7 +1695,7 @@ impl PhotoSortApp {
                 FontId::proportional(16.0),
                 MUTED,
             );
-            self.paint_tile(ui, thumb, after, thumb.turns);
+            self.paint_tile(ui, thumb.id, thumb.folder, after, thumb.turns, CARD);
         }
         if !thumb.extras.is_empty() {
             let galley = painter.layout_no_wrap(
@@ -1804,25 +1804,32 @@ impl PhotoSortApp {
         response.on_hover_text(text).clicked()
     }
 
-    /// One photo tile, turned `turns` quarter turns from how it is now.
-    fn paint_tile(&mut self, ui: &mut egui::Ui, thumb: &Thumb, tile: egui::Rect, turns: u8) {
+    /// One photo tile, turned `turns` quarter turns from how it is now,
+    /// its rounded corners cut from a `behind` background.
+    pub(super) fn paint_tile(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: MediaId,
+        folder: bool,
+        tile: egui::Rect,
+        turns: u8,
+        behind: Color32,
+    ) {
         let painter = ui.painter().clone();
         let radius = R_CONTROL as f32;
         painter.rect_filled(tile, radius, BG);
-        let texture = (!thumb.folder)
-            .then(|| self.texture(thumb.id, false))
-            .flatten();
+        let texture = (!folder).then(|| self.texture(id, false)).flatten();
         if let Some(texture) = texture {
             let drawn =
                 paint_image_tinted(ui, &texture, tile, 1.0, Vec2::ZERO, turns, Color32::WHITE);
             round_corners(&painter, drawn, radius, BG);
-            round_corners(&painter, tile, radius, CARD);
-        } else if self.requested.contains(&(thumb.id, false)) {
+            round_corners(&painter, tile, radius, behind);
+        } else if self.requested.contains(&(id, false)) {
             shimmer(ui, tile);
         } else {
-            let glyph = if thumb.folder {
+            let glyph = if folder {
                 icon::FOLDER
-            } else if self.failures.contains_key(&thumb.id) {
+            } else if self.failures.contains_key(&id) {
                 icon::IMAGE_BROKEN
             } else {
                 icon::IMAGE
@@ -2057,7 +2064,7 @@ impl PhotoSortApp {
         self.plan = plan;
         self.plan_rows.followers = follow.notes;
         self.plan_rows.follower_ids = follow.ids;
-        self.plan_rows.wanted_raws = follow.wanted.len();
+        self.plan_rows.wanted_raws = follow.wanted;
     }
 
     /// The files Apply sends to the Trash with each listed Trash mark: its
@@ -2088,14 +2095,22 @@ impl PhotoSortApp {
             chosen.extend(self.delete_review.chosen(&self.decisions));
         }
         let is_xmp = |p: &Path| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("xmp"));
-        let wanted = |p: &Path| {
+        // A RAW following `photo` that the user rated, rotated or kept.
+        let wanted = |p: &Path, photo: &Path| {
             let id = MediaId::for_path(p);
-            MediaKind::from_path(p) == Some(MediaKind::Raw)
-                && (chosen.contains(&id)
-                    || self
-                        .decisions
-                        .get(&id)
-                        .is_some_and(|d| d.rating.is_some() || d.turns % 4 != 0))
+            let decision = self.decisions.get(&id);
+            let file = review_step::WantedRawFile {
+                id,
+                raw: p.to_path_buf(),
+                photo: photo.to_path_buf(),
+                sidecars: Vec::new(),
+                rating: decision.and_then(|d| d.rating),
+                rotated: decision.is_some_and(|d| d.turns % 4 != 0),
+                kept: chosen.contains(&id),
+            };
+            (MediaKind::from_path(p) == Some(MediaKind::Raw)
+                && (file.rating.is_some() || file.rotated || file.kept))
+                .then_some(file)
         };
         for id in &rejected {
             let Some(media) = self.index.get(id).map(|i| &self.media[*i]) else {
@@ -2110,21 +2125,44 @@ impl PhotoSortApp {
             .into_iter()
             .filter(|path| !rejected.contains(&MediaId::for_path(path)))
             .collect();
-            let kept: Vec<MediaId> = followers
+            let kept: Vec<review_step::WantedRawFile> = followers
                 .iter()
-                .filter(|p| wanted(p))
-                .map(|p| MediaId::for_path(p))
+                .filter_map(|p| wanted(p, &media.path))
                 .collect();
-            if keep && !kept.is_empty() {
-                // A kept RAW keeps its own "IMG.CR2.xmp" and the "IMG.xmp" it
-                // shares. A sidecar naming a file that goes still goes.
-                let going: Vec<PathBuf> = std::iter::once(media.path.clone())
-                    .chain(followers.iter().cloned())
-                    .filter(|p| !is_xmp(p) && !kept.contains(&MediaId::for_path(p)))
+            // A kept RAW keeps its own "IMG.CR2.xmp" and the "IMG.xmp" it
+            // shares. A sidecar naming a file that goes still goes.
+            let going: Vec<PathBuf> = std::iter::once(media.path.clone())
+                .chain(followers.iter().cloned())
+                .filter(|p| !is_xmp(p) && !kept.iter().any(|k| k.raw == *p))
+                .collect();
+            let stays =
+                |p: &Path| is_xmp(p) && !going.iter().any(|g| g == p || *g == p.with_extension(""));
+            // The sidecars that go only with a kept RAW: its own, and one
+            // shared with the photo, named with the first RAW.
+            let mut sidecars: Vec<PathBuf> =
+                followers.iter().filter(|p| stays(p)).cloned().collect();
+            for file in &kept {
+                let own: Vec<PathBuf> = sidecars
+                    .extract_if(.., |p| p.with_extension("") == file.raw)
                     .collect();
-                followers.retain(|p| going.contains(p) || going.contains(&p.with_extension("")));
+                if !found.wanted.iter().any(|w| w.id == file.id) {
+                    found.wanted.push(review_step::WantedRawFile {
+                        sidecars: own,
+                        ..file.clone()
+                    });
+                }
             }
-            found.wanted.extend(kept);
+            if let Some(first) = found
+                .wanted
+                .iter_mut()
+                .find(|w| kept.iter().any(|k| k.id == w.id))
+            {
+                first.sidecars.append(&mut sidecars);
+                first.sidecars.sort();
+            }
+            if keep && !kept.is_empty() {
+                followers.retain(|p| !stays(p) && !kept.iter().any(|k| k.raw == *p));
+            }
             if followers.is_empty() {
                 continue;
             }
@@ -2140,6 +2178,7 @@ impl PhotoSortApp {
                 .extend(followers.iter().map(|p| MediaId::for_path(p)));
             found.paths.extend(followers);
         }
+        found.wanted.sort_by(|a, b| a.raw.cmp(&b.raw));
         found
     }
 
