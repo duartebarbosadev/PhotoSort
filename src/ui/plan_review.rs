@@ -65,14 +65,21 @@ pub(super) struct Rows {
     width: f32,
 }
 
+/// The files that follow the Trash marks, by id.
+fn ids_of(by_mark: &HashMap<MediaId, Vec<PathBuf>>) -> HashSet<MediaId> {
+    by_mark
+        .values()
+        .flatten()
+        .map(|p| MediaId::for_path(p))
+        .collect()
+}
+
 /// The files that go to the Trash with the listed Trash marks.
 #[derive(Default)]
 struct Followers {
     /// The files, by the marked photo they follow: RAW first, then XMP.
+    /// A file shared by two marks follows the first, as Apply sends it.
     by_mark: HashMap<MediaId, Vec<PathBuf>>,
-    ids: HashSet<MediaId>,
-    /// The same files, as paths.
-    paths: Vec<PathBuf>,
     /// The RAW files among them, or left out of them, that the user rated,
     /// rotated or chose to keep.
     wanted: Vec<review_step::WantedRawFile>,
@@ -368,9 +375,6 @@ impl Summary {
             1 if trashed > 0 && self.trashed_folders == 0 => {
                 format!("Move {} to the {TRASH}", self.trash_text())
             }
-            2 if moved > 0 && trashed > 0 && self.trashed_folders == 0 => {
-                format!("Move {moved} and trash {trashed}")
-            }
             _ => "Apply all changes".into(),
         }
     }
@@ -403,11 +407,7 @@ impl Rows {
         self.renamed_folders.clear();
         self.targets.clear();
         self.followers = followers.clone();
-        self.follower_ids = followers
-            .values()
-            .flatten()
-            .map(|p| MediaId::for_path(p))
-            .collect();
+        self.follower_ids = ids_of(followers);
         self.trash_named = followers.values().any(|f| !f.is_empty());
         let follower_ids = self.follower_ids.clone();
         let follower_ids = &follower_ids;
@@ -2106,9 +2106,10 @@ impl PhotoSortApp {
         let follow = self.trash_followers(&staged);
         // A RAW that goes to the Trash with its JPEG is listed there only:
         // its rating or rotation is never written.
+        let follower_ids = ids_of(&follow.by_mark);
         let listed: Vec<(MediaId, Decision)> = staged
             .into_iter()
-            .filter(|(id, _)| !follow.ids.contains(id))
+            .filter(|(id, _)| !follower_ids.contains(id))
             .collect();
         let videos: HashSet<MediaId> = listed
             .iter()
@@ -2127,7 +2128,7 @@ impl PhotoSortApp {
             .filter(|(_, decision)| decision.rejected)
             .filter_map(|(id, _)| self.index.get(id))
             .map(|i| self.media[*i].path.clone())
-            .chain(follow.paths)
+            .chain(follow.by_mark.into_values().flatten())
             .collect();
         self.plan_rows.editable = listing && plan.is_some();
         self.plan = plan;
@@ -2175,7 +2176,17 @@ impl PhotoSortApp {
                 && (file.rating.is_some() || file.turns != 0 || file.kept))
                 .then_some(file)
         };
-        for id in &rejected {
+        // The marks in the order Apply goes through them: a file two marks
+        // share, such as the RAW of "IMG_1.JPG" and "IMG_1.HEIC", goes with
+        // the first.
+        let mut claimed: HashSet<PathBuf> = HashSet::new();
+        let marks: Vec<MediaId> = catalog
+            .organize_files()
+            .into_iter()
+            .map(|(id, _)| id)
+            .filter(|id| rejected.contains(id))
+            .collect();
+        for id in &marks {
             let Some(media) = self.index.get(id).map(|i| &self.media[*i]) else {
                 continue;
             };
@@ -2186,7 +2197,7 @@ impl PhotoSortApp {
                 &rejected,
             )
             .into_iter()
-            .filter(|path| !rejected.contains(&MediaId::for_path(path)))
+            .filter(|path| !rejected.contains(&MediaId::for_path(path)) && !claimed.contains(path))
             .collect();
             let kept: Vec<review_step::WantedRawFile> = followers
                 .iter()
@@ -2258,11 +2269,8 @@ impl PhotoSortApp {
             }
             // RAW first, then XMP, whatever order the folder lists them in.
             followers.sort_by(|a, b| (is_xmp(a), a).cmp(&(is_xmp(b), b)));
-            found.by_mark.insert(*id, followers.clone());
-            found
-                .ids
-                .extend(followers.iter().map(|p| MediaId::for_path(p)));
-            found.paths.extend(followers);
+            claimed.extend(followers.iter().cloned());
+            found.by_mark.insert(*id, followers);
         }
         found.wanted.sort_by(|a, b| a.raw.cmp(&b.raw));
         found

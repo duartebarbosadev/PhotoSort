@@ -236,7 +236,7 @@ fn a_folder_made_only_for_photos_that_go_to_the_trash_is_not_left_behind() {
             "You're about to move 1 photo into the folder \"Kept\" and send 2 photos to the {TRASH}."
         )
     );
-    assert_eq!(app.plan_rows.apply_label(), "Move 1 and trash 2");
+    assert_eq!(app.plan_rows.apply_label(), "Apply all changes");
     assert!(plan.actions.iter().any(|action| matches!(
         action,
         Action::Move { files } if files[0].1 == root.join("Gone/2024/a.jpg")

@@ -1275,6 +1275,61 @@ fn a_listed_trash_mark_names_the_raw_and_xmp_that_go_with_it() {
     app.runtime.shutdown();
 }
 
+/// Two marked photos of one name share their RAW and XMP: they are named
+/// on the first mark only, and counted once, as Apply sends them once.
+#[test]
+fn companions_shared_by_two_marks_are_named_and_counted_once() {
+    let (dir, trash, mut app) = raw_folder(&["IMG_1.JPG", "IMG_1.HEIC", "IMG_1.CR2", "IMG_1.xmp"]);
+    let (jpeg, heic) = (media_id(&app, "IMG_1.JPG"), media_id(&app, "IMG_1.HEIC"));
+    for photo in [jpeg, heic] {
+        app.decisions.insert(
+            photo,
+            Decision {
+                rejected: true,
+                ..Default::default()
+            },
+        );
+    }
+    app.list_review(Plan::default());
+    listed(&mut app);
+    let mut named = [named_with(&app, jpeg), named_with(&app, heic)];
+    named.sort();
+    assert_eq!(
+        named,
+        [vec![], vec!["IMG_1.CR2".to_owned(), "IMG_1.xmp".to_owned()]]
+    );
+    assert_eq!(app.plan_rows.follower_ids().len(), 2);
+    assert_eq!(
+        app.plan_rows.apply_label(),
+        format!("Move 2 photos (4 files) to the {TRASH}")
+    );
+    app.apply_review();
+    assert_eq!(
+        app.review_outcome.as_ref().map(|o| o.sentence()).as_deref(),
+        Some(format!("Sent 2 photos (4 files) to the {TRASH}.").as_str())
+    );
+    listed(&mut app);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    assert_eq!(walk_count(trash.path()), 4);
+    app.runtime.shutdown();
+}
+
+/// Files anywhere under `dir`.
+fn walk_count(dir: &std::path::Path) -> usize {
+    std::fs::read_dir(dir).map_or(0, |entries| {
+        entries
+            .flatten()
+            .map(|e| {
+                if e.path().is_dir() {
+                    walk_count(&e.path())
+                } else {
+                    1
+                }
+            })
+            .sum()
+    })
+}
+
 /// An answer to the RAW question covers the RAW files it asked about: one
 /// the user rates afterwards is asked about at Apply. "Keep RAW" changes
 /// nothing on the list, so it applies at once.
@@ -1432,7 +1487,7 @@ fn a_photo_that_moves_and_goes_to_the_trash_is_listed_once_under_trash() {
             "You're about to move 1 photo into the folder \"Kept\" and send 1 photo (3 files) to the {TRASH}."
         )
     );
-    assert_eq!(app.plan_rows.apply_label(), "Move 1 and trash 1");
+    assert_eq!(app.plan_rows.apply_label(), "Apply all changes");
     let moves = app
         .plan
         .as_ref()
@@ -1826,7 +1881,7 @@ fn the_review_badge_says_the_number_the_sentence_and_the_button_say() {
             "You're about to move 3 photos and 1 other file into the folder \"trip2\" and send 1 photo (3 files) to the {TRASH}."
         )
     );
-    assert_eq!(app.plan_rows.apply_label(), "Move 4 and trash 1");
+    assert_eq!(app.plan_rows.apply_label(), "Apply all changes");
     assert_eq!(app.plan_rows.total(), 5);
     assert_eq!(app.staged_change_count(), 5);
     assert_eq!(named_with(&app, marked), ["EXR_1.ARW", "EXR_1.xmp"]);
