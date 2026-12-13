@@ -280,6 +280,7 @@ fn install_from(
 ) -> Result<PathBuf> {
     let info = info(package).context("This package is not available on this platform")?;
     std::fs::create_dir_all(root)?;
+    sweep(root);
     let staging = tempfile::Builder::new()
         .prefix(&format!(".{}-", info.directory))
         .tempdir_in(root)?;
@@ -442,7 +443,14 @@ fn replace_directory(staging: PathBuf, destination: &Path) -> Result<()> {
             let _ = std::fs::remove_dir_all(&staging);
             return Err(error);
         }
-        let _ = std::fs::remove_dir_all(&old);
+        if old.exists()
+            && let Err(error) = discard(&old)
+        {
+            let _ = std::fs::remove_dir_all(&staging);
+            anyhow::bail!(
+                "The previous runtime is in use ({error}). Restart PhotoSort, then install again"
+            );
+        }
         if let Err(error) = std::fs::rename(destination, &old) {
             let _ = std::fs::remove_dir_all(&staging);
             anyhow::bail!(
@@ -454,7 +462,9 @@ fn replace_directory(staging: PathBuf, destination: &Path) -> Result<()> {
             let _ = std::fs::remove_dir_all(&staging);
             return Err(error.into());
         }
-        let _ = std::fs::remove_dir_all(&old);
+        // Still loaded on Windows until a restart: removed then, or with
+        // the next install.
+        let _ = discard(&old);
     } else {
         std::fs::rename(&staging, destination)?;
     }
@@ -477,14 +487,51 @@ fn ensure_installed_here(directory: &Path) -> Result<()> {
     Ok(())
 }
 
+/// A runtime folder being removed is renamed to this first, so a removal
+/// that stops partway never leaves a half-removed install, without its
+/// marker, where one is looked for. Folders left with this name are
+/// PhotoSort's own: [`sweep`] removes them.
+const REMOVING: &str = ".runtime-removing-";
+
+/// Removes PhotoSort's own `directory`: renamed aside first, which Windows
+/// refuses while a library in it is loaded, then deleted. What cannot be
+/// deleted stays aside for [`sweep`].
+fn discard(directory: &Path) -> std::io::Result<()> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos());
+    let aside = directory.with_file_name(format!("{REMOVING}{}-{stamp}", std::process::id()));
+    std::fs::rename(directory, &aside)?;
+    let _ = std::fs::remove_dir_all(&aside);
+    Ok(())
+}
+
+/// Removes what earlier removals in `root` left aside. Runs with the model
+/// check, before an install and before a removal.
+pub(super) fn sweep(root: &Path) {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let aside = entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with(REMOVING));
+        if aside && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 /// Removes an installed package. Windows refuses while its libraries are
 /// loaded, so the message asks for a restart.
 pub(super) fn remove(root: &Path, package: Package) -> Result<()> {
     let info = info(package).context("This package is not available on this platform")?;
+    sweep(root);
     let directory = root.join(info.directory);
     if directory.exists() {
         ensure_installed_here(&directory)?;
-        std::fs::remove_dir_all(&directory).map_err(|error| {
+        discard(&directory).map_err(|error| {
             anyhow::anyhow!(
                 "{} is in use ({error}). Restart PhotoSort, then remove it again",
                 info.title
@@ -608,13 +655,20 @@ mod tests {
         remove(root.path(), Package::Cpu).unwrap();
         assert!(installed(root.path(), Package::Cpu).is_none());
     }
+    /// A finished download, ready to be moved into place.
+    fn staged(root: &Path, info: &Info) -> PathBuf {
+        let staging = root.join(".runtime-staging");
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::write(staging.join(MARKER), marker_text(info)).unwrap();
+        staging
+    }
     #[test]
     fn a_runtime_folder_photosort_did_not_install_is_never_removed_or_replaced() {
         let Some(info) = info(Package::Cpu) else {
             return;
         };
         // PHOTOSORT_DATA_ROOT can name a folder that has a "runtime" of its
-        // own, and the models panel tells users to copy a library in there.
+        // own, and users once copied a library into it by hand.
         let root = tempfile::tempdir().unwrap();
         let directory = root.path().join(info.directory);
         let old = directory.with_extension("old");
@@ -623,26 +677,64 @@ mod tests {
             std::fs::write(folder.join("theirs.jpg"), b"photo").unwrap();
         }
         assert!(remove(root.path(), Package::Cpu).is_err());
-        let staging = root.path().join(".runtime-staging");
-        std::fs::create_dir_all(&staging).unwrap();
-        std::fs::write(staging.join(MARKER), marker_text(info)).unwrap();
-        assert!(replace_directory(staging, &directory).is_err());
+        assert!(replace_directory(staged(root.path(), info), &directory).is_err());
         std::fs::remove_dir_all(&old).unwrap();
-        let staging = root.path().join(".runtime-staging");
-        std::fs::create_dir_all(&staging).unwrap();
-        std::fs::write(staging.join(MARKER), marker_text(info)).unwrap();
-        assert!(replace_directory(staging, &directory).is_err());
+        assert!(replace_directory(staged(root.path(), info), &directory).is_err());
         assert_eq!(
             std::fs::read(directory.join("theirs.jpg")).unwrap(),
             b"photo"
         );
-        // An install from another build is PhotoSort's own: it is replaced.
+        // PhotoSort's own install beside a "runtime.old" of the user's: the
+        // install stays, and so does their folder.
         std::fs::remove_file(directory.join("theirs.jpg")).unwrap();
         std::fs::write(directory.join(MARKER), "an older package").unwrap();
-        let staging = root.path().join(".runtime-staging");
-        std::fs::create_dir_all(&staging).unwrap();
-        std::fs::write(staging.join(MARKER), marker_text(info)).unwrap();
-        replace_directory(staging, &directory).unwrap();
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("theirs.jpg"), b"photo").unwrap();
+        assert!(replace_directory(staged(root.path(), info), &directory).is_err());
+        assert!(directory.join(MARKER).is_file());
+        assert_eq!(std::fs::read(old.join("theirs.jpg")).unwrap(), b"photo");
+        // An install from another build is PhotoSort's own: it is replaced.
+        std::fs::remove_dir_all(&old).unwrap();
+        replace_directory(staged(root.path(), info), &directory).unwrap();
         assert_eq!(installed(root.path(), Package::Cpu), Some(directory));
+    }
+    /// A removal that stops partway, as with a library Windows keeps
+    /// loaded, leaves nothing PhotoSort would later refuse as not its own.
+    #[cfg(unix)]
+    #[test]
+    fn a_runtime_removal_that_stops_partway_is_finished_later() {
+        use std::os::unix::fs::PermissionsExt;
+        let Some(info) = info(Package::Cpu) else {
+            return;
+        };
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join(info.directory);
+        replace_directory(staged(root.path(), info), &directory).unwrap();
+        let locked = directory.join("lib");
+        std::fs::create_dir_all(&locked).unwrap();
+        std::fs::write(locked.join("onnxruntime.dll"), b"in use").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).unwrap();
+        remove(root.path(), Package::Cpu).unwrap();
+        // Out of the way at once, the rest set aside under PhotoSort's name.
+        assert!(!directory.exists());
+        let aside: Vec<PathBuf> = std::fs::read_dir(root.path())
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with(REMOVING)
+            })
+            .collect();
+        assert_eq!(aside.len(), 1);
+        // A new install goes ahead, and the next run removes what was left.
+        replace_directory(staged(root.path(), info), &directory).unwrap();
+        assert_eq!(installed(root.path(), Package::Cpu), Some(directory));
+        std::fs::set_permissions(aside[0].join("lib"), std::fs::Permissions::from_mode(0o700))
+            .unwrap();
+        sweep(root.path());
+        assert!(!aside[0].exists());
     }
 }
