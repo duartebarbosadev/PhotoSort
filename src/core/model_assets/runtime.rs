@@ -434,6 +434,14 @@ fn tar_program() -> PathBuf {
 fn replace_directory(staging: PathBuf, destination: &Path) -> Result<()> {
     if destination.exists() {
         let old = destination.with_extension("old");
+        if let Err(error) = [destination, &old]
+            .into_iter()
+            .filter(|folder| folder.exists())
+            .try_for_each(ensure_installed_here)
+        {
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err(error);
+        }
         let _ = std::fs::remove_dir_all(&old);
         if let Err(error) = std::fs::rename(destination, &old) {
             let _ = std::fs::remove_dir_all(&staging);
@@ -453,12 +461,29 @@ fn replace_directory(staging: PathBuf, destination: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Refuses a folder PhotoSort did not install: one without the marker, as
+/// a "runtime" folder of their own in a data root the user chose, or one
+/// they copied a library into by hand. An install from another build has
+/// its marker and is PhotoSort's to replace or remove.
+fn ensure_installed_here(directory: &Path) -> Result<()> {
+    let marked =
+        |path: &Path| std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_file());
+    ensure!(
+        std::fs::symlink_metadata(directory).is_ok_and(|meta| meta.file_type().is_dir())
+            && marked(&directory.join(MARKER)),
+        "{} was not installed by PhotoSort, so it is left as it is. Move what is in it elsewhere, then try again",
+        crate::core::text::shown(directory)
+    );
+    Ok(())
+}
+
 /// Removes an installed package. Windows refuses while its libraries are
 /// loaded, so the message asks for a restart.
 pub(super) fn remove(root: &Path, package: Package) -> Result<()> {
     let info = info(package).context("This package is not available on this platform")?;
     let directory = root.join(info.directory);
     if directory.exists() {
+        ensure_installed_here(&directory)?;
         std::fs::remove_dir_all(&directory).map_err(|error| {
             anyhow::anyhow!(
                 "{} is in use ({error}). Restart PhotoSort, then remove it again",
@@ -582,5 +607,42 @@ mod tests {
         assert!(!outdated(root.path(), Package::Cpu));
         remove(root.path(), Package::Cpu).unwrap();
         assert!(installed(root.path(), Package::Cpu).is_none());
+    }
+    #[test]
+    fn a_runtime_folder_photosort_did_not_install_is_never_removed_or_replaced() {
+        let Some(info) = info(Package::Cpu) else {
+            return;
+        };
+        // PHOTOSORT_DATA_ROOT can name a folder that has a "runtime" of its
+        // own, and the models panel tells users to copy a library in there.
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join(info.directory);
+        let old = directory.with_extension("old");
+        for folder in [&directory, &old] {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(folder.join("theirs.jpg"), b"photo").unwrap();
+        }
+        assert!(remove(root.path(), Package::Cpu).is_err());
+        let staging = root.path().join(".runtime-staging");
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::write(staging.join(MARKER), marker_text(info)).unwrap();
+        assert!(replace_directory(staging, &directory).is_err());
+        std::fs::remove_dir_all(&old).unwrap();
+        let staging = root.path().join(".runtime-staging");
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::write(staging.join(MARKER), marker_text(info)).unwrap();
+        assert!(replace_directory(staging, &directory).is_err());
+        assert_eq!(
+            std::fs::read(directory.join("theirs.jpg")).unwrap(),
+            b"photo"
+        );
+        // An install from another build is PhotoSort's own: it is replaced.
+        std::fs::remove_file(directory.join("theirs.jpg")).unwrap();
+        std::fs::write(directory.join(MARKER), "an older package").unwrap();
+        let staging = root.path().join(".runtime-staging");
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::write(staging.join(MARKER), marker_text(info)).unwrap();
+        replace_directory(staging, &directory).unwrap();
+        assert_eq!(installed(root.path(), Package::Cpu), Some(directory));
     }
 }
