@@ -398,11 +398,30 @@ fn dir(data: &Path) -> PathBuf {
 }
 /// Forgets the saved step and views of every folder, so each one opens as if
 /// it had never been opened. Staged changes, preferences and models live
-/// elsewhere in `data` and are kept.
+/// elsewhere in `data` and are kept. Only the files this app names there go
+/// (see [`Saved::path`]), and the folder once nothing else is in it: the data
+/// folder can be one the user chose, with a "views" folder of their own.
 pub fn forget_all(data: &Path) -> std::io::Result<()> {
-    match std::fs::remove_dir_all(dir(data)) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
+    let dir = dir(data);
+    let entries = match std::fs::read_dir(&dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        entries => entries?,
+    };
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name();
+        let saved = name.to_str().is_some_and(|name| {
+            name.strip_suffix(".json").is_some_and(|hash| {
+                hash.len() == 64 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            })
+        }) || super::operations::is_temporary_name(&name);
+        if saved && entry.file_type()?.is_file() {
+            std::fs::remove_file(entry.path())?;
+        }
+    }
+    match std::fs::remove_dir(&dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty => Ok(()),
+        result => result,
     }
 }
 
@@ -411,8 +430,12 @@ mod tests {
     #[test]
     fn forgetting_folders_removes_only_saved_views() {
         let data = tempfile::tempdir().unwrap();
+        let saved = |name: &str| format!("views/{}.json", blake3::hash(name.as_bytes()).to_hex());
         let kept = ["sessions/a.json", "preferences.json", "models/m.onnx"];
-        for file in ["views/a.json", "views/b.json"].iter().chain(&kept) {
+        for file in [saved("a"), saved("b")]
+            .iter()
+            .chain(&kept.map(String::from))
+        {
             let path = data.path().join(file);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, b"{}").unwrap();
@@ -424,6 +447,24 @@ mod tests {
         }
         // Nothing left to forget is not an error.
         super::forget_all(data.path()).unwrap();
+
+        // PHOTOSORT_DATA_ROOT can name a drive or a photo folder that has a
+        // "views" folder of its own: only the saved views go.
+        let theirs = [
+            "views/beach.jpg",
+            "views/2024/sunset.jpg",
+            "views/notes.json",
+        ];
+        for file in [saved("c")].iter().chain(&theirs.map(String::from)) {
+            let path = data.path().join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"photo").unwrap();
+        }
+        super::forget_all(data.path()).unwrap();
+        assert!(!data.path().join(saved("c")).exists());
+        for file in theirs {
+            assert!(data.path().join(file).exists(), "{file} was removed");
+        }
     }
     #[test]
     fn views_json_cannot_hold_are_saved_as_defaults_and_still_open() {
