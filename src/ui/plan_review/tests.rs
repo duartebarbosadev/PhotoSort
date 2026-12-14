@@ -145,7 +145,7 @@ fn plain_view_counts_photos_and_groups_them_by_folder() {
     assert_eq!(
         app.review_sentence(app.plan.as_ref().unwrap(), rows),
         format!(
-            "You're about to rename 1 photo and 1 other file, create 1 empty folder and send 1 photo to the {TRASH}."
+            "You're about to rename 1 photo and 1 other file, create 1 empty folder and send 1 photo (2 files) to the {TRASH}."
         )
     );
     assert_eq!(rows.summary.apply_label(), "Apply all changes");
@@ -278,7 +278,7 @@ fn plain_view_virtualizes_hundreds_of_thousands_of_photos() {
         ..Default::default()
     };
     let mut rows = Rows::default();
-    rows.replace(Some(&plan), &[], &HashSet::new(), &HashSet::new());
+    rows.replace(Some(&plan), &[], &HashMap::new(), &HashSet::new());
     assert_eq!(rows.folders.len(), 1);
     assert_eq!(rows.folders[0].tally().photos, 100_000);
     let mut scroll = None;
@@ -345,7 +345,7 @@ fn review_virtualization_reaches_last_file_without_materializing_other_rows() {
             .collect(),
     }];
     let mut index = Rows::default();
-    index.replace(Some(&plan), &[], &HashSet::new(), &HashSet::new());
+    index.replace(Some(&plan), &[], &HashMap::new(), &HashSet::new());
     assert_eq!(index.ends.len(), 1);
     let mut scroll = None;
     for at_end in [false, true] {
@@ -446,7 +446,7 @@ fn shared_review_exposes_names_and_keeps_apply_visible_in_compact_and_retry_view
                 let names: &[&str] = if retry {
                     &["From  sample.ARW", "To    keepers.ARW"]
                 } else {
-                    &[going.as_str(), "rejected.jpg"]
+                    &[going.as_str(), "rejected.jpg, with rejected.xmp"]
                 };
                 if retry {
                     assert!(tree.nodes.iter().any(|(_, n)| {
@@ -697,11 +697,11 @@ fn one_review_applies_moves_then_staged_choices_without_a_second_review() {
     assert_eq!(
         app.review_sentence(app.plan.as_ref().unwrap(), &app.plan_rows),
         format!(
-            "You're about to rename 1 photo, change the rating or rotation of 2 photos and send 1 photo to the {TRASH}."
+            "You're about to rename 1 photo, change the rating or rotation of 2 photos and send 1 photo (2 files) to the {TRASH}."
         )
     );
     assert_eq!(app.plan_rows.apply_label(), "Apply all changes");
-    assert_eq!(app.plan_rows.followers[&d], "+ XMP");
+    assert_eq!(named_with(&app, d), ["d.xmp"]);
     // Nothing has changed on disk while the changes are only listed.
     assert!(root.join("Before/a.jpg").is_file() && root.join("Before/d.jpg").is_file());
     app.apply_review();
@@ -755,7 +755,9 @@ fn one_review_applies_moves_then_staged_choices_without_a_second_review() {
     let outcome = app.review_outcome.as_ref().unwrap();
     assert_eq!(
         outcome.sentence(),
-        format!("Renamed 1 photo, rotated 1 photo, rated 1 photo and sent 1 photo to the {TRASH}.")
+        format!(
+            "Renamed 1 photo, rotated 1 photo, rated 1 photo and sent 1 photo (2 files) to the {TRASH}."
+        )
     );
     assert!(outcome.done && outcome.left_behind.is_none() && outcome.kept_folders.is_empty());
     app.runtime.shutdown();
@@ -926,7 +928,7 @@ fn the_review_step_lists_changes_from_every_step_and_undoes_one_or_a_whole_secti
     let has = |nodes: &[(String, egui::Rect)], label: &str| nodes.iter().any(|(l, _)| l == label);
     for label in [
         &format!(
-            "You're about to rename 1 photo, change the rating or rotation of 3 photos and send 1 photo to the {TRASH}."
+            "You're about to rename 1 photo, change the rating or rotation of 3 photos and send 1 photo (2 files) to the {TRASH}."
         ),
         "Apply all changes",
         &format!("Keep {}", names[0]),
@@ -1033,6 +1035,18 @@ fn the_review_step_lists_changes_from_every_step_and_undoes_one_or_a_whole_secti
     app.runtime.shutdown();
 }
 
+/// The files the Trash tile of staged mark `id` names under it.
+fn named_with(app: &PhotoSortApp, id: MediaId) -> Vec<String> {
+    let plan = app.plan.as_ref().unwrap();
+    app.plan_rows
+        .trash
+        .iter()
+        .find(|item| matches!(item, Item::Staged { id: marked, .. } if *marked == id))
+        .and_then(|item| app.thumb(plan, &app.plan_rows, *item, List::Trash))
+        .map(|tile| tile.with)
+        .unwrap_or_default()
+}
+
 /// Leaves the Review step and comes back: listed again, as `refresh_review`
 /// lists it with no Organize changes, once the list's details are in.
 fn reopen_review(app: &mut PhotoSortApp) {
@@ -1108,11 +1122,12 @@ fn a_listed_trash_mark_names_the_raw_and_xmp_that_go_with_it() {
         );
     }
     app.set_review_plan(Some(Plan::default()));
+    // Named under the photo's tile, every one of them.
     assert_eq!(
-        app.plan_rows.followers.get(&jpeg).map(String::as_str),
-        Some("+ RAW, XMP")
+        named_with(&app, jpeg),
+        ["IMG_1.CR2", "IMG_1.CR2.xmp", "IMG_1.JPG.xmp", "IMG_1.xmp"]
     );
-    assert!(!app.plan_rows.followers.contains_key(&other));
+    assert!(named_with(&app, other).is_empty());
     assert_eq!(
         app.plan_rows.follower_ids(),
         HashSet::from([raw, shared, of_jpeg, of_raw])
@@ -1131,10 +1146,7 @@ fn a_listed_trash_mark_names_the_raw_and_xmp_that_go_with_it() {
     app.list_review(Plan::default());
     assert_eq!(app.plan_rows.wanted_raws().len(), 1);
     // The JPEG's own sidecar still goes with it; the RAW keeps the other two.
-    assert_eq!(
-        app.plan_rows.followers.get(&jpeg).map(String::as_str),
-        Some("+ XMP")
-    );
+    assert_eq!(named_with(&app, jpeg), ["IMG_1.JPG.xmp"]);
     assert_eq!(app.plan_rows.follower_ids(), HashSet::from([of_jpeg]));
     app.pick_review.replace(Vec::new());
     // The same for a RAW with a rating of its own, which is listed.
@@ -1203,8 +1215,8 @@ fn a_listed_trash_mark_names_the_raw_and_xmp_that_go_with_it() {
     // Nothing is applied: Apply is pressed once more.
     let trash_listed = |app: &PhotoSortApp| {
         assert_eq!(
-            app.plan_rows.followers.get(&jpeg).map(String::as_str),
-            Some("+ RAW, XMP")
+            named_with(app, jpeg),
+            ["IMG_1.CR2", "IMG_1.CR2.xmp", "IMG_1.JPG.xmp", "IMG_1.xmp"]
         );
         assert_eq!(
             app.plan_rows.follower_ids(),
@@ -1248,14 +1260,74 @@ fn a_listed_trash_mark_names_the_raw_and_xmp_that_go_with_it() {
     // reaches the Trash.
     reopen_review(&mut app);
     trash_listed(&app);
+    // The count says every file that goes, not only the photos.
+    assert_eq!(
+        app.plan_rows.apply_label(),
+        format!("Move 2 photos (6 files) to the {TRASH}")
+    );
     app.apply_review();
     assert!(app.raw_question.is_none());
     assert_eq!(
         app.review_outcome.as_ref().map(|o| o.sentence()).as_deref(),
-        Some(format!("Sent 2 photos to the {TRASH}.").as_str())
+        Some(format!("Sent 2 photos (6 files) to the {TRASH}.").as_str())
     );
     assert!(app.busy);
     app.runtime.shutdown();
+}
+
+/// Two marked photos of one name share their RAW and XMP: they are named
+/// on the first mark only, and counted once, as Apply sends them once.
+#[test]
+fn companions_shared_by_two_marks_are_named_and_counted_once() {
+    let (dir, trash, mut app) = raw_folder(&["IMG_1.JPG", "IMG_1.HEIC", "IMG_1.CR2", "IMG_1.xmp"]);
+    let (jpeg, heic) = (media_id(&app, "IMG_1.JPG"), media_id(&app, "IMG_1.HEIC"));
+    for photo in [jpeg, heic] {
+        app.decisions.insert(
+            photo,
+            Decision {
+                rejected: true,
+                ..Default::default()
+            },
+        );
+    }
+    app.list_review(Plan::default());
+    listed(&mut app);
+    let mut named = [named_with(&app, jpeg), named_with(&app, heic)];
+    named.sort();
+    assert_eq!(
+        named,
+        [vec![], vec!["IMG_1.CR2".to_owned(), "IMG_1.xmp".to_owned()]]
+    );
+    assert_eq!(app.plan_rows.follower_ids().len(), 2);
+    assert_eq!(
+        app.plan_rows.apply_label(),
+        format!("Move 2 photos (4 files) to the {TRASH}")
+    );
+    app.apply_review();
+    assert_eq!(
+        app.review_outcome.as_ref().map(|o| o.sentence()).as_deref(),
+        Some(format!("Sent 2 photos (4 files) to the {TRASH}.").as_str())
+    );
+    listed(&mut app);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    assert_eq!(walk_count(trash.path()), 4);
+    app.runtime.shutdown();
+}
+
+/// Files anywhere under `dir`.
+fn walk_count(dir: &std::path::Path) -> usize {
+    std::fs::read_dir(dir).map_or(0, |entries| {
+        entries
+            .flatten()
+            .map(|e| {
+                if e.path().is_dir() {
+                    walk_count(&e.path())
+                } else {
+                    1
+                }
+            })
+            .sum()
+    })
 }
 
 /// An answer to the RAW question covers the RAW files it asked about: one
@@ -1412,10 +1484,10 @@ fn a_photo_that_moves_and_goes_to_the_trash_is_listed_once_under_trash() {
     assert_eq!(
         sentence(&app),
         format!(
-            "You're about to move 1 photo into the folder \"Kept\" and send 1 photo to the {TRASH}."
+            "You're about to move 1 photo into the folder \"Kept\" and send 1 photo (3 files) to the {TRASH}."
         )
     );
-    assert_eq!(app.plan_rows.apply_label(), "Move 1 and trash 1");
+    assert_eq!(app.plan_rows.apply_label(), "Apply all changes");
     let moves = app
         .plan
         .as_ref()
@@ -1437,10 +1509,14 @@ fn a_photo_that_moves_and_goes_to_the_trash_is_listed_once_under_trash() {
     assert_eq!(
         (
             tile.file.as_str(),
-            tile.extras.as_str(),
+            tile.with.as_slice(),
             tile.first.as_str()
         ),
-        ("IMG_1.JPG", "+ RAW, XMP", "Gone")
+        (
+            "IMG_1.JPG",
+            ["IMG_1.CR2", "IMG_1.xmp"].map(String::from).as_slice(),
+            "Gone"
+        )
     );
     assert!(
         tile.hover.ends_with("Moves to Trips / Gone first"),
@@ -1569,7 +1645,7 @@ fn trash_marks_alone_remove_the_folders_they_empty_and_the_list_names_them_first
     // The folders that go to the Trash are counted, as the sentence says.
     assert_eq!(
         app.review_sentence(plan, &app.plan_rows),
-        format!("You're about to send 5 photos and 2 folders to the {TRASH}.")
+        format!("You're about to send 5 photos (7 files) and 2 folders to the {TRASH}.")
     );
     assert_eq!(app.staged_change_count(), 7);
     // Nothing has changed on disk while the changes are only listed.
@@ -1584,7 +1660,7 @@ fn trash_marks_alone_remove_the_folders_they_empty_and_the_list_names_them_first
     let outcome = app.review_outcome.as_ref().unwrap();
     assert_eq!(
         outcome.sentence(),
-        format!("Sent 5 photos and 1 folder to the {TRASH}.")
+        format!("Sent 5 photos (7 files) and 1 folder to the {TRASH}.")
     );
     assert_eq!(
         review_step::kept_lines(&outcome.kept_folders),
@@ -1802,13 +1878,13 @@ fn the_review_badge_says_the_number_the_sentence_and_the_button_say() {
     assert_eq!(
         app.review_sentence(plan, &app.plan_rows),
         format!(
-            "You're about to move 3 photos and 1 other file into the folder \"trip2\" and send 1 photo to the {TRASH}."
+            "You're about to move 3 photos and 1 other file into the folder \"trip2\" and send 1 photo (3 files) to the {TRASH}."
         )
     );
-    assert_eq!(app.plan_rows.apply_label(), "Move 4 and trash 1");
+    assert_eq!(app.plan_rows.apply_label(), "Apply all changes");
     assert_eq!(app.plan_rows.total(), 5);
     assert_eq!(app.staged_change_count(), 5);
-    assert_eq!(app.plan_rows.followers[&marked], "+ RAW, XMP");
+    assert_eq!(named_with(&app, marked), ["EXR_1.ARW", "EXR_1.xmp"]);
     // The moves empty "trip"; the marked photo, with its RAW and XMP, is
     // the last thing in "raw", so the Trash mark empties that one.
     assert_eq!(

@@ -29,11 +29,13 @@ pub(super) struct Rows {
     /// How each staged rating or rotation would be written, from a plan of
     /// them made only to say so on the Review step.
     targets: HashMap<MediaId, WriteTarget>,
-    /// The files that go to the Trash with a staged Trash mark, as a short
-    /// note: "+ RAW, XMP".
-    followers: HashMap<MediaId, String>,
-    /// The files those notes name.
+    /// The files that go to the Trash with each staged Trash mark, named
+    /// under its tile.
+    followers: HashMap<MediaId, Vec<PathBuf>>,
+    /// The same files, as ids.
     follower_ids: HashSet<MediaId>,
+    /// Some Trash tile names files that go with it: Trash rows are taller.
+    trash_named: bool,
     /// Everything listed as going to the Trash: the marked photos and the
     /// files that follow them.
     going: HashSet<MediaId>,
@@ -63,14 +65,21 @@ pub(super) struct Rows {
     width: f32,
 }
 
+/// The files that follow the Trash marks, by id.
+fn ids_of(by_mark: &HashMap<MediaId, Vec<PathBuf>>) -> HashSet<MediaId> {
+    by_mark
+        .values()
+        .flatten()
+        .map(|p| MediaId::for_path(p))
+        .collect()
+}
+
 /// The files that go to the Trash with the listed Trash marks.
 #[derive(Default)]
 struct Followers {
-    /// "+ RAW, XMP", by the marked photo they follow.
-    notes: HashMap<MediaId, String>,
-    ids: HashSet<MediaId>,
-    /// The same files, as paths.
-    paths: Vec<PathBuf>,
+    /// The files, by the marked photo they follow: RAW first, then XMP.
+    /// A file shared by two marks follows the first, as Apply sends it.
+    by_mark: HashMap<MediaId, Vec<PathBuf>>,
     /// The RAW files among them, or left out of them, that the user rated,
     /// rotated or chose to keep.
     wanted: Vec<review_step::WantedRawFile>,
@@ -162,6 +171,8 @@ const SOURCE_HEAD: f32 = 26.0;
 const TILE: egui::Vec2 = egui::vec2(104.0, 78.0);
 const CAPTION: f32 = 20.0;
 const THUMB_ROW: f32 = TILE.y + CAPTION + S2;
+/// Under a Trash tile: up to two lines naming the files that go with it.
+const NAMED: f32 = 28.0;
 /// The gap a "before → after" arrow sits in between a pair's two tiles.
 const ARROW: f32 = 28.0;
 /// A rotation reads as the photo as it is, an arrow, then the photo turned.
@@ -245,7 +256,7 @@ fn and_list(parts: &[String]) -> String {
 /// "did not finish" card read this number, so they agree with the list.
 pub(super) fn plan_changes(plan: &Plan) -> usize {
     let mut rows = Rows::default();
-    rows.replace(Some(plan), &[], &HashSet::new(), &HashSet::new());
+    rows.replace(Some(plan), &[], &HashMap::new(), &HashSet::new());
     rows.total()
 }
 
@@ -294,6 +305,8 @@ struct Summary {
     new_destinations: usize,
     empty_folders: usize,
     trashed: Tally,
+    /// Every file `trashed` sends to the Trash, with those that follow.
+    trash_files: usize,
     trashed_folders: usize,
     updated: usize,
     rotated: usize,
@@ -303,6 +316,16 @@ struct Summary {
     cleanup: Vec<usize>,
 }
 impl Summary {
+    /// "2 photos", or "2 photos (6 files)" when RAW, XMP or other files go
+    /// with them.
+    fn trash_text(&self) -> String {
+        let text = self.trashed.text();
+        if self.trash_files > self.trashed.total() {
+            format!("{text} ({})", count(self.trash_files, "file", "files"))
+        } else {
+            text
+        }
+    }
     fn updates_text(&self, n: String) -> String {
         if self.rotated == self.updated && self.rated == 0 {
             format!("rotate {n}")
@@ -350,10 +373,7 @@ impl Summary {
             1 if renamed > 0 => format!("Rename {}", self.renamed.text()),
             1 if self.updated > 0 => capital(self.updates_text(photos(self.updated))),
             1 if trashed > 0 && self.trashed_folders == 0 => {
-                format!("Move {} to the {TRASH}", self.trashed.text())
-            }
-            2 if moved > 0 && trashed > 0 && self.trashed_folders == 0 => {
-                format!("Move {moved} and trash {trashed}")
+                format!("Move {} to the {TRASH}", self.trash_text())
             }
             _ => "Apply all changes".into(),
         }
@@ -362,13 +382,13 @@ impl Summary {
 
 impl Rows {
     /// Index `plan`, and the choices staged to apply right after its moves.
-    /// `followers` are the files that go to the Trash with a staged mark,
-    /// `videos` the staged choices that are about a video.
+    /// `followers` are the files that go to the Trash with each staged
+    /// mark, `videos` the staged choices that are about a video.
     fn replace(
         &mut self,
         plan: Option<&Plan>,
         staged: &[(MediaId, Decision)],
-        followers: &HashSet<MediaId>,
+        followers: &HashMap<MediaId, Vec<PathBuf>>,
         videos: &HashSet<MediaId>,
     ) {
         self.generation = match self.keep_scroll.filter(|_| plan.is_some()) {
@@ -386,8 +406,11 @@ impl Rows {
         self.ratings.clear();
         self.renamed_folders.clear();
         self.targets.clear();
-        self.followers.clear();
-        self.follower_ids.clear();
+        self.followers = followers.clone();
+        self.follower_ids = ids_of(followers);
+        self.trash_named = followers.values().any(|f| !f.is_empty());
+        let follower_ids = self.follower_ids.clone();
+        let follower_ids = &follower_ids;
         self.going.clear();
         self.moves_first.clear();
         self.trash_paths.clear();
@@ -410,7 +433,7 @@ impl Rows {
             .filter(|(_, d)| d.rejected)
             .map(|(id, _)| *id)
             .collect();
-        self.going = trashed.union(followers).copied().collect();
+        self.going = trashed.union(follower_ids).copied().collect();
         // Folders that only such photos pass through: not listed, and
         // removed again by the same Apply when they are new.
         let mut passing = std::collections::BTreeSet::<&Path>::new();
@@ -443,7 +466,7 @@ impl Rows {
                     let id = MediaId::for_path(pair.0);
                     if trashed.contains(&id) {
                         self.moves_first.insert(id, (group, member));
-                    } else if !followers.contains(&id) {
+                    } else if !follower_ids.contains(&id) {
                         kept.push(*pair);
                     }
                 }
@@ -482,6 +505,8 @@ impl Rows {
                     let sources: Vec<&Path> = files.iter().map(|s| s.path.as_path()).collect();
                     let lead = sources[lead_and_extras(&sources).0];
                     summary.trashed = summary.trashed.plus(Tally::of(lead));
+                    summary.trash_files += files.len();
+                    self.trash_named |= files.len() > 1;
                     self.trash.push(Item::Group(group));
                 }
                 Action::TrashDirectory(_) => {
@@ -535,6 +560,7 @@ impl Rows {
                     videos: usize::from(videos.contains(&id)),
                     others: 0,
                 });
+                summary.trash_files += 1 + followers.get(&id).map_or(0, Vec::len);
                 self.trash.push(item);
             } else if decision.rating.is_some() || decision.turns % 4 != 0 {
                 summary.updated += 1;
@@ -692,7 +718,7 @@ impl Rows {
         }
         Applied {
             parts,
-            trashed: (summary.trashed.total() > 0).then(|| summary.trashed.text()),
+            trashed: (summary.trashed.total() > 0).then(|| summary.trash_text()),
             trashed_folders: summary.trashed_folders,
         }
     }
@@ -770,6 +796,7 @@ impl Rows {
             self.pair_columns = fit(PAIR);
             self.width = width;
             let (columns, pair_columns) = (self.columns, self.pair_columns);
+            let named = if self.trash_named { NAMED } else { 0.0 };
             let columns = |list: List| {
                 if list == List::Rotate {
                     pair_columns
@@ -796,8 +823,9 @@ impl Rows {
                           last: bool| {
                 let columns = columns(list);
                 let rows = len.div_ceil(columns);
+                let named = if list == List::Trash { named } else { 0.0 };
                 for row in 0..rows {
-                    let height = THUMB_ROW + if first && row == 0 { CARD_GAP } else { 0.0 };
+                    let height = THUMB_ROW + named + if first && row == 0 { CARD_GAP } else { 0.0 };
                     place(
                         Block::Thumbs(list, row * columns),
                         height,
@@ -1002,6 +1030,8 @@ struct Thumb {
     name: String,
     hover: String,
     extras: String,
+    /// On a Trash tile: the files that go to the Trash with it, by name.
+    with: Vec<String>,
     /// Quarter turns shown beside the photo as it is now, "before → after".
     turns: u8,
     /// On a photo listed for the Trash that moves first: where to, or its
@@ -1151,7 +1181,7 @@ impl PhotoSortApp {
         }
         let mut trash = Vec::new();
         if summary.trashed.total() > 0 {
-            trash.push(summary.trashed.text());
+            trash.push(summary.trash_text());
         }
         if summary.trashed_folders > 0 {
             trash.push(count(summary.trashed_folders, "folder", "folders"));
@@ -1179,6 +1209,7 @@ impl PhotoSortApp {
             hover: name.clone(),
             name,
             extras: String::new(),
+            with: Vec::new(),
             turns: 0,
             first: String::new(),
             first_said: String::new(),
@@ -1199,8 +1230,8 @@ impl PhotoSortApp {
                     thumb.caption = update_text(rating, None, false);
                     thumb.hover = format!("{}: {}", thumb.name, thumb.caption);
                 } else {
-                    if let Some(extras) = rows.followers.get(&id) {
-                        thumb.extras = extras.clone();
+                    if let Some(followers) = rows.followers.get(&id) {
+                        thumb.with = followers.iter().map(|p| file_name(p)).collect();
                     }
                     // Moved first, then trashed from there: said on the tile.
                     if let Some((source, to)) = rows
@@ -1250,13 +1281,18 @@ impl PhotoSortApp {
                 }
                 Action::Trash { files } if !files.is_empty() => {
                     let sources: Vec<&Path> = files.iter().map(|s| s.path.as_path()).collect();
-                    let (lead, extras) = lead_and_extras(&sources);
+                    let (lead, _) = lead_and_extras(&sources);
                     let path = sources[lead];
                     let mut thumb = blank(MediaId::for_path(path), file_name(path));
                     if let Some(from) = path.parent() {
                         thumb.hover = format!("{}\nin {}", thumb.name, folder_text(from, root));
                     }
-                    thumb.extras = extras;
+                    thumb.with = sources
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| *i != lead)
+                        .map(|(_, p)| file_name(p))
+                        .collect();
                     Some(thumb)
                 }
                 Action::TrashDirectory(folder) => {
@@ -1342,6 +1378,7 @@ impl PhotoSortApp {
             caption: after,
             hover,
             extras,
+            with: Vec::new(),
             turns: 0,
             first: String::new(),
             first_said: String::new(),
@@ -1751,8 +1788,35 @@ impl PhotoSortApp {
         );
         job.wrap = egui::text::TextWrapping::truncate_at_width(slot);
         let galley = painter.layout_job(job);
+        let below = tile.bottom() + 4.0 + galley.size().y + 2.0;
         painter.galley(egui::pos2(tile.left(), tile.bottom() + 4.0), galley, MUTED);
-        let area = egui::Rect::from_min_size(tile.min, egui::vec2(slot, TILE.y + CAPTION));
+        // Every file that goes to the Trash with it, by name; what two
+        // lines cannot hold is in the hover.
+        let with = (!thumb.with.is_empty()).then(|| format!("+ {}", thumb.with.join(", ")));
+        let mut height = TILE.y + CAPTION;
+        if let Some(with) = &with {
+            let mut job = LayoutJob::single_section(
+                with.clone(),
+                TextFormat {
+                    font_id: egui::TextStyle::Small.resolve(ui.style()),
+                    color: MUTED,
+                    ..Default::default()
+                },
+            );
+            job.wrap = egui::text::TextWrapping {
+                max_width: slot,
+                max_rows: 2,
+                break_anywhere: false,
+                overflow_character: Some('…'),
+            };
+            painter.galley(
+                egui::pos2(tile.left(), below),
+                painter.layout_job(job),
+                MUTED,
+            );
+            height += NAMED;
+        }
+        let area = egui::Rect::from_min_size(tile.min, egui::vec2(slot, height));
         let response = ui.interact(area, ui.scope_id().with(("thumb", key)), Sense::hover());
         let mut spoken = if thumb.name.ends_with(&thumb.caption) {
             thumb.name.clone()
@@ -1762,8 +1826,13 @@ impl PhotoSortApp {
         if !thumb.first_said.is_empty() {
             spoken = format!("{spoken}. {}", thumb.first_said);
         }
+        let mut hover = thumb.hover.clone();
+        if let Some(with) = &with {
+            spoken = format!("{spoken}, with {}", and_list(&thumb.with));
+            hover = format!("{hover}\n{with}");
+        }
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &spoken));
-        response.on_hover_text(&thumb.hover);
+        response.on_hover_text(hover);
         // The Review step's Undo, over the top-right corner of the photo's place.
         let Some(text) = undo else {
             return false;
@@ -2037,9 +2106,10 @@ impl PhotoSortApp {
         let follow = self.trash_followers(&staged);
         // A RAW that goes to the Trash with its JPEG is listed there only:
         // its rating or rotation is never written.
+        let follower_ids = ids_of(&follow.by_mark);
         let listed: Vec<(MediaId, Decision)> = staged
             .into_iter()
-            .filter(|(id, _)| !follow.ids.contains(id))
+            .filter(|(id, _)| !follower_ids.contains(id))
             .collect();
         let videos: HashSet<MediaId> = listed
             .iter()
@@ -2051,19 +2121,17 @@ impl PhotoSortApp {
             .map(|(id, _)| *id)
             .collect();
         self.plan_rows
-            .replace(plan.as_ref(), &listed, &follow.ids, &videos);
+            .replace(plan.as_ref(), &listed, &follow.by_mark, &videos);
         // Where each file listed for the Trash is now, for "Tidying up".
         self.plan_rows.trash_paths = listed
             .iter()
             .filter(|(_, decision)| decision.rejected)
             .filter_map(|(id, _)| self.index.get(id))
             .map(|i| self.media[*i].path.clone())
-            .chain(follow.paths)
+            .chain(follow.by_mark.into_values().flatten())
             .collect();
         self.plan_rows.editable = listing && plan.is_some();
         self.plan = plan;
-        self.plan_rows.followers = follow.notes;
-        self.plan_rows.follower_ids = follow.ids;
         self.plan_rows.wanted_raws = follow.wanted;
     }
 
@@ -2108,7 +2176,17 @@ impl PhotoSortApp {
                 && (file.rating.is_some() || file.turns != 0 || file.kept))
                 .then_some(file)
         };
-        for id in &rejected {
+        // The marks in the order Apply goes through them: a file two marks
+        // share, such as the RAW of "IMG_1.JPG" and "IMG_1.HEIC", goes with
+        // the first.
+        let mut claimed: HashSet<PathBuf> = HashSet::new();
+        let marks: Vec<MediaId> = catalog
+            .organize_files()
+            .into_iter()
+            .map(|(id, _)| id)
+            .filter(|id| rejected.contains(id))
+            .collect();
+        for id in &marks {
             let Some(media) = self.index.get(id).map(|i| &self.media[*i]) else {
                 continue;
             };
@@ -2119,7 +2197,7 @@ impl PhotoSortApp {
                 &rejected,
             )
             .into_iter()
-            .filter(|path| !rejected.contains(&MediaId::for_path(path)))
+            .filter(|path| !rejected.contains(&MediaId::for_path(path)) && !claimed.contains(path))
             .collect();
             let kept: Vec<review_step::WantedRawFile> = followers
                 .iter()
@@ -2189,17 +2267,10 @@ impl PhotoSortApp {
             if followers.is_empty() {
                 continue;
             }
-            // "+ RAW, XMP", whatever order the folder lists them in.
-            followers.sort_by_key(|p| is_xmp(p));
-            let paths: Vec<&Path> = std::iter::once(media.path.as_path())
-                .chain(followers.iter().map(PathBuf::as_path))
-                .collect();
-            let (_, extras) = lead_and_extras(&paths);
-            found.notes.insert(*id, extras);
-            found
-                .ids
-                .extend(followers.iter().map(|p| MediaId::for_path(p)));
-            found.paths.extend(followers);
+            // RAW first, then XMP, whatever order the folder lists them in.
+            followers.sort_by(|a, b| (is_xmp(a), a).cmp(&(is_xmp(b), b)));
+            claimed.extend(followers.iter().cloned());
+            found.by_mark.insert(*id, followers);
         }
         found.wanted.sort_by(|a, b| a.raw.cmp(&b.raw));
         found
