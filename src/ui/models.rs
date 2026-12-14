@@ -993,7 +993,7 @@ fn runtime_details(ui: &mut egui::Ui, snapshot: &model_assets::Snapshot) {
     ui.add(
         egui::Label::new(
             RichText::new(format!(
-                "Install it myself: copy {name} from ONNX Runtime {} into {}, or set ORT_DYLIB_PATH to its full path, then Check again.",
+                "Install it myself: copy {name} from ONNX Runtime {} into {}, or set ORT_DYLIB_PATH to its full path, then Check again. PhotoSort never downloads over a copy you added, so remove yours before using Download.",
                 crate::core::model_assets::runtime::ORT_VERSION,
                 crate::core::text::shown(&folder)
             ))
