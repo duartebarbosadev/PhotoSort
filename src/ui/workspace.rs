@@ -389,8 +389,13 @@ pub struct PhotoSortApp {
     /// The Review step's Apply waits for an answer: what to do with the
     /// RAW files the user kept whose JPEG goes to the Trash.
     raw_question: Option<review_step::RawQuestion>,
-    /// That answer, for the one Apply it was given to.
-    raw_answer: Option<crate::core::preferences::WantedRaw>,
+    /// What the user answered for each RAW file the Review step asked about:
+    /// the list shows it, and the next Apply uses it. A RAW without an
+    /// answer is asked about. Leaving the Review step or the folder, or an
+    /// Apply, forgets them.
+    raw_answers: HashMap<MediaId, crate::core::preferences::WantedRaw>,
+    /// Said once over the Review list after an answer changed it.
+    review_notice: Option<String>,
     /// An Undo or link clicked in the Review step's list this frame.
     review_action: Option<plan_review::ReviewAction>,
     /// The step the Review step was opened from, for its Back button.
@@ -732,7 +737,8 @@ impl PhotoSortApp {
             review_outcome: None,
             waiting: Default::default(),
             raw_question: None,
-            raw_answer: None,
+            raw_answers: HashMap::new(),
+            review_notice: None,
             review_listed: HashMap::new(),
             review_targets: false,
             review_tidy: false,
@@ -896,6 +902,8 @@ impl PhotoSortApp {
         self.review_targets = false;
         self.review_tidy = false;
         self.raw_question = None;
+        self.raw_answers.clear();
+        self.review_notice = None;
         self.scan_folder(folder);
         // Another spelling of the same folder (a link, say) is only known to
         // be the same once the scan resolves it; it then gets its views back.
@@ -1055,6 +1063,7 @@ impl PhotoSortApp {
         let ids: Vec<MediaId> = ids.into_iter().collect();
         self.note_trash_steps(&ids, self.step);
         self.review_stale |= self.step == Step::Review;
+        self.review_notice = None;
         if self.step == Step::Organize {
             // A turn changes a photo's shape on the board.
             for id in &ids {
@@ -1076,6 +1085,7 @@ impl PhotoSortApp {
     /// made in; this does not guess one for marks it did not make.
     fn review_changed(&mut self) {
         self.review_stale |= self.step == Step::Review;
+        self.review_notice = None;
         if self.step == Step::Organize {
             self.board.reshaped.everything();
         }
