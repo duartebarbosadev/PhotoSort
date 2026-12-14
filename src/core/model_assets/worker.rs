@@ -167,7 +167,11 @@ impl Worker {
                             };
                             let progress = |bytes| report(bytes, id.map_or(0, |id| id.asset().bytes));
                             Ok(match work {
-                                Work::Inspect | Work::All(_) => None,
+                                Work::Inspect => {
+                                    runtime::sweep(root);
+                                    None
+                                }
+                                Work::All(_) => None,
                                 Work::Remove(copy) => {
                                     let report = remove_reviewed(root, &[copy], &cancelled)?;
                                     ensure!(report.errors.is_empty(), "{}", report.errors.join("\n"));
