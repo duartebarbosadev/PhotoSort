@@ -32,11 +32,13 @@ at the [`python-final`](https://github.com/duartebarbosadev/PhotoSort/tree/pytho
    [latest release](https://github.com/duartebarbosadev/PhotoSort/releases/latest):
    `PhotoSort-<version>-macos-arm64.zip` for an Apple Silicon Mac, or
    `PhotoSort-<version>-windows-x64.zip` for Windows.
-2. **Mac:** unzip it and drag PhotoSort to Applications. **Windows:** unzip it anywhere and
-   run `photosort.exe`. If Windows SmartScreen warns you, click **More info**, then
-   **Run anyway**.
-3. [Back up your photos](#keep-your-photos-safe), then open a folder with Ctrl/Cmd+O. For
-   the AI suggestions, download the models from **Menu → AI models**.
+2. **Mac:** unzip it and drag PhotoSort to Applications. The app is not notarized by Apple,
+   so macOS blocks it the first time you open it. Open it once, then choose
+   **System Settings → Privacy & Security → Open Anyway**. **Windows:** unzip it anywhere
+   and run `photosort.exe` in the `PhotoSort` folder. The app is not signed, so if Windows
+   SmartScreen warns you, click **More info**, then **Run anyway**.
+3. [Back up your photos](#keep-your-photos-safe), then open a folder with Ctrl/Cmd+O. The AI
+   models come with the app.
 4. Use the steps you need, then open **Review** and click **Apply**.
 
 On an Intel Mac or Linux, [build it from source](#build-from-source).
@@ -179,7 +181,8 @@ All analysis runs on your computer, with no account. Every step also works by ha
 - **Rotation** (Fix Rotation): [deep-image-orientation-detection](https://github.com/duartebarbosadev/deep-image-orientation-detection).
 - Blur, exposure and exact duplicates use plain image measurements, not AI.
 
-**Menu → AI models** downloads and verifies the models; nothing downloads on its own. AI runs
+The release downloads include the models. When you build from source, **Menu → AI models**
+downloads and verifies them; nothing downloads on its own. AI runs
 on Apple Core ML on a Mac, and on NVIDIA CUDA or Windows DirectML on a PC, falling back to the
 CPU when none of them can start. **Settings → Performance → Run AI on** changes this and shows
 where the models run.
