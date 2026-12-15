@@ -334,7 +334,9 @@ fn real_application_reopen_restores_groups_and_bookmark_without_ai() {
     assert_eq!(app.filtered.len(), 2);
     assert_eq!(app.active, Some(selected[0]));
     assert_eq!(app.stats.decodes, 0);
-    assert_eq!(app.stats.metadata_reads, 3);
+    // The board reads shapes while the folder is still being read, and those
+    // reads cache metadata on disk: the index may find some photos there.
+    assert_eq!(app.stats.metadata_reads + app.stats.metadata_disk_hits, 3);
     app.runtime.shutdown();
 }
 #[test]
