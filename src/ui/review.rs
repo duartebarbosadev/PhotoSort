@@ -1228,6 +1228,8 @@ impl PhotoSortApp {
                     .map(|t| [t.resolution()[0] as u32, t.resolution()[1] as u32])
             });
         let mut detail = false;
+        // Where "see Details" is drawn, while this photo's preview failed.
+        let mut unavailable = None;
         if let Some(source) = source {
             let ppp = ui.ctx().pixels_per_point();
             let viewport = [content.width(), content.height()];
@@ -1394,15 +1396,23 @@ impl PhotoSortApp {
             if let Some((handle, turns)) = held.filter(|_| !failed) {
                 paint_image(ui, &handle, content, 1.0, Vec2::ZERO, turns);
                 ui.ctx().request_repaint_after(HOLD);
-            } else if failed || self.view_started.elapsed() >= LOADING_TEXT_DELAY {
+            } else if failed {
+                let font = FontId::proportional(13.0);
+                let mut job = egui::text::LayoutJob::simple_singleline(
+                    "Preview unavailable · ".into(),
+                    font.clone(),
+                    MUTED,
+                );
+                job.append("see Details", 0.0, egui::TextFormat::simple(font, ACCENT));
+                let galley = ui.painter().layout_job(job);
+                let at = content.center() - galley.size() / 2.0;
+                unavailable = Some(egui::Rect::from_min_size(at, galley.size()));
+                ui.painter().galley(at, galley, MUTED);
+            } else if self.view_started.elapsed() >= LOADING_TEXT_DELAY {
                 ui.painter().text(
                     content.center(),
                     Align2::CENTER_CENTER,
-                    if failed {
-                        "Preview unavailable · see Details"
-                    } else {
-                        "Loading preview…"
-                    },
+                    "Loading preview…",
                     FontId::proportional(13.0),
                     MUTED,
                 );
@@ -1566,10 +1576,25 @@ impl PhotoSortApp {
         {
             self.slot_stars(ui, rect, id);
         }
-        if pan.is_none() && response.clicked() && self.step == Step::EasyDelete {
+        // A failed preview's empty slot opens Details, which says why. A
+        // card in Easy Delete or Pick Best marks the photo when clicked, so
+        // there only the message itself does.
+        let cards = matches!(self.step, Step::EasyDelete | Step::PickBest);
+        let explains = unavailable.filter(|message| {
+            let on = |pos: Option<egui::Pos2>| pos.is_some_and(|p| message.expand(4.0).contains(p));
+            !cards || on(response.hover_pos()) || on(response.interact_pointer_pos())
+        });
+        if explains.is_some() && response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        let explain = pan.is_none() && response.clicked() && explains.is_some();
+        if explain {
+            self.inspector = true;
+        }
+        if pan.is_none() && response.clicked() && !explain && self.step == Step::EasyDelete {
             self.press_delete_candidate(slot as usize);
         }
-        if pan.is_none() && response.clicked() && self.step == Step::PickBest {
+        if pan.is_none() && response.clicked() && !explain && self.step == Step::PickBest {
             self.press_pick(id);
         }
         if response.clicked() {

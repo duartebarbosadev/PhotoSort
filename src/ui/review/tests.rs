@@ -433,6 +433,119 @@ fn a_single_comparison_row_fits_the_short_canvas_without_clipping() {
 }
 
 #[test]
+fn details_explain_every_failed_preview_without_scrolling() {
+    let (_temp, mut app) = comparison_fixture(Step::Cull);
+    let error = |id| format!("VipsJpeg: premature end of JPEG image in {id}.jpg");
+    for id in [0, 1] {
+        app.metadata.insert(
+            MediaId(id),
+            Metadata {
+                width: 4000,
+                height: 6000,
+                camera: "SONY ILCE-7M3".into(),
+                lens: "FE 28-70mm F3.5-5.6 OSS".into(),
+                exposure: "1/50".into(),
+                aperture: "5.6".into(),
+                iso: "4000".into(),
+                details: crate::core::model::Details {
+                    focal_length_mm: Some(38.0),
+                    exposure_bias_ev: Some(0.0),
+                    flash: Some(0),
+                    white_balance: Some(0),
+                    metering: Some(5),
+                    exposure_mode: Some(1),
+                    scene: Some(0),
+                    color_space: Some(1),
+                    software: Some("Adobe Lightroom".into()),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        );
+        app.failures.insert(MediaId(id), error(id));
+    }
+    let ctx = egui::Context::default();
+    theme_install(&ctx);
+    ctx.enable_accesskit();
+    let height = 500.0;
+    // Where the error and its Retry button sit in a short Details panel.
+    let shown = |app: &mut PhotoSortApp| {
+        let mut output = None;
+        for _ in 0..2 {
+            output = Some(ctx.run_test(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(320.0, height),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        egui::ScrollArea::vertical().show(ui, |ui| app.inspector(ui))
+                    });
+                },
+            ));
+        }
+        let tree = output.unwrap().platform_output.accesskit_update.unwrap();
+        let visible = |text: &str| {
+            tree.nodes
+                .iter()
+                .filter(|(_, n)| n.value().or(n.label()) == Some(text))
+                .filter(|(_, n)| n.bounds().is_some_and(|b| b.y1 <= height as f64))
+                .count()
+        };
+        let errors = [0, 1].map(|id| visible(&error(id)) > 0);
+        (errors, visible("Retry preview"))
+    };
+    // Every compared photo whose preview failed says why, above the fold.
+    assert_eq!(shown(&mut app), ([true, true], 2));
+    app.comparison.clear();
+    assert_eq!(shown(&mut app), ([true, false], 1));
+    // The viewer's "see Details" opens Details, and leaves it open.
+    app.inspector = false;
+    let center = egui::pos2(330.0, 220.0);
+    for _ in 0..2 {
+        for events in [
+            vec![],
+            vec![
+                egui::Event::PointerMoved(center),
+                egui::Event::PointerButton {
+                    pos: center,
+                    pressed: true,
+                    button: egui::PointerButton::Primary,
+                    modifiers: Default::default(),
+                },
+                egui::Event::PointerButton {
+                    pos: center,
+                    pressed: false,
+                    button: egui::PointerButton::Primary,
+                    modifiers: Default::default(),
+                },
+            ],
+        ] {
+            let _ = ctx.run_test(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(800.0, 600.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        app.photo_canvas(ui, MediaId(0), 0, egui::vec2(640.0, 400.0), false);
+                    });
+                },
+            );
+        }
+        assert!(app.inspector);
+    }
+    app.runtime.shutdown();
+}
+
+#[test]
 fn details_panel_compares_every_open_photo_and_returns_to_one_photo() {
     let (_temp, mut app) = comparison_fixture(Step::Cull);
     for (id, flash) in [(0, 25), (1, 0)] {
