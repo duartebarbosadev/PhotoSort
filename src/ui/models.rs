@@ -322,13 +322,19 @@ impl PhotoSortApp {
                 .color(MUTED),
             );
             ui.add_space(S2);
-            let reserved = 200.
-                + if state.running { 50. } else { 0. }
-                + if error.is_some() { 90. } else { 0. };
+            // The list is as tall as the window allows from the first frame,
+            // whatever it holds: the panel is centred, so a list that grew when
+            // the check ended moved every card under the pointer. The height is
+            // set exactly, since filling the room left takes a few frames, the
+            // panel growing as it recentres.
+            let reserved = 200. + if error.is_some() { 90. } else { 0. };
+            let height = (ctx.content_rect().height() - reserved).max(80.);
             egui::ScrollArea::vertical()
-                .max_height((ctx.content_rect().height() - reserved).max(80.))
+                .auto_shrink([false, false])
+                .min_scrolled_height(height)
+                .max_height(height)
                 .show(ui, |ui| {
-                    self.model_notices(ui, state);
+                    self.model_notices(ui);
                     if let Some(snapshot) = state.snapshot.clone() {
                         // The same two sections every time, in the same order:
                         // the runtime and what most steps use, then what only
@@ -387,38 +393,15 @@ impl PhotoSortApp {
                             });
                     });
             }
-            // Footer: progress or the last result on the left, actions right.
+            // Footer, one row whatever happens: the actions on the right and,
+            // in the room left of them, the check's spinner, the download's
+            // progress or the last result. A status row that came and went
+            // with the check moved the panel.
             ui.add_space(S2);
             if state.running {
-                match &state.progress {
-                    Some(progress) if progress.total > 0 => {
-                        ui.add(
-                            egui::ProgressBar::new(progress.bytes as f32 / progress.total as f32)
-                                .desired_height(8.0)
-                                .text(RichText::new(format!(
-                                    "{}{:.1} / {:.1} MB",
-                                    progress
-                                        .step
-                                        .map(|(n, count)| format!("{n} of {count} · "))
-                                        .unwrap_or_default(),
-                                    progress.bytes as f64 / 1e6,
-                                    progress.total as f64 / 1e6
-                                )).small()),
-                        );
-                    }
-                    _ => {
-                        ui.horizontal(|ui| {
-                            ui.spinner();
-                            ui.label(RichText::new(&state.message).small().color(MUTED));
-                        });
-                    }
-                }
                 ctx.request_repaint_after(Duration::from_millis(100));
             }
             ui.horizontal(|ui| {
-                if !state.running {
-                    ui.add(egui::Label::new(RichText::new(&state.message).small().color(MUTED)).truncate());
-                }
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                     let retry = self.model_retry_ready(state);
                     let (works, bytes) = state
@@ -460,6 +443,9 @@ impl PhotoSortApp {
                         self.model_removal = None;
                         let _ = self.runtime.model_assets.start(Work::Inspect);
                     }
+                    ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
+                        model_status(ui, state, retry);
+                    });
                 });
             });
         });
@@ -477,14 +463,7 @@ impl PhotoSortApp {
         }
     }
     /// Messages that apply to the whole panel.
-    fn model_notices(&mut self, ui: &mut egui::Ui, state: &model_assets::State) {
-        if self.model_retry_ready(state) {
-            notice(
-                ui,
-                ACCENT,
-                "The models are ready. Retry analysis to continue.",
-            );
-        }
+    fn model_notices(&mut self, ui: &mut egui::Ui) {
         if self.analysis_run.is_some() {
             ui.horizontal_wrapped(|ui| {
                 ui.label("Stop the current analysis before changing models.");
@@ -963,6 +942,49 @@ pub(super) fn download_percent(state: &model_assets::State) -> Option<u64> {
         .filter(|p| state.running && p.total > 0)
         .map(|p| p.bytes.min(p.total) * 100 / p.total)
 }
+/// The footer's status, left of its actions: a spinner while checking, the
+/// download's progress, then the result. Once a paused analysis can go on,
+/// that is said here, beside Retry analysis, rather than over the cards,
+/// where its arrival after the check pushed them down.
+fn model_status(ui: &mut egui::Ui, state: &model_assets::State, retry: bool) {
+    match &state.progress {
+        Some(progress) if state.running && progress.total > 0 => {
+            ui.add(
+                egui::ProgressBar::new(progress.bytes as f32 / progress.total as f32)
+                    .desired_height(8.0)
+                    .text(
+                        RichText::new(format!(
+                            "{}{:.1} / {:.1} MB",
+                            progress
+                                .step
+                                .map(|(n, count)| format!("{n} of {count} · "))
+                                .unwrap_or_default(),
+                            progress.bytes as f64 / 1e6,
+                            progress.total as f64 / 1e6
+                        ))
+                        .small(),
+                    ),
+            );
+        }
+        _ if state.running => {
+            ui.spinner();
+            ui.add(egui::Label::new(RichText::new(&state.message).small().color(MUTED)).truncate());
+        }
+        _ if retry => {
+            ui.add(
+                egui::Label::new(
+                    RichText::new("The models are ready. Retry analysis to continue.")
+                        .small()
+                        .color(ACCENT),
+                )
+                .truncate(),
+            );
+        }
+        _ => {
+            ui.add(egui::Label::new(RichText::new(&state.message).small().color(MUTED)).truncate());
+        }
+    }
+}
 /// "80 MB" or "3.0 GB".
 fn download_size(bytes: u64) -> String {
     if bytes >= 1_000_000_000 {
@@ -1088,25 +1110,6 @@ fn hover_within(
     response
 }
 
-/// A rounded message line in the model panel.
-fn notice(ui: &mut egui::Ui, color: Color32, text: &str) {
-    egui::Frame::new()
-        .fill(color.gamma_multiply(0.12))
-        .corner_radius(R_CONTROL + 1)
-        .inner_margin(egui::Margin::symmetric(10, 6))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.add(
-                egui::Label::new(RichText::new(text).color(if color == MUTED {
-                    INK
-                } else {
-                    color
-                }))
-                .wrap(),
-            );
-        });
-    ui.add_space(S1);
-}
 /// A small status label on a tinted pill.
 fn status_pill(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Response {
     let galley = ui
