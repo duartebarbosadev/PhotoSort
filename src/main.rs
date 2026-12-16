@@ -132,6 +132,16 @@ fn run(options: photosort::core::startup::Options) -> eframe::Result<bool> {
     } else {
         options.folder
     };
+    // A runtime removed while its libraries were loaded was set aside until
+    // now: it is deleted here, so it never stays behind for good.
+    if let Err(error) = std::thread::Builder::new()
+        .name("photosort-runtime-sweep".into())
+        .spawn(|| {
+            photosort::core::model_assets::runtime::sweep(&photosort::core::session::data_dir())
+        })
+    {
+        tracing::warn!(%error, "could not start removing runtimes set aside earlier");
+    }
     photosort::ui::initialize_native_application()
         .map_err(|error| eframe::Error::AppCreation(Box::new(error)))?;
     let mut viewport = eframe::egui::ViewportBuilder::default()
