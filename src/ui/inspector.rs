@@ -18,9 +18,11 @@ impl PhotoSortApp {
         )
         .on_hover_text(crate::core::text::shown(&media.path));
         self.reveal_button(ui, id);
+        let shown = self.details_ids(id);
+        self.preview_failures(ui, &shown);
         ui.add_space(10.0);
         ui.separator();
-        self.details_tables(ui, id);
+        self.details_tables(ui, &shown);
         if let Some(analysis) = self.analysis.get(&id) {
             ui.add_space(15.0);
             ui.separator();
@@ -78,13 +80,6 @@ impl PhotoSortApp {
                     .small()
                     .color(MUTED),
             );
-        }
-        if let Some(error) = self.failures.get(&id) {
-            ui.add_space(10.0);
-            ui.colored_label(RED, error);
-            if ui.button("Retry preview").clicked() {
-                self.failures.remove(&id);
-            }
         }
         if media.kind == MediaKind::Video && ui.button("Watch here").clicked() {
             self.review = true;
@@ -147,14 +142,49 @@ impl PhotoSortApp {
             });
     }
 
+    /// The photos Details describes: every compared photo when the active
+    /// one is among them, otherwise the active photo alone.
+    fn details_ids(&self, active: MediaId) -> Vec<MediaId> {
+        let ids = self.comparison_ids();
+        if ids.len() < 2 || !ids.contains(&active) {
+            vec![active]
+        } else {
+            ids
+        }
+    }
+
+    /// Why a described photo has no preview, above its metadata, so the
+    /// viewer's "see Details" never leaves the reason below the fold.
+    fn preview_failures(&mut self, ui: &mut egui::Ui, ids: &[MediaId]) {
+        let mut retry = None;
+        for &id in ids {
+            let (Some(error), Some(&index)) = (self.failures.get(&id), self.index.get(&id)) else {
+                continue;
+            };
+            let title = if ids.len() > 1 {
+                format!(
+                    "Preview unavailable · {}",
+                    self.shown_name(&self.media[index])
+                )
+            } else {
+                "Preview unavailable".into()
+            };
+            ui.add_space(S2);
+            ui.colored_label(RED, title);
+            ui.add(egui::Label::new(RichText::new(error).small().color(MUTED)).wrap());
+            if ui.button("Retry preview").clicked() {
+                retry = Some(id);
+            }
+        }
+        if let Some(id) = retry {
+            self.failures.remove(&id);
+        }
+    }
+
     /// Metadata for the active photo as soft cards of icon, label and value,
     /// or every compared photo: side by side, one column per photo, when the
     /// panel is wide enough, otherwise stacked with shared values said once.
-    fn details_tables(&self, ui: &mut egui::Ui, active: MediaId) {
-        let mut ids = self.comparison_ids();
-        if ids.len() < 2 || !ids.contains(&active) {
-            ids = vec![active];
-        }
+    fn details_tables(&self, ui: &mut egui::Ui, ids: &[MediaId]) {
         let empty = Metadata::default();
         let items: Vec<(&Media, &Metadata)> = ids
             .iter()
