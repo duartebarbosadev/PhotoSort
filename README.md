@@ -182,10 +182,11 @@ All analysis runs on your computer, with no account. Every step also works by ha
 - Blur, exposure and exact duplicates use plain image measurements, not AI.
 
 The release downloads include the models. When you build from source, **Menu → AI models**
-downloads and verifies them; nothing downloads on its own. AI runs
-on Apple Core ML on a Mac, and on NVIDIA CUDA or Windows DirectML on a PC, falling back to the
-CPU when none of them can start. **Settings → Performance → Run AI on** changes this and shows
-where the models run.
+downloads and verifies them; nothing downloads on its own. On a Mac, AI runs on Apple Core ML
+out of the box. On a Windows PC it runs on the CPU, unless it has an NVIDIA graphics card and
+you install **NVIDIA GPU support** from **Menu → AI models**. If the graphics card can't start,
+it falls back to the CPU. **Settings → Performance → Run AI on** changes this and shows where
+the models run.
 
 ## Build from source
 
