@@ -687,15 +687,28 @@ pub(super) fn card_tile(aspects: &[f32]) -> super::photo_rows::Tile {
 }
 
 impl PhotoSortApp {
+    /// How far the grid `salt` was scrolled in the last frame.
+    fn grid_offset(ui: &egui::Ui, salt: &str) -> f32 {
+        egui::scroll_area::State::load(
+            ui.ctx(),
+            ui.make_persistent_id(egui::IdSalt::new(("card_grid", salt))),
+        )
+        .map_or(0.0, |state| state.clamped_offset().y)
+    }
+
     /// The grids' scroll area. It restores a saved offset, or follows the
     /// current card whenever it changes, as Review's strip follows its photo.
-    /// `span` gives a card's top and height in the scrolled content. The
-    /// offset is where to move the view, if anywhere.
+    /// `span` gives a card's top and height in the scrolled content.
+    /// `anchored` is the offset that keeps the view where it was after the
+    /// rows were laid out again at another width; the current card is
+    /// brought into view from there too. The offset is where to move the
+    /// view, if anywhere.
     fn card_scroll(
         &mut self,
         ui: &egui::Ui,
         salt: &str,
         current: Option<usize>,
+        anchored: Option<f32>,
         span: impl Fn(usize) -> (f32, f32),
     ) -> (egui::ScrollArea, Option<f32>) {
         let scroll = egui::ScrollArea::vertical()
@@ -707,15 +720,11 @@ impl PhotoSortApp {
         let key = egui::Id::unique(("card_grid_current", salt));
         let previous = ui.data(|d| d.get_temp::<Option<usize>>(key));
         ui.data_mut(|d| d.insert_temp(key, current));
-        if previous != Some(current)
+        if (previous != Some(current) || anchored.is_some())
             && let Some(position) = current
         {
             let (top, height) = span(position);
-            let offset = egui::scroll_area::State::load(
-                ui.ctx(),
-                ui.make_persistent_id(egui::IdSalt::new(("card_grid", salt))),
-            )
-            .map_or(0.0, |state| state.clamped_offset().y);
+            let offset = anchored.unwrap_or_else(|| Self::grid_offset(ui, salt));
             if top < offset {
                 return (scroll, Some(top));
             } else if top + height > offset + ui.available_height() {
@@ -725,7 +734,31 @@ impl PhotoSortApp {
                 );
             }
         }
-        (scroll, None)
+        (scroll, anchored)
+    }
+
+    /// Before the rows are laid out again at another width or photo size:
+    /// the card to keep in place, the current one or else the first in
+    /// view, and how far below the view's top it is. `None` when the rows
+    /// stand, or were never laid out for these cards.
+    fn held_card(
+        ui: &egui::Ui,
+        salt: &str,
+        grid: &CardRows,
+        current: Option<usize>,
+        laid: (f32, f32, bool, f32),
+    ) -> Option<(usize, f32)> {
+        if grid.laid.is_none_or(|was| was == laid) {
+            return None;
+        }
+        let offset = Self::grid_offset(ui, salt);
+        let card = current.or_else(|| {
+            grid.spans
+                .iter()
+                .position(|(top, height)| top + height > offset)
+        })?;
+        let (top, _) = grid.spans.get(card)?;
+        Some((card, top - offset))
     }
 
     /// A virtualized grid of review cards in sections, each under a header
@@ -830,18 +863,19 @@ impl PhotoSortApp {
             }
             grid.ask(salt, stamp, sections, headers, cards);
         }
+        // Another width or photo size moves every card: the view keeps the
+        // current card, or the first one in view, where it was on screen.
+        let laid = (width, target, captions, gap);
+        let held = Self::held_card(ui, salt, &grid, current, laid);
         grid.lay_out(width, target, captions, gap);
+        let anchored = held
+            .and_then(|(card, below)| grid.spans.get(card).map(|(top, _)| (top - below).max(0.0)));
 
-        let (scroll, set_to) = self.card_scroll(ui, salt, current, |position| {
+        let (scroll, set_to) = self.card_scroll(ui, salt, current, anchored, |position| {
             grid.spans.get(position).copied().unwrap_or((0.0, 0.0))
         });
         let mut clicked = None;
-        let reflow_key: GridKey = (
-            salt,
-            sections.to_vec(),
-            headers,
-            (width, target, captions, gap),
-        );
+        let reflow_key: GridKey = (salt, sections.to_vec(), headers, laid);
         let still = ui.style().animation_time == 0.0;
         let dt = ui.input(|i| i.stable_dt);
         let frame = ui.ctx().cumulative_frame_nr();
