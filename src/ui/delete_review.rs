@@ -1651,6 +1651,45 @@ mod tests {
         assert!(app.requested.contains(&(MediaId(1), true)));
     }
     #[test]
+    fn a_click_marks_compared_photos_but_not_a_single_one() {
+        use egui_kittest::{Harness, kittest::Queryable};
+        let mut app = app();
+        app.review = false;
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1200.0, 900.0))
+            .with_accessibility_check(false)
+            .with_context_setup(theme_install)
+            .build_ui_state(
+                |ui, app: &mut PhotoSortApp| {
+                    egui::CentralPanel::default().show(ui, |ui| app.library(ui));
+                },
+                app,
+            );
+        let click_preview = |harness: &mut Harness<'_, PhotoSortApp>, name: &str| {
+            harness.run_steps(3);
+            harness
+                .get_by_label_contains(&format!("{name} · Preview"))
+                .click();
+            harness.run_steps(3);
+        };
+        // The dark photo alone in the panel: a click leaves its mark.
+        harness
+            .state_mut()
+            .delete_card_event(MediaId(3), CardEvent::Select(0));
+        let trashed =
+            |harness: &Harness<'_, PhotoSortApp>, n| harness.state().decision(MediaId(n)).rejected;
+        assert!(trashed(&harness, 3));
+        click_preview(&mut harness, "3.jpg");
+        assert!(trashed(&harness, 3));
+        // Two photos compared: a click switches the one clicked.
+        harness
+            .state_mut()
+            .delete_card_event(MediaId(1), CardEvent::Select(0));
+        let before = trashed(&harness, 1);
+        click_preview(&mut harness, "1.jpg");
+        assert_ne!(trashed(&harness, 1), before);
+    }
+    #[test]
     fn the_suggested_keeper_is_marked_whatever_the_choice() {
         let mut app = app();
         assert!(app.delete_suggested_keeper(MediaId(2)));
