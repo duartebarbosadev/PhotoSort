@@ -55,6 +55,7 @@ impl Section {
                 d.strip_position != s.strip_position
                     || d.show_filenames != s.show_filenames
                     || d.compact_strip != s.compact_strip
+                    || d.same_preview_size != s.same_preview_size
                     || d.raw_look != s.raw_look
                     || d.raw_detail != s.raw_detail
                     || d.reduce_motion != s.reduce_motion
@@ -946,6 +947,18 @@ fn appearance_page(ui: &mut egui::Ui, draft: &mut Preferences) {
                 "Show file names under thumbnails",
             )
         });
+        rows.row(
+            "Same preview size in every step",
+            "Resizing the preview in Easy Delete, Fix Rotation or Pick Best resizes it in all three.",
+            None,
+            |ui| {
+                switch(
+                    ui,
+                    &mut draft.same_preview_size,
+                    "Use the same preview size in every step",
+                )
+            },
+        );
         rows.row(
             "RAW previews",
             "Enhanced looks more like a camera's JPEG. Files are not changed.",

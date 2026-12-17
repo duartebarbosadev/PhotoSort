@@ -1735,7 +1735,48 @@ impl PhotoSortApp {
         }
         ui.label(RichText::new(icon::IMAGE).size(11.0).color(MUTED));
     }
+
+    /// The width of the preview beside `step`'s grid, as the user left it:
+    /// one for every step, or with Settings' sharing off, the step's own.
+    pub(super) fn preview_width(&self, step: Step) -> Option<f32> {
+        let preferences = &self.preferences;
+        if preferences.same_preview_size {
+            preferences.preview_width
+        } else {
+            preferences
+                .preview_widths
+                .get(&step)
+                .copied()
+                .or(preferences.preview_width)
+        }
+    }
+
+    /// Follows a drag of the preview's left edge, `edge` from
+    /// [`side_panel`], in `step`. Saved once the drag ends, not on every
+    /// frame of it.
+    pub(super) fn resize_preview(
+        &mut self,
+        step: Step,
+        layout: &PanelLayout,
+        edge: &egui::Response,
+    ) {
+        if edge.dragged() {
+            let width = (layout.width - edge.drag_delta().x).clamp(NARROWEST_PANEL, layout.widest);
+            let preferences = &mut self.preferences;
+            if preferences.same_preview_size {
+                preferences.preview_width = Some(width);
+            } else {
+                preferences.preview_widths.insert(step, width);
+            }
+        }
+        if edge.drag_stopped() {
+            self.save_preferences();
+        }
+    }
 }
+
+/// The narrowest the panel beside a grid can be.
+const NARROWEST_PANEL: f32 = 360.0;
 
 /// A grid with a panel that slides over it from the right.
 pub(super) struct PanelLayout {
@@ -1745,25 +1786,27 @@ pub(super) struct PanelLayout {
     /// close, never once per frame of the slide.
     pub grid: egui::Rect,
     pub width: f32,
+    /// The widest the panel can be in this area.
+    pub widest: f32,
     /// How far in the panel is, 0 to 1.
     pub slide: f32,
 }
 
 /// Lays out a grid beside a panel that is `shown`, keeping room for one
-/// card. `width` is the panel's width once seen or resized.
+/// card. `width` is the width the user left the panel at, fitted into the
+/// window; without one the panel is as wide as it can be.
 pub(super) fn panel_layout(
     ui: &egui::Ui,
     salt: &str,
     shown: bool,
-    width: &mut Option<f32>,
+    width: Option<f32>,
 ) -> PanelLayout {
     let area = ui.available_rect_before_wrap();
     let slide = ui
         .ctx()
         .animate_bool_responsive(egui::Id::unique(salt), shown);
-    let widest = (area.width() - 460.0).max(360.0);
-    let panel = width.unwrap_or(area.width() * 0.45).clamp(360.0, widest);
-    *width = Some(panel);
+    let widest = (area.width() - 460.0).max(NARROWEST_PANEL);
+    let panel = width.unwrap_or(widest).clamp(NARROWEST_PANEL, widest);
     PanelLayout {
         area,
         grid: if shown {
@@ -1772,19 +1815,20 @@ pub(super) fn panel_layout(
             area
         },
         width: panel,
+        widest,
         slide,
     }
 }
 
 /// The panel beside a grid, `slide` of the way in from the right edge of
 /// its area, over the grid's cards while it slides out. Its left edge
-/// resizes it: returns the new width while it is dragged.
+/// resizes it: returns that edge, for [`PhotoSortApp::resize_preview`].
 pub(super) fn side_panel(
     ui: &mut egui::Ui,
     layout: &PanelLayout,
     salt: &str,
     content: impl FnOnce(&mut egui::Ui),
-) -> Option<f32> {
+) -> egui::Response {
     let (area, width) = (layout.area, layout.width);
     let rect = egui::Rect::from_min_size(
         egui::pos2(area.right() - (width + S3) * layout.slide + S3, area.top()),
@@ -1812,10 +1856,8 @@ pub(super) fn side_panel(
         rect.left() - 4.0..=rect.left() + 2.0,
         rect.top()..=rect.bottom(),
     );
-    let response = ui
-        .interact(handle, egui::Id::unique((salt, "resize")), Sense::drag())
-        .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
-    response.dragged().then(|| width - response.drag_delta().x)
+    ui.interact(handle, egui::Id::unique((salt, "resize")), Sense::drag())
+        .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
 }
 
 /// Every piece of text a frame painted, one per line, for tests.
