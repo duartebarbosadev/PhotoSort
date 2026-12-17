@@ -2,7 +2,7 @@
 use super::{metadata::atomic_write, model::Step};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     path::{Component, Path, PathBuf},
 };
 
@@ -52,6 +52,15 @@ pub struct Preferences {
     /// The height of the photos in every step's grid, in points: one size
     /// that every step's size slider shows and changes.
     pub photo_size: f32,
+    /// Easy Delete, Fix Rotation and Pick Best show the photo preview
+    /// beside their grid at one width. Off, each step keeps its own.
+    pub same_preview_size: bool,
+    /// The width of the preview beside a step's grid, in points, as the
+    /// user last dragged it. `None` is as wide as the window allows.
+    pub preview_width: Option<f32>,
+    /// Each step's own preview width, while `same_preview_size` is off.
+    /// A step without one uses `preview_width`.
+    pub preview_widths: HashMap<Step, f32>,
     /// The first-run intro has played. Menu → Watch the intro replays it.
     pub intro_shown: bool,
     /// The steps whose own intro has played: each plays the first time its
@@ -144,6 +153,9 @@ impl Default for Preferences {
             show_filenames: true,
             compact_strip: true,
             photo_size: PHOTO_SIZE,
+            same_preview_size: true,
+            preview_width: None,
+            preview_widths: HashMap::new(),
             intro_shown: false,
             step_intros_shown: HashSet::new(),
             intro_muted: false,
@@ -189,6 +201,9 @@ impl Preferences {
         } else {
             PHOTO_SIZE
         };
+        let width = |w: &f32| w.is_finite() && *w > 0.0;
+        self.preview_width = self.preview_width.filter(width);
+        self.preview_widths.retain(|_, w| width(w));
         self.hidden_steps.remove(&Step::Organize);
         self.hidden_steps.remove(&Step::Cull);
         self.hidden_steps.remove(&Step::Review);

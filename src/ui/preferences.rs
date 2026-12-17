@@ -14,13 +14,16 @@ pub(super) enum Section {
 
 /// Copies into `next` what Settings does not own from `live`: history
 /// recorded while the dialog is open, such as a folder that finished loading,
-/// and the photo size, which the size sliders own.
+/// the photo size, which the size sliders own, and the preview widths, which
+/// the previews' edges own.
 fn keep_live(next: &mut Preferences, live: &Preferences) {
     next.recent_folders = live.recent_folders.clone();
     next.updates.last_attempt = live.updates.last_attempt;
     next.updates.repository = live.updates.repository.clone();
     next.intro_muted = live.intro_muted;
     next.photo_size = live.photo_size;
+    next.preview_width = live.preview_width;
+    next.preview_widths = live.preview_widths.clone();
 }
 
 impl PhotoSortApp {

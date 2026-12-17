@@ -687,15 +687,28 @@ pub(super) fn card_tile(aspects: &[f32]) -> super::photo_rows::Tile {
 }
 
 impl PhotoSortApp {
+    /// How far the grid `salt` was scrolled in the last frame.
+    fn grid_offset(ui: &egui::Ui, salt: &str) -> f32 {
+        egui::scroll_area::State::load(
+            ui.ctx(),
+            ui.make_persistent_id(egui::IdSalt::new(("card_grid", salt))),
+        )
+        .map_or(0.0, |state| state.clamped_offset().y)
+    }
+
     /// The grids' scroll area. It restores a saved offset, or follows the
     /// current card whenever it changes, as Review's strip follows its photo.
-    /// `span` gives a card's top and height in the scrolled content. The
-    /// offset is where to move the view, if anywhere.
+    /// `span` gives a card's top and height in the scrolled content.
+    /// `anchored` is the offset that keeps the view where it was after the
+    /// rows were laid out again at another width; the current card is
+    /// brought into view from there too. The offset is where to move the
+    /// view, if anywhere.
     fn card_scroll(
         &mut self,
         ui: &egui::Ui,
         salt: &str,
         current: Option<usize>,
+        anchored: Option<f32>,
         span: impl Fn(usize) -> (f32, f32),
     ) -> (egui::ScrollArea, Option<f32>) {
         let scroll = egui::ScrollArea::vertical()
@@ -707,15 +720,11 @@ impl PhotoSortApp {
         let key = egui::Id::unique(("card_grid_current", salt));
         let previous = ui.data(|d| d.get_temp::<Option<usize>>(key));
         ui.data_mut(|d| d.insert_temp(key, current));
-        if previous != Some(current)
+        if (previous != Some(current) || anchored.is_some())
             && let Some(position) = current
         {
             let (top, height) = span(position);
-            let offset = egui::scroll_area::State::load(
-                ui.ctx(),
-                ui.make_persistent_id(egui::IdSalt::new(("card_grid", salt))),
-            )
-            .map_or(0.0, |state| state.clamped_offset().y);
+            let offset = anchored.unwrap_or_else(|| Self::grid_offset(ui, salt));
             if top < offset {
                 return (scroll, Some(top));
             } else if top + height > offset + ui.available_height() {
@@ -725,7 +734,31 @@ impl PhotoSortApp {
                 );
             }
         }
-        (scroll, None)
+        (scroll, anchored)
+    }
+
+    /// Before the rows are laid out again at another width or photo size:
+    /// the card to keep in place, the current one or else the first in
+    /// view, and how far below the view's top it is. `None` when the rows
+    /// stand, or were never laid out for these cards.
+    fn held_card(
+        ui: &egui::Ui,
+        salt: &str,
+        grid: &CardRows,
+        current: Option<usize>,
+        laid: (f32, f32, bool, f32),
+    ) -> Option<(usize, f32)> {
+        if grid.laid.is_none_or(|was| was == laid) {
+            return None;
+        }
+        let offset = Self::grid_offset(ui, salt);
+        let card = current.or_else(|| {
+            grid.spans
+                .iter()
+                .position(|(top, height)| top + height > offset)
+        })?;
+        let (top, _) = grid.spans.get(card)?;
+        Some((card, top - offset))
     }
 
     /// A virtualized grid of review cards in sections, each under a header
@@ -830,18 +863,19 @@ impl PhotoSortApp {
             }
             grid.ask(salt, stamp, sections, headers, cards);
         }
+        // Another width or photo size moves every card: the view keeps the
+        // current card, or the first one in view, where it was on screen.
+        let laid = (width, target, captions, gap);
+        let held = Self::held_card(ui, salt, &grid, current, laid);
         grid.lay_out(width, target, captions, gap);
+        let anchored = held
+            .and_then(|(card, below)| grid.spans.get(card).map(|(top, _)| (top - below).max(0.0)));
 
-        let (scroll, set_to) = self.card_scroll(ui, salt, current, |position| {
+        let (scroll, set_to) = self.card_scroll(ui, salt, current, anchored, |position| {
             grid.spans.get(position).copied().unwrap_or((0.0, 0.0))
         });
         let mut clicked = None;
-        let reflow_key: GridKey = (
-            salt,
-            sections.to_vec(),
-            headers,
-            (width, target, captions, gap),
-        );
+        let reflow_key: GridKey = (salt, sections.to_vec(), headers, laid);
         let still = ui.style().animation_time == 0.0;
         let dt = ui.input(|i| i.stable_dt);
         let frame = ui.ctx().cumulative_frame_nr();
@@ -1735,7 +1769,48 @@ impl PhotoSortApp {
         }
         ui.label(RichText::new(icon::IMAGE).size(11.0).color(MUTED));
     }
+
+    /// The width of the preview beside `step`'s grid, as the user left it:
+    /// one for every step, or with Settings' sharing off, the step's own.
+    pub(super) fn preview_width(&self, step: Step) -> Option<f32> {
+        let preferences = &self.preferences;
+        if preferences.same_preview_size {
+            preferences.preview_width
+        } else {
+            preferences
+                .preview_widths
+                .get(&step)
+                .copied()
+                .or(preferences.preview_width)
+        }
+    }
+
+    /// Follows a drag of the preview's left edge, `edge` from
+    /// [`side_panel`], in `step`. Saved once the drag ends, not on every
+    /// frame of it.
+    pub(super) fn resize_preview(
+        &mut self,
+        step: Step,
+        layout: &PanelLayout,
+        edge: &egui::Response,
+    ) {
+        if edge.dragged() {
+            let width = (layout.width - edge.drag_delta().x).clamp(NARROWEST_PANEL, layout.widest);
+            let preferences = &mut self.preferences;
+            if preferences.same_preview_size {
+                preferences.preview_width = Some(width);
+            } else {
+                preferences.preview_widths.insert(step, width);
+            }
+        }
+        if edge.drag_stopped() {
+            self.save_preferences();
+        }
+    }
 }
+
+/// The narrowest the panel beside a grid can be.
+const NARROWEST_PANEL: f32 = 360.0;
 
 /// A grid with a panel that slides over it from the right.
 pub(super) struct PanelLayout {
@@ -1745,25 +1820,27 @@ pub(super) struct PanelLayout {
     /// close, never once per frame of the slide.
     pub grid: egui::Rect,
     pub width: f32,
+    /// The widest the panel can be in this area.
+    pub widest: f32,
     /// How far in the panel is, 0 to 1.
     pub slide: f32,
 }
 
 /// Lays out a grid beside a panel that is `shown`, keeping room for one
-/// card. `width` is the panel's width once seen or resized.
+/// card. `width` is the width the user left the panel at, fitted into the
+/// window; without one the panel is as wide as it can be.
 pub(super) fn panel_layout(
     ui: &egui::Ui,
     salt: &str,
     shown: bool,
-    width: &mut Option<f32>,
+    width: Option<f32>,
 ) -> PanelLayout {
     let area = ui.available_rect_before_wrap();
     let slide = ui
         .ctx()
         .animate_bool_responsive(egui::Id::unique(salt), shown);
-    let widest = (area.width() - 460.0).max(360.0);
-    let panel = width.unwrap_or(area.width() * 0.45).clamp(360.0, widest);
-    *width = Some(panel);
+    let widest = (area.width() - 460.0).max(NARROWEST_PANEL);
+    let panel = width.unwrap_or(widest).clamp(NARROWEST_PANEL, widest);
     PanelLayout {
         area,
         grid: if shown {
@@ -1772,19 +1849,20 @@ pub(super) fn panel_layout(
             area
         },
         width: panel,
+        widest,
         slide,
     }
 }
 
 /// The panel beside a grid, `slide` of the way in from the right edge of
 /// its area, over the grid's cards while it slides out. Its left edge
-/// resizes it: returns the new width while it is dragged.
+/// resizes it: returns that edge, for [`PhotoSortApp::resize_preview`].
 pub(super) fn side_panel(
     ui: &mut egui::Ui,
     layout: &PanelLayout,
     salt: &str,
     content: impl FnOnce(&mut egui::Ui),
-) -> Option<f32> {
+) -> egui::Response {
     let (area, width) = (layout.area, layout.width);
     let rect = egui::Rect::from_min_size(
         egui::pos2(area.right() - (width + S3) * layout.slide + S3, area.top()),
@@ -1812,10 +1890,8 @@ pub(super) fn side_panel(
         rect.left() - 4.0..=rect.left() + 2.0,
         rect.top()..=rect.bottom(),
     );
-    let response = ui
-        .interact(handle, egui::Id::unique((salt, "resize")), Sense::drag())
-        .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
-    response.dragged().then(|| width - response.drag_delta().x)
+    ui.interact(handle, egui::Id::unique((salt, "resize")), Sense::drag())
+        .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
 }
 
 /// Every piece of text a frame painted, one per line, for tests.

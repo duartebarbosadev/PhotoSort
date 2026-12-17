@@ -536,23 +536,12 @@ impl PhotoSortApp {
         // The grid takes its final width at once and the panel slides over
         // the room it leaves, in or out: one reflow per open or close, never
         // one per frame of the slide. The grid keeps room for one card.
-        let area = ui.available_rect_before_wrap();
-        let panel_shown = self.delete_panel && self.delete_current.is_some();
-        let slide = ui
-            .ctx()
-            .animate_bool_responsive(egui::Id::unique("delete_panel_slide"), panel_shown);
-        let widest = (area.width() - 460.0).max(360.0);
-        self.delete_panel_width = self
-            .delete_panel_width
-            .unwrap_or(area.width() * 0.45)
-            .clamp(360.0, widest)
-            .into();
-        let panel_width = self.delete_panel_width.unwrap_or(360.0);
-        let grid = if panel_shown {
-            area.with_max_x(area.right() - panel_width - S3)
-        } else {
-            area
-        };
+        let layout = super::review_card::panel_layout(
+            ui,
+            "delete_panel_slide",
+            self.delete_panel && self.delete_current.is_some(),
+            self.preview_width(Step::EasyDelete),
+        );
         let current = self
             .delete_current
             .and_then(|id| shown.places.get(&id).copied());
@@ -561,7 +550,7 @@ impl PhotoSortApp {
         let clicked = ui
             .scope_builder(
                 egui::UiBuilder::new()
-                    .max_rect(grid)
+                    .max_rect(layout.grid)
                     .layout(egui::Layout::top_down(Align::Min)),
                 |ui| {
                     self.sectioned_card_grid(
@@ -606,10 +595,13 @@ impl PhotoSortApp {
         if std::mem::take(&mut self.grids.delete.redrawn) {
             ui.ctx().request_repaint();
         }
-        if slide > 0.0 {
-            self.delete_side_panel(ui, area, panel_width, slide);
+        if layout.slide > 0.0 {
+            let edge = super::review_card::side_panel(ui, &layout, "delete_side_panel", |ui| {
+                self.delete_compare_panel(ui)
+            });
+            self.resize_preview(Step::EasyDelete, &layout, &edge);
         }
-        ui.advance_cursor_after_rect(area);
+        ui.advance_cursor_after_rect(layout.area);
         match clicked {
             Some(GridClick::Card(i, event)) => self.delete_card_event(subjects[i], event),
             Some(GridClick::Background) => self.deselect_delete_card(),
@@ -803,48 +795,6 @@ impl PhotoSortApp {
                 .collect()
         } else {
             ids.to_vec()
-        }
-    }
-
-    /// The panel beside the grid, `slide` of the way in from the right edge
-    /// of `area`, over the grid's cards while it slides out. Its left edge
-    /// resizes it.
-    fn delete_side_panel(&mut self, ui: &mut egui::Ui, area: egui::Rect, width: f32, slide: f32) {
-        let rect = egui::Rect::from_min_size(
-            egui::pos2(area.right() - (width + S3) * slide + S3, area.top()),
-            egui::vec2(width, area.height()),
-        );
-        ui.scope_builder(
-            egui::UiBuilder::new()
-                .id_salt("delete_side_panel")
-                .max_rect(rect)
-                .layout(egui::Layout::top_down(Align::Min)),
-            |ui| {
-                ui.set_clip_rect(area.intersect(ui.clip_rect()));
-                egui::Frame::new()
-                    .fill(PANEL)
-                    .stroke(Stroke::new(1.0, EDGE))
-                    .corner_radius(R_SURFACE)
-                    .inner_margin(S2 - 1.0)
-                    .show(ui, |ui| {
-                        ui.set_min_size(ui.available_size());
-                        self.delete_compare_panel(ui);
-                    });
-            },
-        );
-        let handle = egui::Rect::from_x_y_ranges(
-            rect.left() - 4.0..=rect.left() + 2.0,
-            rect.top()..=rect.bottom(),
-        );
-        let response = ui
-            .interact(
-                handle,
-                egui::Id::unique("delete_panel_resize"),
-                Sense::drag(),
-            )
-            .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
-        if response.dragged() {
-            self.delete_panel_width = Some(width - response.drag_delta().x);
         }
     }
 
@@ -1701,6 +1651,45 @@ mod tests {
         assert!(app.requested.contains(&(MediaId(1), true)));
     }
     #[test]
+    fn a_click_marks_compared_photos_but_not_a_single_one() {
+        use egui_kittest::{Harness, kittest::Queryable};
+        let mut app = app();
+        app.review = false;
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1200.0, 900.0))
+            .with_accessibility_check(false)
+            .with_context_setup(theme_install)
+            .build_ui_state(
+                |ui, app: &mut PhotoSortApp| {
+                    egui::CentralPanel::default().show(ui, |ui| app.library(ui));
+                },
+                app,
+            );
+        let click_preview = |harness: &mut Harness<'_, PhotoSortApp>, name: &str| {
+            harness.run_steps(3);
+            harness
+                .get_by_label_contains(&format!("{name} · Preview"))
+                .click();
+            harness.run_steps(3);
+        };
+        // The dark photo alone in the panel: a click leaves its mark.
+        harness
+            .state_mut()
+            .delete_card_event(MediaId(3), CardEvent::Select(0));
+        let trashed =
+            |harness: &Harness<'_, PhotoSortApp>, n| harness.state().decision(MediaId(n)).rejected;
+        assert!(trashed(&harness, 3));
+        click_preview(&mut harness, "3.jpg");
+        assert!(trashed(&harness, 3));
+        // Two photos compared: a click switches the one clicked.
+        harness
+            .state_mut()
+            .delete_card_event(MediaId(1), CardEvent::Select(0));
+        let before = trashed(&harness, 1);
+        click_preview(&mut harness, "1.jpg");
+        assert_ne!(trashed(&harness, 1), before);
+    }
+    #[test]
     fn the_suggested_keeper_is_marked_whatever_the_choice() {
         let mut app = app();
         assert!(app.delete_suggested_keeper(MediaId(2)));
@@ -2176,6 +2165,95 @@ mod tests {
         assert_eq!(shown.matches("Identical copy").count(), 0, "{shown}");
     }
     #[test]
+    fn the_preview_size_is_shared_saved_and_fitted_to_the_window() {
+        use egui_kittest::Harness;
+        use std::time::{Duration, Instant};
+        /// The panel's left edge, where the pointer turns into the resize
+        /// arrows.
+        fn edge(harness: &mut Harness<'_, PhotoSortApp>) -> egui::Pos2 {
+            (0..1200)
+                .map(|x| egui::pos2(x as f32, 450.0))
+                .find(|at| {
+                    harness.hover_at(*at);
+                    harness.step();
+                    harness.output().platform_output.cursor_icon
+                        == egui::CursorIcon::ResizeHorizontal
+                })
+                .expect("the panel has a resize edge")
+        }
+        fn drag(harness: &mut Harness<'_, PhotoSortApp>, from: egui::Pos2, to: egui::Pos2) {
+            harness.drag_at(from);
+            harness.step();
+            harness.hover_at(to);
+            harness.step();
+            harness.drop_at(to);
+            harness.run_steps(2);
+        }
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("preferences.json");
+        let mut app = app();
+        app.preferences_path = Some(path.clone());
+        app.review = false;
+        app.delete_card_event(MediaId(1), CardEvent::Select(0));
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1200.0, 900.0))
+            .with_accessibility_check(false)
+            .with_context_setup(theme_install)
+            .build_ui_state(
+                |ui, app: &mut PhotoSortApp| {
+                    egui::CentralPanel::default().show(ui, |ui| app.library(ui));
+                },
+                app,
+            );
+        harness.run_steps(3);
+        // At first the panel is as wide as it can be, beside a narrow grid.
+        let widest = edge(&mut harness);
+        assert!(widest.x < 520.0, "{widest:?}");
+        // Dragged narrower here, it is as narrow in the other two steps.
+        drag(&mut harness, widest, widest + egui::vec2(300.0, 0.0));
+        let app = harness.state();
+        let width = app.preview_width(Step::EasyDelete).unwrap();
+        assert_eq!(app.preview_width(Step::Rotation), Some(width));
+        assert_eq!(app.preview_width(Step::PickBest), Some(width));
+        assert!((edge(&mut harness).x - widest.x - 300.0).abs() < 1.0);
+        // Saved once released, for the next launch.
+        let saved = |what: &str, check: &dyn Fn(&crate::core::preferences::Preferences) -> bool| {
+            let until = Instant::now() + Duration::from_secs(10);
+            loop {
+                // A missing file loads as the defaults.
+                if let Ok(saved) = crate::core::preferences::Preferences::load(&path)
+                    && check(&saved)
+                {
+                    break;
+                }
+                assert!(Instant::now() < until, "{what} was never saved");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        saved("the shared width", &|p| p.preview_width == Some(width));
+        // Not shared, a step's own width leaves the others' as they were.
+        let mut next = harness.state().preferences.clone();
+        next.same_preview_size = false;
+        harness.state_mut().save_settings(next);
+        let at = edge(&mut harness);
+        drag(&mut harness, at, at - egui::vec2(100.0, 0.0));
+        let app = harness.state();
+        assert_eq!(app.preview_width(Step::EasyDelete), Some(width + 100.0));
+        assert_eq!(app.preview_width(Step::PickBest), Some(width));
+        saved("Easy Delete's own width", &|p| {
+            !p.same_preview_size
+                && p.preview_widths.get(&Step::EasyDelete) == Some(&(width + 100.0))
+                && p.preview_width == Some(width)
+        });
+        // A width saved in a wider window fits this one.
+        harness
+            .state_mut()
+            .preferences
+            .preview_widths
+            .insert(Step::EasyDelete, 5000.0);
+        assert_eq!(edge(&mut harness), widest);
+    }
+    #[test]
     fn the_size_slider_sets_how_many_cards_fit_at_every_window_width() {
         let mut app = PhotoSortApp::with_runtime(Runtime::new(|| {}), None);
         // These tests cover suggestions applied automatically.
@@ -2333,6 +2411,98 @@ mod tests {
         assert!(
             early[1].x > later[1].x && later[1].x > done[1].x,
             "{early:?} {later:?} {done:?}"
+        );
+    }
+    #[test]
+    fn resizing_the_panel_keeps_the_selected_card_where_it_was() {
+        use egui_kittest::{Harness, kittest::Queryable};
+        let mut app = PhotoSortApp::with_runtime(Runtime::new(|| {}), None);
+        app.media = (1..=80)
+            .map(|n| Media {
+                id: MediaId(n),
+                path: format!("/{n}.jpg").into(),
+                kind: MediaKind::Photo,
+                fingerprint: Fingerprint::default(),
+            })
+            .collect();
+        app.index = app
+            .media
+            .iter()
+            .enumerate()
+            .map(|(i, m)| (m.id, i))
+            .collect();
+        app.delete_review.replace(
+            (0..40)
+                .map(|i| entry(2 * i + 1, Some(2 * i + 2), Category::Near))
+                .collect(),
+        );
+        app.view_data_ready.insert(Step::EasyDelete);
+        app.set_step(Step::EasyDelete);
+        app.refilter();
+        app.review = false;
+        // A card halfway down a grid that scrolls, open in the panel.
+        app.delete_card_event(MediaId(41), CardEvent::Select(0));
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1200.0, 900.0))
+            .with_accessibility_check(false)
+            .with_context_setup(theme_install)
+            .build_ui_state(
+                |ui, app: &mut PhotoSortApp| {
+                    egui::CentralPanel::default().show(ui, |ui| app.library(ui));
+                },
+                app,
+            );
+        harness.run_steps(3);
+        // Scrolled to the middle of the view.
+        harness.hover_at(egui::pos2(100.0, 450.0));
+        harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -300.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+            source: egui::MouseWheelSource::Wheel,
+        });
+        harness.run_steps(30);
+        let card = "Sharper kept: /41.jpg and /42.jpg";
+        let before = harness.get_by_label(card).rect();
+        assert!(before.center().y < 600.0, "{before:?}");
+        // The panel's left edge, right of the grid's cards, is where the
+        // pointer turns into the resize arrows.
+        let mut edge = None;
+        for x in before.right() as u32..1200 {
+            let at = egui::pos2(x as f32, 450.0);
+            harness.hover_at(at);
+            harness.step();
+            if harness.output().platform_output.cursor_icon == egui::CursorIcon::ResizeHorizontal {
+                edge = Some(at);
+                break;
+            }
+        }
+        let edge = edge.expect("the panel has a resize edge");
+        // Dragged narrower, the panel leaves the grid room for more cards a
+        // row, so every card below the first row moves up the grid.
+        let to = edge + egui::vec2(150.0, 0.0);
+        harness.drag_at(edge);
+        harness.step();
+        harness.hover_at(to);
+        harness.step();
+        harness.drop_at(to);
+        harness.run_steps(3);
+        harness.hover_at(to);
+        harness.step();
+        assert_eq!(
+            harness.output().platform_output.cursor_icon,
+            egui::CursorIcon::ResizeHorizontal,
+            "the panel's edge followed the drag"
+        );
+        // The card is still in view, where it was.
+        let after = harness
+            .query_by_label(card)
+            .expect("the selected card is still in view")
+            .rect();
+        assert!(
+            (after.top() - before.top()).abs() < 1.0,
+            "{before:?} {after:?}"
         );
     }
     #[test]

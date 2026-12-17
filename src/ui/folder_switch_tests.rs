@@ -161,7 +161,7 @@ fn another_folder_opens_with_clean_views_in_every_step_and_keeps_app_wide_choice
     app.preferences.faceless = Faceless::Folder;
     app.preferences.easy_delete_auto = false;
     app.preferences.photo_size = 222.0;
-    app.delete_panel_width = Some(444.0);
+    app.preferences.preview_width = Some(444.0);
     for step in Step::ALL {
         app.step = step;
         change_every_view(&mut app);
@@ -196,7 +196,7 @@ fn another_folder_opens_with_clean_views_in_every_step_and_keeps_app_wide_choice
     assert_eq!(app.preferences.faceless, Faceless::Folder);
     assert!(!app.preferences.easy_delete_auto);
     assert_eq!(app.preferences.photo_size, 222.0);
-    assert_eq!(app.delete_panel_width, Some(444.0));
+    assert_eq!(app.preferences.preview_width, Some(444.0));
 }
 
 #[test]

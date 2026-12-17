@@ -655,7 +655,7 @@ impl PhotoSortApp {
             ui,
             "pick_panel_slide",
             shown,
-            &mut self.pick_panel_width,
+            self.preview_width(Step::PickBest),
         );
         let groups = self.pick_review.clusters().len();
         let current = self.pick_group();
@@ -683,13 +683,11 @@ impl PhotoSortApp {
                 },
             )
             .inner;
-        if layout.slide > 0.0
-            && let Some(width) =
-                super::review_card::side_panel(ui, &layout, "pick_side_panel", |ui| {
-                    self.pick_compare_panel(ui)
-                })
-        {
-            self.pick_panel_width = Some(width);
+        if layout.slide > 0.0 {
+            let edge = super::review_card::side_panel(ui, &layout, "pick_side_panel", |ui| {
+                self.pick_compare_panel(ui)
+            });
+            self.resize_preview(Step::PickBest, &layout, &edge);
         }
         ui.advance_cursor_after_rect(layout.area);
         match clicked {

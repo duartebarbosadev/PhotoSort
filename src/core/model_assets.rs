@@ -29,6 +29,8 @@ pub struct Asset {
     pub id: Id,
     pub name: &'static str,
     pub title: &'static str,
+    /// The model's own short name, shown beside its role.
+    pub model: &'static str,
     pub bytes: u64,
     /// Direct download of the pinned file.
     pub url: &'static str,
@@ -50,6 +52,7 @@ pub const ALL: [Asset; 9] = [
         id: Id::Scene,
         name: "dinov2-small.onnx",
         title: "Scene and subject similarity",
+        model: "DINOv2 small",
         bytes: 88_532_934,
         url: "https://huggingface.co/onnx-community/dinov2-small/resolve/8b1f705a3a7f6f062f6bdd21986c1583d3ef105d/onnx/model.onnx",
         license: "Apache-2.0",
@@ -63,6 +66,7 @@ pub const ALL: [Asset; 9] = [
         id: Id::Aesthetic,
         name: "aesthetic.onnx",
         title: "Aesthetic scoring",
+        model: "cafe_aesthetic",
         // Basic-level ORT folding of the pinned export (examples/fold_model.rs),
         // then Gemm weights stored pre-transposed (scripts/transpose_gemm_weights.py).
         bytes: 534_515_718,
@@ -80,6 +84,7 @@ pub const ALL: [Asset; 9] = [
         id: Id::Detector,
         name: "face_detector.onnx",
         title: "Face detection",
+        model: "MediaPipe BlazeFace",
         bytes: 425_659,
         url: "https://github.com/duartebarbosadev/PhotoSort/releases/download/models-4/face_detector.onnx",
         license: "MediaPipe / Apache-2.0",
@@ -93,6 +98,7 @@ pub const ALL: [Asset; 9] = [
         id: Id::Landmarks,
         name: "face_landmarks_detector.onnx",
         title: "Face landmarks",
+        model: "MediaPipe Face Mesh V2",
         // Pooling pads made explicit for Core ML (scripts/explicit_pads.py).
         bytes: 4_996_107,
         url: "https://github.com/duartebarbosadev/PhotoSort/releases/download/models-4/face_landmarks_detector.onnx",
@@ -107,6 +113,7 @@ pub const ALL: [Asset; 9] = [
         id: Id::Blendshapes,
         name: "face_blendshapes.onnx",
         title: "Eye openness",
+        model: "MediaPipe Blendshapes",
         // MediaPipe face_blendshapes.tflite via scripts/convert_blendshapes.py.
         bytes: 1_884_171,
         url: "https://github.com/duartebarbosadev/PhotoSort/releases/download/models-4/face_blendshapes.onnx",
@@ -121,6 +128,7 @@ pub const ALL: [Asset; 9] = [
         id: Id::People,
         name: "face_recognition_sface.onnx",
         title: "Person recognition",
+        model: "SFace",
         bytes: 38_696_353,
         url: "https://media.githubusercontent.com/media/opencv/opencv_zoo/47534e27c9851bb1128ccc0102f1145e27f23f98/models/face_recognition_sface/face_recognition_sface_2021dec.onnx",
         license: "Apache-2.0",
@@ -134,6 +142,7 @@ pub const ALL: [Asset; 9] = [
         id: Id::Persons,
         name: "person_detector.onnx",
         title: "Person detection",
+        model: "YOLOX-nano",
         bytes: 3_659_407,
         url: "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_nano.onnx",
         license: "Apache-2.0",
@@ -147,6 +156,7 @@ pub const ALL: [Asset; 9] = [
         id: Id::Identity,
         name: "person_reid.onnx",
         title: "Person matching",
+        model: "YoutuReID",
         // OpenCV Zoo YoutuReID in half precision (scripts/convert_person_reid.py).
         bytes: 53_466_391,
         url: "https://github.com/duartebarbosadev/PhotoSort/releases/download/models-4/person_reid.onnx",
@@ -161,6 +171,7 @@ pub const ALL: [Asset; 9] = [
         id: Id::Rotation,
         name: "orientation.onnx",
         title: "Orientation detection",
+        model: "Deep Image Orientation v2",
         bytes: 80_578_424,
         url: "https://github.com/duartebarbosadev/deep-image-orientation-detection/releases/download/v2/orientation_model_v2_0.9882.onnx",
         license: "MIT (upstream repository)",

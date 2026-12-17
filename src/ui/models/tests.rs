@@ -770,6 +770,8 @@ fn model_panel_groups_models_and_links_every_source() {
         let name = format!("Source page for {}", asset.title);
         assert!(labels.contains(&name), "{name}");
         assert!(labels.iter().any(|l| l == asset.about));
+        // Its own name beside the role, so the model is named, not only described.
+        assert!(labels.iter().any(|l| l == asset.model), "{}", asset.model);
     }
     assert!(app.analysis_run.is_none());
     assert_eq!((app.stats.decodes, app.stats.metadata_reads), (0, 0));
@@ -950,4 +952,62 @@ fn a_failed_model_download_is_reported_and_its_waiting_analysis_does_not_start()
     app.follow_model_work(&cancelled);
     assert!(app.error.is_none() && app.analysis_run.is_none());
     assert!(!app.analysis_waits_for_models());
+}
+#[test]
+fn a_model_s_name_never_runs_under_its_status_in_the_narrowest_window() {
+    let (_dir, mut app) = app();
+    // Outdated: the widest right side, a status and an action.
+    let mut state = verified_setup();
+    Arc::make_mut(state.snapshot.as_mut().unwrap()).rows = model_assets::ALL
+        .iter()
+        .map(|asset| model_assets::Row {
+            id: asset.id,
+            health: Health::Outdated("older-model".into()),
+            bundled: None,
+            managed: None,
+            partial: 0,
+        })
+        .collect();
+    let ctx = egui::Context::default();
+    theme_install(&ctx);
+    ctx.enable_accesskit();
+    let mut nodes = Vec::new();
+    for _ in 0..3 {
+        let out = ctx.run_test(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(crate::ui::MIN_WINDOW_WIDTH, 3000.),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                let ctx = &ui.ctx().clone();
+                app.render_model_setup(ctx, &state)
+            },
+        );
+        nodes = out
+            .platform_output
+            .accesskit_update
+            .unwrap()
+            .nodes
+            .iter()
+            .filter_map(|(_, n)| Some((n.label().or_else(|| n.value())?.to_owned(), n.bounds()?)))
+            .collect();
+    }
+    for asset in model_assets::ALL {
+        // Named in full for screen readers, even where it is cut short.
+        let (_, name) = nodes.iter().find(|(l, _)| l == asset.model).unwrap();
+        let on_row = |label: &str| {
+            nodes
+                .iter()
+                .find(|(l, b)| l == label && (b.y0 - name.y0).abs() < 12.0)
+                .map(|(_, b)| *b)
+                .unwrap()
+        };
+        let source = on_row(&format!("Source page for {}", asset.title));
+        let status = on_row("Update available");
+        assert!(name.x1 <= source.x0, "{}", asset.model);
+        assert!(source.x1 < status.x0, "{}", asset.model);
+    }
 }
