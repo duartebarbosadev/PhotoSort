@@ -423,23 +423,12 @@ impl PhotoSortApp {
         let ids = &shown.ids;
         // As in Easy Delete: the grid takes its final width at once and the
         // panel slides over the room it leaves.
-        let area = ui.available_rect_before_wrap();
-        let panel_shown = self.rotation_panel && self.active.is_some();
-        let slide = ui
-            .ctx()
-            .animate_bool_responsive(egui::Id::unique("rotation_panel_slide"), panel_shown);
-        let widest = (area.width() - 460.0).max(360.0);
-        self.rotation_panel_width = self
-            .rotation_panel_width
-            .unwrap_or(area.width() * 0.45)
-            .clamp(360.0, widest)
-            .into();
-        let panel_width = self.rotation_panel_width.unwrap_or(360.0);
-        let grid = if panel_shown {
-            area.with_max_x(area.right() - panel_width - S3)
-        } else {
-            area
-        };
+        let layout = super::review_card::panel_layout(
+            ui,
+            "rotation_panel_slide",
+            self.rotation_panel && self.active.is_some(),
+            self.preview_width(Step::Rotation),
+        );
         // The suggestions the model is sure of, then the ones to check,
         // then, with every photo shown, the others.
         let (sure, unsure) = (shown.sure, shown.unsure);
@@ -457,7 +446,7 @@ impl PhotoSortApp {
         let clicked = ui
             .scope_builder(
                 egui::UiBuilder::new()
-                    .max_rect(grid)
+                    .max_rect(layout.grid)
                     .layout(egui::Layout::top_down(Align::Min)),
                 |ui| {
                     self.sectioned_card_grid(
@@ -499,10 +488,23 @@ impl PhotoSortApp {
                 },
             )
             .inner;
-        if slide > 0.0 {
-            self.rotation_side_panel(ui, area, panel_width, slide);
+        if layout.slide > 0.0 {
+            let edge = super::review_card::side_panel(ui, &layout, "rotation_side_panel", |ui| {
+                // No title: the selected card beside the panel names the
+                // photo.
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                        if icon_button(ui, egui_phosphor::regular::X, "Close · Esc").clicked() {
+                            self.rotation_panel = false;
+                        }
+                    });
+                });
+                ui.add_space(S1);
+                self.review_canvas(ui);
+            });
+            self.resize_preview(Step::Rotation, &layout, &edge);
         }
-        ui.advance_cursor_after_rect(area);
+        ui.advance_cursor_after_rect(layout.area);
         match clicked {
             Some(GridClick::Card(i, event)) => self.rotation_card_event(ids[i], event),
             Some(GridClick::Background) => self.deselect_rotation_card(),
@@ -530,58 +532,6 @@ impl PhotoSortApp {
             Some(true) => self.undo_accepted(Step::Rotation),
             Some(false) => self.accept_rotation_suggestions(),
             None => {}
-        }
-    }
-
-    /// The panel beside the grid, as in Easy Delete: it slides in over the
-    /// grid's right edge, and its left edge resizes it.
-    fn rotation_side_panel(&mut self, ui: &mut egui::Ui, area: egui::Rect, width: f32, slide: f32) {
-        use egui_phosphor::regular as icon;
-        let rect = egui::Rect::from_min_size(
-            egui::pos2(area.right() - (width + S3) * slide + S3, area.top()),
-            egui::vec2(width, area.height()),
-        );
-        ui.scope_builder(
-            egui::UiBuilder::new()
-                .id_salt("rotation_side_panel")
-                .max_rect(rect)
-                .layout(egui::Layout::top_down(Align::Min)),
-            |ui| {
-                ui.set_clip_rect(area.intersect(ui.clip_rect()));
-                egui::Frame::new()
-                    .fill(PANEL)
-                    .stroke(Stroke::new(1.0, EDGE))
-                    .corner_radius(R_SURFACE)
-                    .inner_margin(S2 - 1.0)
-                    .show(ui, |ui| {
-                        ui.set_min_size(ui.available_size());
-                        // No title: the selected card beside the panel names
-                        // the photo.
-                        ui.horizontal(|ui| {
-                            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                                if icon_button(ui, icon::X, "Close · Esc").clicked() {
-                                    self.rotation_panel = false;
-                                }
-                            });
-                        });
-                        ui.add_space(S1);
-                        self.review_canvas(ui);
-                    });
-            },
-        );
-        let handle = egui::Rect::from_x_y_ranges(
-            rect.left() - 4.0..=rect.left() + 2.0,
-            rect.top()..=rect.bottom(),
-        );
-        let response = ui
-            .interact(
-                handle,
-                egui::Id::unique("rotation_panel_resize"),
-                Sense::drag(),
-            )
-            .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
-        if response.dragged() {
-            self.rotation_panel_width = Some(width - response.drag_delta().x);
         }
     }
 

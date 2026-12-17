@@ -264,16 +264,12 @@ pub struct PhotoSortApp {
     rotation_queue_only: bool,
     /// The clicked card's photos, large, in a panel beside Fix Rotation's grid.
     rotation_panel: bool,
-    /// The panel's width once the user has seen or resized it.
-    rotation_panel_width: Option<f32>,
     delete_review: crate::core::delete_review::Review,
     delete_current: Option<MediaId>,
     delete_categories: HashSet<crate::core::delete_review::Category>,
     delete_run: Option<u64>,
     /// The clicked card's photos, large, in a panel beside Easy Delete's grid.
     delete_panel: bool,
-    /// The panel's width once the user has seen or resized it.
-    delete_panel_width: Option<f32>,
     pick_review: crate::core::pick_review::Review,
     /// Pick Best's two kinds of group, which one is shown and the people filter.
     pick_modes: pick_review::PickModes,
@@ -282,8 +278,6 @@ pub struct PhotoSortApp {
     pick_current: Option<MediaId>,
     /// The selected group's photos, large, in a panel beside Pick Best's grid.
     pick_panel: bool,
-    /// The panel's width once the user has seen or resized it.
-    pick_panel_width: Option<f32>,
     embeddings: HashMap<MediaId, Arc<Vec<f32>>>,
     rotation_plan: bool,
     rotation_reload: Option<crate::core::rotation::Review>,
@@ -657,7 +651,6 @@ impl PhotoSortApp {
             rotation_run: None,
             rotation_queue_only: true,
             rotation_panel: false,
-            rotation_panel_width: None,
             delete_review: Default::default(),
             delete_current: None,
             delete_categories: crate::core::delete_review::Category::ALL
@@ -665,13 +658,11 @@ impl PhotoSortApp {
                 .collect(),
             delete_run: None,
             delete_panel: false,
-            delete_panel_width: None,
             pick_review: Default::default(),
             pick_modes: Default::default(),
             pick_run: None,
             pick_current: None,
             pick_panel: false,
-            pick_panel_width: None,
             embeddings: HashMap::new(),
             rotation_plan: false,
             rotation_reload: None,
