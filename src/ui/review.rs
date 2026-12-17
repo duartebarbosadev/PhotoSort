@@ -1576,13 +1576,15 @@ impl PhotoSortApp {
         {
             self.slot_stars(ui, rect, id);
         }
-        // A failed preview's empty slot opens Details, which says why. A
-        // card in Easy Delete or Pick Best marks the photo when clicked, so
-        // there only the message itself does.
-        let cards = matches!(self.step, Step::EasyDelete | Step::PickBest);
+        // Photos compared in Easy Delete or Pick Best switch between Keep
+        // and Trash when clicked. A single photo does not: a click there is
+        // too easily meant for the photo itself, and its number or D marks it.
+        let marks = matches!(self.step, Step::EasyDelete | Step::PickBest) && count > 1;
+        // A failed preview's empty slot opens Details, which says why. Where
+        // a click marks the photo, only the message itself does.
         let explains = unavailable.filter(|message| {
             let on = |pos: Option<egui::Pos2>| pos.is_some_and(|p| message.expand(4.0).contains(p));
-            !cards || on(response.hover_pos()) || on(response.interact_pointer_pos())
+            !marks || on(response.hover_pos()) || on(response.interact_pointer_pos())
         });
         if explains.is_some() && response.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -1591,11 +1593,12 @@ impl PhotoSortApp {
         if explain {
             self.inspector = true;
         }
-        if pan.is_none() && response.clicked() && !explain && self.step == Step::EasyDelete {
-            self.press_delete_candidate(slot as usize);
-        }
-        if pan.is_none() && response.clicked() && !explain && self.step == Step::PickBest {
-            self.press_pick(id);
+        if pan.is_none() && response.clicked() && !explain && marks {
+            if self.step == Step::EasyDelete {
+                self.press_delete_candidate(slot as usize);
+            } else {
+                self.press_pick(id);
+            }
         }
         if response.clicked() {
             self.pending_bookmark = None;
