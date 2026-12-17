@@ -210,6 +210,90 @@ fn model_dialog_fits_compact_and_wide_windows_without_loading_models_or_images()
     assert_eq!((app.stats.decodes, app.stats.metadata_reads), (0, 0));
 }
 #[test]
+fn the_model_panel_and_its_cards_stay_put_while_the_check_runs() {
+    let (_dir, mut app) = app();
+    app.step = Step::Cull;
+    // A paused analysis: once checked, the panel says it can go on.
+    pending_recovery(&mut app);
+    let mut checked = verified_setup();
+    checked.message = "Model check complete".into();
+    // Listed with the runtime, where GPU support is offered at all.
+    Arc::make_mut(checked.snapshot.as_mut().unwrap()).cuda = Some("runtime-cuda".into());
+    let checking = |snapshot| model_assets::State {
+        running: true,
+        message: "Checking model files…".into(),
+        snapshot,
+        ..Default::default()
+    };
+    // Opened for the first time, with nothing listed yet; opened again, over
+    // the last check's list; checked; then downloading.
+    let states = [
+        checking(None),
+        checking(checked.snapshot.clone()),
+        checked.clone(),
+        model_assets::State {
+            snapshot: checked.snapshot.clone(),
+            ..downloading()
+        },
+    ];
+    let title = model_assets::Id::Scene.asset().title;
+    for (width, height) in [(800., 600.), (1280., 720.), (1440., 900.)] {
+        let ctx = egui::Context::default();
+        theme_install(&ctx);
+        ctx.enable_accesskit();
+        let mut panel = None;
+        let mut card = None;
+        for (index, state) in states.iter().enumerate() {
+            for pass in 0..3 {
+                let out = ctx.run_test(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(width, height),
+                        )),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let ctx = &ui.ctx().clone();
+                        app.render_model_setup(ctx, state)
+                    },
+                );
+                let rect = ctx
+                    .memory(|memory| memory.area_rect(egui::Id::unique("model_setup")))
+                    .unwrap();
+                // The first frames only measure the panel; from then on it
+                // keeps its place, frame by frame.
+                if index == 0 && pass < 2 {
+                    continue;
+                }
+                assert_eq!(
+                    *panel.get_or_insert(rect),
+                    rect,
+                    "state {index}, {width}x{height}"
+                );
+                let at = out
+                    .platform_output
+                    .accesskit_update
+                    .unwrap()
+                    .nodes
+                    .iter()
+                    .find(|(_, n)| n.label().or_else(|| n.value()) == Some(title))
+                    .and_then(|(_, n)| n.bounds())
+                    .map(|bounds| bounds.y0);
+                if let Some(at) = at {
+                    assert_eq!(
+                        *card.get_or_insert(at),
+                        at,
+                        "state {index}, {width}x{height}"
+                    );
+                }
+            }
+        }
+        assert!(card.is_some());
+    }
+    assert!(app.analysis_run.is_none());
+}
+#[test]
 fn a_long_path_in_a_model_s_details_wraps_inside_the_panel() {
     let (dir, mut app) = app();
     let root = dir
