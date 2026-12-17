@@ -1299,8 +1299,12 @@ impl PhotoSortApp {
                 }
             })
             .collect();
-        // What accepting the suggestion does, said on its button.
-        let marked = entry.suggestion().iter().filter(|keep| !**keep).count();
+        // What accepting the suggestion does, said on its button. A
+        // suggestion that only sends photos to the Trash says so on the
+        // button itself.
+        let suggestion = entry.suggestion();
+        let marked = suggestion.iter().filter(|keep| !**keep).count();
+        let only_trash = marked == suggestion.len();
         let accept = match (entry.companion.is_some(), marked) {
             (true, 1) => "Keep the starred photo and mark the other one for Trash · A".to_owned(),
             (true, n) => format!("Keep the starred photo and mark the other {n} for Trash · A"),
@@ -1317,10 +1321,13 @@ impl PhotoSortApp {
             shown: self.delete_current == Some(subject),
             title_hover: Some(self.delete_reason(entry)),
             undo: self.delete_link(subject).map(|link| match link {
+                GroupLink::Accept if only_trash => {
+                    (super::review_card::MOVE_TO_TRASH.to_owned(), accept)
+                }
                 GroupLink::Accept => (super::pick_review::ACCEPT.to_owned(), accept),
                 GroupLink::Undo => ("Undo".to_owned(), String::new()),
             }),
-            undo_icon: None,
+            undo_icon: (only_trash && undecided).then_some(egui_phosphor::regular::TRASH),
             filled: undecided,
         }
     }
@@ -1620,7 +1627,8 @@ mod tests {
         // Nobody has decided anything: no Keep or Trash on any card, each
         // card that suggests a photo for Trash offers to accept it, and the
         // footer has nothing to count. Two formats suggest keeping both: nothing to
-        // accept there. Nothing counts as a change.
+        // accept there. Nothing counts as a change. The dark photo's only
+        // suggestion is the Trash, and its button says so.
         let shown = super::super::review_card::render_grid(&mut app);
         let (keep, trash) = (
             format!("{}  Keep", egui_phosphor::regular::CHECK),
@@ -1631,7 +1639,14 @@ mod tests {
         assert!(app.step_footer_status().is_empty());
         assert_eq!(
             shown.matches(super::super::pick_review::ACCEPT).count(),
-            2,
+            1,
+            "{shown}"
+        );
+        assert_eq!(
+            shown
+                .matches(super::super::review_card::MOVE_TO_TRASH)
+                .count(),
+            1,
             "{shown}"
         );
         assert!(!shown.contains("Undo") && !shown.contains("Use suggestion"));
@@ -1651,7 +1666,14 @@ mod tests {
         assert!(!shown.contains("Undo"), "{shown}");
         assert_eq!(
             shown.matches(super::super::pick_review::ACCEPT).count(),
-            2,
+            1,
+            "{shown}"
+        );
+        assert_eq!(
+            shown
+                .matches(super::super::review_card::MOVE_TO_TRASH)
+                .count(),
+            1,
             "{shown}"
         );
         app.undo_delete();

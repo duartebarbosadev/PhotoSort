@@ -167,15 +167,14 @@ impl GroupLink {
     }
 }
 
+/// What marking a photo for Trash is called on its buttons.
+pub(super) const MOVE_TO_TRASH: &str = "Move to Trash";
+
 /// What a click on a card's photo, or its number, does: switch it between
 /// Keep and Trash. A photo on a card nobody has started counts as kept, so
 /// the first press sends it to Trash. U starts the card over.
 pub(super) fn keep_text(keep: bool, side: usize) -> String {
-    let what = if keep {
-        "Move to Trash"
-    } else {
-        "Keep this one"
-    };
+    let what = if keep { MOVE_TO_TRASH } else { "Keep this one" };
     // Only the first nine photos have a number key.
     if side < 9 {
         format!("{what} · {}", side + 1)
