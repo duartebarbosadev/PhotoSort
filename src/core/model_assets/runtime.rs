@@ -430,8 +430,10 @@ fn tar_program() -> PathBuf {
 }
 
 /// Moves the completed `staging` folder to `destination`. An existing copy is
-/// set aside first and removed afterwards; if it is in use (Windows keeps
-/// loaded libraries locked), the error asks for a restart and nothing changes.
+/// set aside first and removed afterwards. Windows lets a folder whose
+/// libraries are loaded be renamed but not deleted, so a copy in use is set
+/// aside for [`sweep`]; if it cannot even be renamed, the error asks for a
+/// restart and nothing changes.
 fn replace_directory(staging: PathBuf, destination: &Path) -> Result<()> {
     if destination.exists() {
         let old = destination.with_extension("old");
@@ -462,8 +464,8 @@ fn replace_directory(staging: PathBuf, destination: &Path) -> Result<()> {
             let _ = std::fs::remove_dir_all(&staging);
             return Err(error.into());
         }
-        // Still loaded on Windows until a restart: removed then, or with
-        // the next install.
+        // Still loaded on Windows until a restart: what stays is set aside
+        // for the sweep at the next start.
         let _ = discard(&old);
     } else {
         std::fs::rename(&staging, destination)?;
@@ -493,22 +495,40 @@ fn ensure_installed_here(directory: &Path) -> Result<()> {
 /// PhotoSort's own: [`sweep`] removes them.
 const REMOVING: &str = ".runtime-removing-";
 
-/// Removes PhotoSort's own `directory`: renamed aside first, which Windows
-/// refuses while a library in it is loaded, then deleted. What cannot be
-/// deleted stays aside for [`sweep`].
-fn discard(directory: &Path) -> std::io::Result<()> {
+/// What [`discard`] did with a folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Discarded {
+    /// Deleted.
+    Gone,
+    /// Out of the way, but files in it are still in use (Windows keeps
+    /// loaded libraries until PhotoSort quits): [`sweep`] deletes them at
+    /// the next start.
+    SetAside,
+}
+
+/// Removes PhotoSort's own `directory`: renamed aside first, then deleted.
+/// Windows allows the rename while a library in it is loaded but not the
+/// delete, so what cannot be deleted stays aside for [`sweep`].
+fn discard(directory: &Path) -> std::io::Result<Discarded> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_nanos());
     let aside = directory.with_file_name(format!("{REMOVING}{}-{stamp}", std::process::id()));
     std::fs::rename(directory, &aside)?;
-    let _ = std::fs::remove_dir_all(&aside);
-    Ok(())
+    Ok(match std::fs::remove_dir_all(&aside) {
+        Ok(()) => Discarded::Gone,
+        Err(error) => {
+            tracing::info!(path = %aside.display(), %error, "runtime folder in use, removed at the next start");
+            Discarded::SetAside
+        }
+    })
 }
 
-/// Removes what earlier removals in `root` left aside. Runs with the model
-/// check, before an install and before a removal.
-pub(super) fn sweep(root: &Path) {
+/// Removes what earlier removals in `root` left aside. Runs on every start,
+/// with the model check, before an install and before a removal. Nothing
+/// loads from these folders, since none is where a runtime is looked for,
+/// so at the next start they can be deleted.
+pub fn sweep(root: &Path) {
     let Ok(entries) = std::fs::read_dir(root) else {
         return;
     };
@@ -518,27 +538,34 @@ pub(super) fn sweep(root: &Path) {
             .to_str()
             .is_some_and(|name| name.starts_with(REMOVING));
         if aside && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            let _ = std::fs::remove_dir_all(entry.path());
+            match std::fs::remove_dir_all(entry.path()) {
+                Ok(()) => {
+                    tracing::info!(path = %entry.path().display(), "removed a runtime set aside earlier")
+                }
+                Err(error) => {
+                    tracing::info!(path = %entry.path().display(), %error, "runtime set aside earlier is still in use")
+                }
+            }
         }
     }
 }
 
-/// Removes an installed package. Windows refuses while its libraries are
-/// loaded, so the message asks for a restart.
-pub(super) fn remove(root: &Path, package: Package) -> Result<()> {
+/// Removes an installed package. While its libraries are loaded, its files
+/// are set aside and deleted at the next start.
+pub(super) fn remove(root: &Path, package: Package) -> Result<Discarded> {
     let info = info(package).context("This package is not available on this platform")?;
     sweep(root);
     let directory = root.join(info.directory);
-    if directory.exists() {
-        ensure_installed_here(&directory)?;
-        discard(&directory).map_err(|error| {
-            anyhow::anyhow!(
-                "{} is in use ({error}). Restart PhotoSort, then remove it again",
-                info.title
-            )
-        })?;
+    if !directory.exists() {
+        return Ok(Discarded::Gone);
     }
-    Ok(())
+    ensure_installed_here(&directory)?;
+    discard(&directory).map_err(|error| {
+        anyhow::anyhow!(
+            "{} is in use ({error}). Restart PhotoSort, then remove it again",
+            info.title
+        )
+    })
 }
 
 #[cfg(test)]
@@ -652,8 +679,9 @@ mod tests {
         std::fs::write(directory.join(MARKER), marker_text(info)).unwrap();
         assert_eq!(installed(root.path(), Package::Cpu), Some(directory));
         assert!(!outdated(root.path(), Package::Cpu));
-        remove(root.path(), Package::Cpu).unwrap();
+        assert_eq!(remove(root.path(), Package::Cpu).unwrap(), Discarded::Gone);
         assert!(installed(root.path(), Package::Cpu).is_none());
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
     }
     /// A finished download, ready to be moved into place.
     fn staged(root: &Path, info: &Info) -> PathBuf {
@@ -714,7 +742,11 @@ mod tests {
         std::fs::create_dir_all(&locked).unwrap();
         std::fs::write(locked.join("onnxruntime.dll"), b"in use").unwrap();
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).unwrap();
-        remove(root.path(), Package::Cpu).unwrap();
+        // Reported, so the user knows it goes at the next start.
+        assert_eq!(
+            remove(root.path(), Package::Cpu).unwrap(),
+            Discarded::SetAside
+        );
         // Out of the way at once, the rest set aside under PhotoSort's name.
         assert!(!directory.exists());
         let aside: Vec<PathBuf> = std::fs::read_dir(root.path())
@@ -729,7 +761,7 @@ mod tests {
             })
             .collect();
         assert_eq!(aside.len(), 1);
-        // A new install goes ahead, and the next run removes what was left.
+        // A new install goes ahead, and the next start removes what was left.
         replace_directory(staged(root.path(), info), &directory).unwrap();
         assert_eq!(installed(root.path(), Package::Cpu), Some(directory));
         std::fs::set_permissions(aside[0].join("lib"), std::fs::Permissions::from_mode(0o700))

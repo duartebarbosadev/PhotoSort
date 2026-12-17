@@ -199,8 +199,15 @@ impl Worker {
                                     })
                                 }
                                 Work::RemoveRuntime(package) => {
-                                    runtime::remove(root, package)?;
-                                    Some("Removed · restart PhotoSort to release the files in use".into())
+                                    let name = match package {
+                                        runtime::Package::Cpu => "the AI runtime",
+                                        runtime::Package::Cuda => "NVIDIA GPU support",
+                                    };
+                                    // Still loaded: Windows deletes the files only once PhotoSort quits.
+                                    Some(match runtime::remove(root, package)? {
+                                        runtime::Discarded::Gone => format!("Removed {name}"),
+                                        runtime::Discarded::SetAside => format!("Restart PhotoSort to finish removing {name}"),
+                                    })
                                 }
                                 Work::Download(id) => {
                                     let installed = download::run(id.asset(), root, &cancelled, &progress)?;
