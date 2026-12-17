@@ -1013,9 +1013,10 @@ fn model_status(ui: &mut egui::Ui, state: &model_assets::State, retry: bool) {
                 .truncate(),
             );
         }
-        _ => {
+        _ if !state.message.is_empty() => {
             ui.add(egui::Label::new(RichText::new(&state.message).small().color(MUTED)).truncate());
         }
+        _ => {}
     }
 }
 /// "80 MB" or "3.0 GB".

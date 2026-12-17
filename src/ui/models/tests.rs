@@ -216,7 +216,6 @@ fn the_model_panel_and_its_cards_stay_put_while_the_check_runs() {
     // A paused analysis: once checked, the panel says it can go on.
     pending_recovery(&mut app);
     let mut checked = verified_setup();
-    checked.message = "Model check complete".into();
     // Listed with the runtime, where GPU support is offered at all.
     Arc::make_mut(checked.snapshot.as_mut().unwrap()).cuda = Some("runtime-cuda".into());
     let checking = |snapshot| model_assets::State {

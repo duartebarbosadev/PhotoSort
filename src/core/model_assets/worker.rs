@@ -220,7 +220,8 @@ impl Worker {
                         // What a failed or cancelled download kept changes its
                         // card, and so do the steps of Download all that finished.
                         let downloads = matches!(request.work, Work::Download(_) | Work::All(_));
-                        let mut completion = "Model check complete".to_owned();
+                        // Only an outcome worth saying; a plain check says nothing.
+                        let mut completion = String::new();
                         // Download all: how many of its steps finished.
                         let mut finished = None;
                         let changed = (|| -> Result<()> {
