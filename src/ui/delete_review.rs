@@ -2087,6 +2087,57 @@ mod tests {
         );
     }
     #[test]
+    fn a_narrow_portrait_photos_button_stays_inside_its_card() {
+        use egui_kittest::{Harness, kittest::Queryable};
+        let mut app = PhotoSortApp::with_runtime(Runtime::new(|| {}), None);
+        app.media = super::tests::app().media;
+        app.index = app
+            .media
+            .iter()
+            .enumerate()
+            .map(|(i, m)| (m.id, i))
+            .collect();
+        // A dark photo five times taller than wide, nobody has decided yet:
+        // its card has no title, so its button sits over the photo.
+        app.delete_review
+            .replace(vec![entry(3, None, Category::Dark)]);
+        app.metadata.insert(
+            MediaId(3),
+            Metadata {
+                width: 600,
+                height: 3000,
+                ..Default::default()
+            },
+        );
+        // At the smallest photo size.
+        app.preferences.photo_size = *crate::core::preferences::PHOTO_SIZES.start();
+        app.view_data_ready.insert(Step::EasyDelete);
+        app.set_step(Step::EasyDelete);
+        app.refilter();
+        app.review = false;
+        let entry = app.delete_review.entry(MediaId(3)).unwrap().clone();
+        let (label, _) = app.delete_card(&entry).undo.expect("a button to accept it");
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1200.0, 900.0))
+            .with_accessibility_check(false)
+            .with_context_setup(theme_install)
+            .build_ui_state(
+                |ui, app: &mut PhotoSortApp| {
+                    egui::CentralPanel::default().show(ui, |ui| app.library(ui));
+                },
+                app,
+            );
+        harness.run_steps(3);
+        let card = harness.get_by_label("/3.jpg").rect();
+        let button = harness.get_by_label(&label).rect();
+        // Wider than the photo, the button reaches past it, but stays on
+        // the card.
+        assert!(
+            card.expand(0.5).contains_rect(button),
+            "{card:?} {button:?}"
+        );
+    }
+    #[test]
     fn saved_groups_other_than_one_tab_open_on_all_and_tabs_select_one_group() {
         let mut app = app();
         let several: HashSet<_> = [Category::Exact, Category::Dark].into_iter().collect();
