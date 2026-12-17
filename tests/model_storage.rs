@@ -108,7 +108,10 @@ fn worker_removes_only_selected_copy_and_publishes_fallback_or_missing_state() {
         }
         let mut worker = Worker::new(roots, Arc::new(|| {}));
         worker.start(Work::Inspect).unwrap();
-        let before = wait(&worker).snapshot.unwrap();
+        let checked = wait(&worker);
+        // A check with nothing to report says nothing.
+        assert_eq!(checked.message, "");
+        let before = checked.snapshot.unwrap();
         let row = before
             .rows
             .iter()
