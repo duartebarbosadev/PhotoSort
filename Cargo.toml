@@ -51,7 +51,8 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 tokio = { version = "1", features = ["rt", "time", "macros"] }
 jiff = "1.1"
 # "links" lets open_url reach the browser; without it every link click does nothing.
-eframe = { version = "0.38.0", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland", "accesskit", "links"] }
+# "clipboard" lets copy_text and text fields reach the system clipboard; without it they only copy within the app.
+eframe = { version = "0.38.0", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland", "accesskit", "links", "clipboard"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "tiff", "webp", "bmp", "gif"] }
 # MIT. Reads MP4/MOV headers for video duration, frame rate and codec.
 mp4 = "0.14"
