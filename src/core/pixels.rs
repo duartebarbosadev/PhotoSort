@@ -112,6 +112,79 @@ pub fn detail(gray: &GrayImage, rect: [u32; 4], cancelled: &impl Fn() -> bool) -
         gradients: weighted(4),
     })
 }
+/// How steep the photo's crispest edges are for their contrast (0 to 1): the
+/// mean, over its 200 steepest edges, of the largest one-pixel step divided
+/// by the brightness range within 3 pixels. A focused edge changes in about
+/// one pixel whatever its contrast, so this stays high on smooth skies and
+/// night scenes that have little texture. Edges must span 24 levels; with
+/// fewer than 20 of those, 0, since heavy blur flattens edges below that.
+pub fn edge_steepness(gray: &GrayImage, cancelled: &impl Fn() -> bool) -> Option<f64> {
+    const CONTRAST: u8 = 24;
+    const MIN_EDGES: usize = 20;
+    const EDGES: usize = 200;
+    let (width, height) = (gray.width() as usize, gray.height() as usize);
+    let pixels = gray.as_raw();
+    let at = |x: usize, y: usize| pixels[y * width + x];
+    let mut step = vec![0u8; width * height];
+    for y in 0..height {
+        if cancelled() {
+            return None;
+        }
+        for x in 0..width {
+            let here = at(x, y);
+            let right = if x + 1 < width {
+                at(x + 1, y).abs_diff(here)
+            } else {
+                0
+            };
+            let down = if y + 1 < height {
+                at(x, y + 1).abs_diff(here)
+            } else {
+                0
+            };
+            step[y * width + x] = right.max(down);
+        }
+    }
+    // Brightness range over a 7x7 window, as a row pass then a column pass.
+    let window = |n: usize, i: usize| i.saturating_sub(3)..(i + 4).min(n);
+    let mut row_range = vec![(0u8, 0u8); width * height];
+    for y in 0..height {
+        for x in 0..width {
+            row_range[y * width + x] = window(width, x)
+                .map(|i| at(i, y))
+                .fold((u8::MAX, 0), |(lo, hi), v| (lo.min(v), hi.max(v)));
+        }
+    }
+    let mut steepness = Vec::new();
+    for y in 0..height {
+        if cancelled() {
+            return None;
+        }
+        for x in 0..width {
+            let here = step[y * width + x];
+            let peak = here > 0
+                && (y.saturating_sub(1)..(y + 2).min(height)).all(|j| {
+                    (x.saturating_sub(1)..(x + 2).min(width)).all(|i| step[j * width + i] <= here)
+                });
+            if !peak {
+                continue;
+            }
+            let (lo, hi) = window(height, y)
+                .map(|j| row_range[j * width + x])
+                .fold((u8::MAX, 0), |(lo, hi), (l, h)| (lo.min(l), hi.max(h)));
+            let range = hi - lo;
+            if range >= CONTRAST {
+                steepness.push(f64::from(here) / f64::from(range));
+            }
+        }
+    }
+    if steepness.len() < MIN_EDGES {
+        return Some(0.);
+    }
+    let top = steepness.len().min(EDGES);
+    steepness.select_nth_unstable_by(top - 1, |a, b| b.total_cmp(a));
+    Some(steepness[..top].iter().sum::<f64>() / top as f64)
+}
 fn area_weights(source: u32, target: u32) -> Vec<Vec<(u32, f32)>> {
     let scale = 1. / (f64::from(target) / f64::from(source));
     (0..target)
