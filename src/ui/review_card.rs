@@ -1296,7 +1296,22 @@ impl PhotoSortApp {
         if !layout.header
             && let (Some((label, hover)), Some(last)) = (&card.undo, last)
         {
-            let at = last.right_bottom() - egui::vec2(S1 + 2.0, S1 + 2.0);
+            // A portrait photo can be narrower than the link: it then
+            // reaches past the photo's left edge, but never past the card's.
+            let width = link_padding(LinkStyle::OverPhoto, card.filled).1.x
+                + undo_text(
+                    &painter,
+                    link_icon,
+                    label,
+                    LinkStyle::OverPhoto,
+                    card.filled,
+                )
+                .size()
+                .x;
+            let right = (last.right() - S1 - 2.0)
+                .max(inner.left() + width)
+                .min(inner.right());
+            let at = egui::pos2(right, last.bottom() - S1 - 2.0);
             if undo_link(
                 ui,
                 &painter,
@@ -1506,6 +1521,15 @@ fn undo_text(
     )
 }
 
+/// A link's padding before its text, and all it adds to the text's size.
+fn link_padding(style: LinkStyle, filled: bool) -> (Vec2, Vec2) {
+    if style == LinkStyle::OverPhoto || filled {
+        (egui::vec2(8.0, 3.0), egui::vec2(16.0, 6.0))
+    } else {
+        (egui::vec2(4.0, 2.0), egui::vec2(8.0, 4.0))
+    }
+}
+
 /// The link that puts a card back to its suggestion, anchored at `at`, or,
 /// `filled`, the button that accepts it on a card nobody has decided yet.
 /// Returns its rect and whether it was clicked.
@@ -1523,12 +1547,8 @@ fn undo_link(
 ) -> (egui::Rect, bool) {
     let text = undo_text(painter, icon, label, style, filled);
     let over_photo = style == LinkStyle::OverPhoto;
-    let (pad, size) = if over_photo || filled {
-        (egui::vec2(8.0, 3.0), text.size() + egui::vec2(16.0, 6.0))
-    } else {
-        (egui::vec2(4.0, 2.0), text.size() + egui::vec2(8.0, 4.0))
-    };
-    let link = align.anchor_size(at, size);
+    let (pad, around) = link_padding(style, filled);
+    let link = align.anchor_size(at, text.size() + around);
     let mut response = ui
         .interact(link, ui.scope_id().with("undo"), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
