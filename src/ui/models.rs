@@ -544,6 +544,7 @@ impl PhotoSortApp {
         });
         let card = Card {
             title: asset.title,
+            model: Some(asset.model),
             page: asset.page,
             about: asset.about,
             meta: format!("{:.1} MB · {}", asset.bytes as f64 / 1e6, asset.license),
@@ -743,6 +744,7 @@ impl PhotoSortApp {
         let missing = snapshot.runtime.is_none();
         let card = Card {
             title: cpu.map_or("ONNX Runtime", |info| info.title),
+            model: None,
             page: cpu.map_or("https://onnxruntime.ai", |info| info.page),
             about: "Runs the AI models on this computer. Every AI step needs it.",
             meta: match cpu {
@@ -797,6 +799,7 @@ impl PhotoSortApp {
         }
         let card = Card {
             title: "NVIDIA GPU support",
+            model: None,
             page: cuda.page,
             about: "Runs the AI steps on the graphics card.",
             meta: format!(
@@ -850,6 +853,8 @@ impl PhotoSortApp {
 /// What one card in the model panel shows.
 struct Card<'a> {
     title: &'a str,
+    /// The model's own name, beside the title, which says what it does.
+    model: Option<&'a str>,
     page: &'a str,
     about: &'a str,
     /// Size, publisher and licence.
@@ -864,7 +869,7 @@ struct Card<'a> {
     action: Option<(String, Option<&'a str>, bool)>,
 }
 
-/// A card: title with its Source link, the status and its one action on the
+/// A card: title and model name with its Source link, the status and its one action on the
 /// right, what it does, size and licence, and Details underneath. True when
 /// its action was pressed.
 fn asset_card(ui: &mut egui::Ui, card: Card, details: impl FnOnce(&mut egui::Ui)) -> bool {
@@ -879,12 +884,40 @@ fn asset_card(ui: &mut egui::Ui, card: Card, details: impl FnOnce(&mut egui::Ui)
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.label(RichText::new(card.title).font(semibold(13.0)));
+                let source = format!("Source {}", icon::ARROW_SQUARE_OUT);
+                if let Some(model) = card.model {
+                    // The name gets the room the Source link, status and
+                    // action leave, and is cut short only in a narrow window.
+                    let width = |text: &str, font| {
+                        ui.painter()
+                            .layout_no_wrap(text.to_owned(), font, INK)
+                            .size()
+                            .x
+                    };
+                    let gap = ui.spacing().item_spacing.x;
+                    let reserved = width(&source, egui::TextStyle::Small.resolve(ui.style()))
+                        + gap
+                        + card.pill.as_ref().map_or(0.0, |(text, ..)| {
+                            width(text, medium(11.0)) + 2.0 * PILL_PADDING.x + gap
+                        })
+                        + card.action.as_ref().map_or(0.0, |(label, ..)| {
+                            width(label, medium(12.0)) + 2.0 * ui.spacing().button_padding.x + gap
+                        });
+                    let room = (ui.available_width() - reserved).max(0.0);
+                    ui.scope(|ui| {
+                        ui.set_max_width(room);
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(model)
+                                    .font(egui::FontId::proportional(13.0))
+                                    .color(MUTED),
+                            )
+                            .truncate(),
+                        );
+                    });
+                }
                 // The upstream page; it opens in the browser only when clicked.
-                let link = hover_within(
-                    ui.link(RichText::new(format!("Source {}", icon::ARROW_SQUARE_OUT)).small()),
-                    bounds,
-                    card.page,
-                );
+                let link = hover_within(ui.link(RichText::new(source).small()), bounds, card.page);
                 let name = format!("Source page for {}", card.title);
                 link.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, &name));
                 if link.clicked() {
@@ -1110,17 +1143,18 @@ fn hover_within(
     response
 }
 
+/// Room around a status pill's text, on each side.
+const PILL_PADDING: egui::Vec2 = egui::vec2(8.0, 3.0);
 /// A small status label on a tinted pill.
 fn status_pill(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Response {
     let galley = ui
         .painter()
         .layout_no_wrap(text.to_owned(), medium(11.0), color);
-    let size = galley.size() + egui::vec2(16.0, 6.0);
+    let size = galley.size() + 2.0 * PILL_PADDING;
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     ui.painter()
         .rect_filled(rect, size.y / 2.0, color.gamma_multiply(0.16));
-    ui.painter()
-        .galley(rect.min + egui::vec2(8.0, 3.0), galley, color);
+    ui.painter().galley(rect.min + PILL_PADDING, galley, color);
     let label = text.to_owned();
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
     response
