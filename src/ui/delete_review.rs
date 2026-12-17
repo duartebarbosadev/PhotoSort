@@ -2336,6 +2336,98 @@ mod tests {
         );
     }
     #[test]
+    fn resizing_the_panel_keeps_the_selected_card_where_it_was() {
+        use egui_kittest::{Harness, kittest::Queryable};
+        let mut app = PhotoSortApp::with_runtime(Runtime::new(|| {}), None);
+        app.media = (1..=80)
+            .map(|n| Media {
+                id: MediaId(n),
+                path: format!("/{n}.jpg").into(),
+                kind: MediaKind::Photo,
+                fingerprint: Fingerprint::default(),
+            })
+            .collect();
+        app.index = app
+            .media
+            .iter()
+            .enumerate()
+            .map(|(i, m)| (m.id, i))
+            .collect();
+        app.delete_review.replace(
+            (0..40)
+                .map(|i| entry(2 * i + 1, Some(2 * i + 2), Category::Near))
+                .collect(),
+        );
+        app.view_data_ready.insert(Step::EasyDelete);
+        app.set_step(Step::EasyDelete);
+        app.refilter();
+        app.review = false;
+        // A card halfway down a grid that scrolls, open in the panel.
+        app.delete_card_event(MediaId(41), CardEvent::Select(0));
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1200.0, 900.0))
+            .with_accessibility_check(false)
+            .with_context_setup(theme_install)
+            .build_ui_state(
+                |ui, app: &mut PhotoSortApp| {
+                    egui::CentralPanel::default().show(ui, |ui| app.library(ui));
+                },
+                app,
+            );
+        harness.run_steps(3);
+        // Scrolled to the middle of the view.
+        harness.hover_at(egui::pos2(100.0, 450.0));
+        harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -300.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+            source: egui::MouseWheelSource::Wheel,
+        });
+        harness.run_steps(30);
+        let card = "Sharper kept: /41.jpg and /42.jpg";
+        let before = harness.get_by_label(card).rect();
+        assert!(before.center().y < 600.0, "{before:?}");
+        // The panel's left edge, right of the grid's cards, is where the
+        // pointer turns into the resize arrows.
+        let mut edge = None;
+        for x in before.right() as u32..1200 {
+            let at = egui::pos2(x as f32, 450.0);
+            harness.hover_at(at);
+            harness.step();
+            if harness.output().platform_output.cursor_icon == egui::CursorIcon::ResizeHorizontal {
+                edge = Some(at);
+                break;
+            }
+        }
+        let edge = edge.expect("the panel has a resize edge");
+        // Dragged narrower, the panel leaves the grid room for more cards a
+        // row, so every card below the first row moves up the grid.
+        let to = edge + egui::vec2(150.0, 0.0);
+        harness.drag_at(edge);
+        harness.step();
+        harness.hover_at(to);
+        harness.step();
+        harness.drop_at(to);
+        harness.run_steps(3);
+        harness.hover_at(to);
+        harness.step();
+        assert_eq!(
+            harness.output().platform_output.cursor_icon,
+            egui::CursorIcon::ResizeHorizontal,
+            "the panel's edge followed the drag"
+        );
+        // The card is still in view, where it was.
+        let after = harness
+            .query_by_label(card)
+            .expect("the selected card is still in view")
+            .rect();
+        assert!(
+            (after.top() - before.top()).abs() < 1.0,
+            "{before:?} {after:?}"
+        );
+    }
+    #[test]
     fn easy_delete_opens_with_nothing_selected_and_no_card_outlined() {
         let mut app = PhotoSortApp::with_runtime(Runtime::new(|| {}), None);
         app.media = super::tests::app().media;
