@@ -38,20 +38,34 @@ pub fn reflect101(mut i: isize, n: usize) -> usize {
     }
     i as usize
 }
+/// Fine detail in one rectangle, from its first and second differences.
+pub struct Detail {
+    /// Variance of the Laplacian: how sharp the rectangle is.
+    pub laplacian: f64,
+    /// Variance of the second difference along rows, columns and the two
+    /// diagonals, the diagonals halved for their longer step. Motion blur
+    /// leaves the direction it moved in far below the others.
+    pub directions: [f64; 4],
+    /// Variance of the first difference in the same directions, weighted the
+    /// same way. A smear still changes slowly where nothing sharp is left.
+    pub gradients: [f64; 4],
+}
 /// Rectangles are isolated images, as in numpy array_split followed by Laplacian.
 /// Accumulate integer stencil responses directly, without a floating image allocation.
-pub fn laplacian_variance(
-    gray: &GrayImage,
-    rect: [u32; 4],
-    cancelled: &impl Fn() -> bool,
-) -> Option<f64> {
+pub fn detail(gray: &GrayImage, rect: [u32; 4], cancelled: &impl Fn() -> bool) -> Option<Detail> {
     let [left, top, width, height] = rect;
     if width == 0 || height == 0 {
-        return Some(0.);
+        return Some(Detail {
+            laplacian: 0.,
+            directions: [0.; 4],
+            gradients: [0.; 4],
+        });
     }
     assert!(left + width <= gray.width() && top + height <= gray.height());
     let at = |x: usize, y: usize| f64::from(gray.get_pixel(left + x as u32, top + y as u32)[0]);
     let (mut sum, mut squares) = (0., 0.);
+    // Second differences, then first differences, per direction.
+    let (mut sums, mut direction_squares) = ([0f64; 8], [0f64; 8]);
     for y in 0..height as usize {
         if cancelled() {
             return None;
@@ -61,13 +75,42 @@ pub fn laplacian_variance(
         for x in 0..width as usize {
             let a = reflect101(x as isize - 1, width as usize);
             let b = reflect101(x as isize + 1, width as usize);
-            let value = at(a, y) + at(b, y) + at(x, up) + at(x, down) - 4. * at(x, y);
+            let here = at(x, y);
+            let row = at(a, y) + at(b, y) - 2. * here;
+            let column = at(x, up) + at(x, down) - 2. * here;
+            // Whole numbers, so the sum is exact.
+            let value = row + column;
             sum += value;
             squares += value * value;
+            let differences = [
+                row,
+                column,
+                at(a, up) + at(b, down) - 2. * here,
+                at(b, up) + at(a, down) - 2. * here,
+                at(b, y) - here,
+                at(x, down) - here,
+                at(b, down) - here,
+                at(a, down) - here,
+            ];
+            for (i, d) in differences.into_iter().enumerate() {
+                sums[i] += d;
+                direction_squares[i] += d * d;
+            }
         }
     }
     let count = f64::from(width) * f64::from(height);
-    Some((squares / count - (sum / count).powi(2)).max(0.))
+    let variance = |sum: f64, squares: f64| (squares / count - (sum / count).powi(2)).max(0.);
+    let weighted = |first: usize| {
+        std::array::from_fn(|i| {
+            let weight = if i < 2 { 1. } else { 0.5 };
+            weight * variance(sums[first + i], direction_squares[first + i])
+        })
+    };
+    Some(Detail {
+        laplacian: variance(sum, squares),
+        directions: weighted(0),
+        gradients: weighted(4),
+    })
 }
 fn area_weights(source: u32, target: u32) -> Vec<Vec<(u32, f32)>> {
     let scale = 1. / (f64::from(target) / f64::from(source));

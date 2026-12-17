@@ -294,6 +294,62 @@ fn issue_precedence_is_dark_then_blur_then_bright() {
     );
     assert_eq!(white.issues, vec!["Overexposed"]);
 }
+/// Patches of random tone with crisp edges in both directions.
+fn patches(x: u32, y: u32) -> u8 {
+    let mut h = (x / 16).wrapping_mul(374_761_393) ^ (y / 16).wrapping_mul(668_265_263);
+    h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
+    (h >> 24) as u8
+}
+/// The patches smeared sideways over 15 pixels, as by a shaking camera.
+fn streaked(x: u32, y: u32) -> u8 {
+    ((0..15).map(|k| u32::from(patches(x + k, y))).sum::<u32>() / 15) as u8
+}
+#[test]
+fn a_shaken_photo_is_blurry_even_though_its_streaks_are_sharp() {
+    let sharp = analyze_gray(patches, Thresholds::default());
+    assert!(sharp.issues.is_empty());
+    let shaken = analyze_gray(streaked, Thresholds::default());
+    // Edges along the motion keep the Laplacian well above the blur line.
+    assert!(shaken.sharpness > 1000.);
+    assert_eq!(shaken.issues, vec!["Motion blurred"]);
+    let rows = delete_review::from_analysis(
+        &[media(1)],
+        &HashMap::from([(id(1), shaken)]),
+        &HashMap::new(),
+        &[],
+        &[],
+    );
+    assert_eq!(rows[0].category, Category::Blur);
+    assert!(rows[0].reason.contains("across it"));
+}
+#[test]
+fn a_panned_subject_or_shallow_focus_is_not_called_shaken() {
+    let subject = |x: u32, y: u32| (200..440).contains(&x) && (160..320).contains(&y);
+    // A sharp subject in front of a background streaked by panning.
+    let panned = analyze_gray(
+        |x, y| {
+            if subject(x, y) {
+                patches(x, y)
+            } else {
+                streaked(x, y)
+            }
+        },
+        Thresholds::default(),
+    );
+    assert!(panned.issues.is_empty());
+    // A sharp subject in front of a smooth, out-of-focus background.
+    let shallow = analyze_gray(
+        |x, y| {
+            if subject(x, y) {
+                patches(x, y)
+            } else {
+                (x / 8) as u8
+            }
+        },
+        Thresholds::default(),
+    );
+    assert!(shallow.issues.is_empty());
+}
 
 mod eyes_closed {
     use super::*;

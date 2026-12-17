@@ -440,7 +440,7 @@ pub fn from_analysis(
         if let Some(issue) = a.issues.first() {
             let category = match issue.as_str() {
                 "Very dark" => Category::Dark,
-                "Possibly soft" => Category::Blur,
+                "Possibly soft" | "Motion blurred" => Category::Blur,
                 "Overexposed" => Category::Bright,
                 _ => continue,
             };
@@ -452,10 +452,16 @@ pub fn from_analysis(
                 keep_why: String::new(),
                 eyes: Vec::new(),
                 extra: Vec::new(),
-                reason: format!(
-                    "{issue}: sharpness {:.1}, brightness {:.1}/255. PhotoSort suggests moving it {TO_TRASH}.",
-                    a.sharpness, a.brightness
-                ),
+                reason: match a.shake.filter(|_| issue == "Motion blurred") {
+                    Some(shake) => format!(
+                        "{issue}: sharpness {:.1} along the blur but {:.1} across it, brightness {:.1}/255. PhotoSort suggests moving it {TO_TRASH}.",
+                        a.sharpness, shake.sharpness, a.brightness
+                    ),
+                    None => format!(
+                        "{issue}: sharpness {:.1}, brightness {:.1}/255. PhotoSort suggests moving it {TO_TRASH}.",
+                        a.sharpness, a.brightness
+                    ),
+                },
             });
         }
     }
@@ -618,7 +624,10 @@ fn eyes_entries(
     let issue = |id: &MediaId| {
         analysis.get(id).is_none_or(|a| {
             a.issues.first().is_some_and(|i| {
-                matches!(i.as_str(), "Very dark" | "Possibly soft" | "Overexposed")
+                matches!(
+                    i.as_str(),
+                    "Very dark" | "Possibly soft" | "Motion blurred" | "Overexposed"
+                )
             })
         })
     };

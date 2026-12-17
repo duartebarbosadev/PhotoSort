@@ -12,12 +12,49 @@ pub struct Analysis {
     /// (`persons::count`); `None` until Pick Best's analysis looked.
     #[serde(default)]
     pub people: Option<usize>,
+    /// Camera shake evidence; `None` when the photo was not measured or is
+    /// too small to tell directions apart.
+    pub shake: Option<Shake>,
     pub brightness: f64,
     pub black_fraction: f64,
     pub score: f64,
     pub hash: u64,
     pub color: [f32; 3],
     pub issues: Vec<String>,
+}
+/// Motion blur keeps edges crisp along the way the camera moved, so the
+/// Laplacian alone can call a shaken photo sharp. This compares directions.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Shake {
+    /// The whole photo's fine detail in its weakest direction, as a share of
+    /// its strongest (0 to 1). Shake leaves almost nothing across the motion.
+    pub balance: f64,
+    /// The sharpest area's sharpness in its weakest direction, on the scale
+    /// of `Analysis::sharpness`. A panned subject stays sharp across the
+    /// motion even when the streaked background behind it does not.
+    pub sharpness: f64,
+    /// How spread out the change is in that weakest direction (0 to 1): above
+    /// one half for a smear, about a quarter for sharp edges and grain, and 0
+    /// when nothing changes that way at all, as along a clean straight edge.
+    pub spread: f64,
+}
+/// Scales a weakest-direction variance to the Laplacian's: the median ratio
+/// on even detail is 2.6 to 3.0 across 2,265 real photos.
+const SHAKE_SCALE: f64 = 2.8;
+/// Shaken photos measured below 0.035; sharp photos of stairs, stripes and
+/// panned cars from 0.011 up, so `sharpness` decides between those.
+const SHAKE_BALANCE: f64 = 0.05;
+/// Of the blur threshold: shaken photos measured 10 to 15, the sharpest
+/// panned car 42, at the default of 100.
+const SHAKE_SHARPNESS: f64 = 0.35;
+/// Shaken photos measured 0.57 and 0.75; even grain is near 0.25.
+const SHAKE_SPREAD: f64 = 0.5;
+impl Shake {
+    fn shaken(&self, blur: f64) -> bool {
+        self.balance < SHAKE_BALANCE
+            && self.sharpness < blur * SHAKE_SHARPNESS
+            && self.spread > SHAKE_SPREAD
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -62,6 +99,8 @@ impl Analysis {
             }
         } else if self.sharpness < thresholds.blur {
             self.issues.push("Possibly soft".into());
+        } else if self.shake.is_some_and(|s| s.shaken(thresholds.blur)) {
+            self.issues.push("Motion blurred".into());
         } else if self.brightness > thresholds.bright {
             self.issues.push("Overexposed".into());
         }
@@ -102,7 +141,7 @@ pub fn analyze_cancellable(
     let rgb = measurement_frame(asset, &cancelled)?;
     let whole_gray = pixels::gray(&rgb, &cancelled)?;
     let quality_sharpness =
-        pixels::laplacian_variance(&whole_gray, [0, 0, rgb.width(), rgb.height()], &cancelled)?;
+        pixels::detail(&whole_gray, [0, 0, rgb.width(), rgb.height()], &cancelled)?.laplacian;
     let (w, h) = detection_size(rgb.width(), rgb.height());
     let resized;
     let detection = if (w, h) == rgb.dimensions() {
@@ -121,15 +160,15 @@ pub fn analyze_cancellable(
     let count = gray.len().max(1) as f64;
     let brightness = gray.as_raw().iter().map(|v| f64::from(*v)).sum::<f64>() / count;
     let black_fraction = gray.as_raw().iter().filter(|v| **v <= 10).count() as f64 / count;
-    let mut peak = 0f64;
+    let mut tiles = Vec::with_capacity(16);
     if w < 4 || h < 4 {
-        peak = pixels::laplacian_variance(gray, [0, 0, w, h], &cancelled)?;
+        tiles.push(pixels::detail(gray, [0, 0, w, h], &cancelled)?);
     } else {
         let split = |n: u32, i: u32| i * (n / 4) + i.min(n % 4);
         for y in 0..4 {
             for x in 0..4 {
                 let (left, top) = (split(w, x), split(h, y));
-                peak = peak.max(pixels::laplacian_variance(
+                tiles.push(pixels::detail(
                     gray,
                     [left, top, split(w, x + 1) - left, split(h, y + 1) - top],
                     &cancelled,
@@ -137,6 +176,35 @@ pub fn analyze_cancellable(
             }
         }
     }
+    let peak = tiles.iter().map(|t| t.laplacian).fold(0f64, f64::max);
+    let weakest = |d: &[f64; 4]| d.iter().copied().fold(f64::INFINITY, f64::min);
+    let (mut totals, mut gradients) = ([0f64; 4], [0f64; 4]);
+    for tile in &tiles {
+        for i in 0..4 {
+            totals[i] += tile.directions[i];
+            gradients[i] += tile.gradients[i];
+        }
+    }
+    let strongest = totals.iter().copied().fold(0f64, f64::max);
+    let weak = (0..4).fold(0, |k, i| if totals[i] < totals[k] { i } else { k });
+    // A second difference needs three pixels each way in every tile.
+    let shake = (w >= 12 && h >= 12).then(|| Shake {
+        // A photo with no detail at all is not shaken; `sharpness` judges it.
+        balance: if strongest > 0. {
+            weakest(&totals) / strongest
+        } else {
+            1.
+        },
+        sharpness: tiles
+            .iter()
+            .map(|t| SHAKE_SCALE * weakest(&t.directions))
+            .fold(0f64, f64::max),
+        spread: if gradients[weak] > 0. {
+            gradients[weak] / (gradients[weak] + totals[weak])
+        } else {
+            0.
+        },
+    });
     let small = image::imageops::resize(gray, 9, 8, FilterType::Triangle);
     let mut hash = 0;
     for y in 0..8 {
@@ -164,6 +232,7 @@ pub fn analyze_cancellable(
     let mut result = Analysis {
         sharpness: peak,
         quality_sharpness: Some(quality_sharpness),
+        shake,
         brightness,
         black_fraction,
         score: (peak.ln_1p() / 10.).min(1.) * 80. + exposure * 20.,
@@ -248,7 +317,9 @@ pub fn best_per_group(
 pub fn quality_sharpness(asset: &Asset) -> f64 {
     let rgb = measurement_frame(asset, &|| false).unwrap();
     let gray = super::pixels::gray(&rgb, &|| false).unwrap();
-    super::pixels::laplacian_variance(&gray, [0, 0, rgb.width(), rgb.height()], &|| false).unwrap()
+    super::pixels::detail(&gray, [0, 0, rgb.width(), rgb.height()], &|| false)
+        .unwrap()
+        .laplacian
 }
 
 /// Threshold-independent evidence. Review choices and AI-dependent scores are
@@ -277,6 +348,12 @@ impl Measurements {
             && a.sharpness >= 0.0
             && a.quality_sharpness
                 .is_some_and(|v| v.is_finite() && v >= 0.0)
+            && a.shake.is_none_or(|s| {
+                (0.0..=1.0).contains(&s.balance)
+                    && (0.0..=1.0).contains(&s.spread)
+                    && s.sharpness.is_finite()
+                    && s.sharpness >= 0.0
+            })
             && (0.0..=255.0).contains(&a.brightness)
             && (0.0..=1.0).contains(&a.black_fraction)
             && a.score.is_finite()
