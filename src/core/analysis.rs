@@ -15,6 +15,9 @@ pub struct Analysis {
     /// Camera shake evidence; `None` when the photo was not measured or is
     /// too small to tell directions apart.
     pub shake: Option<Shake>,
+    /// How steep the sharpest edges are for their contrast (0 to 1,
+    /// `pixels::edge_steepness`); `None` when the photo was not measured.
+    pub edge_steepness: Option<f64>,
     pub brightness: f64,
     pub black_fraction: f64,
     pub score: f64,
@@ -49,6 +52,11 @@ const SHAKE_BALANCE: f64 = 0.05;
 const SHAKE_SHARPNESS: f64 = 0.35;
 /// Shaken photos measured 0.57 and 0.75; even grain is near 0.25.
 const SHAKE_SPREAD: f64 = 0.5;
+/// Low texture, not blur, keeps smooth skies and dusk scenes under the blur
+/// threshold, so those are called soft only when their edges are soft too.
+/// In-focus landscapes and night scenes measured 0.575 to 0.78; frames
+/// blurred by one pixel 0.44 (median) and 0.61 (99th percentile).
+const SOFT_EDGES: f64 = 0.55;
 impl Shake {
     fn shaken(&self, blur: f64) -> bool {
         self.balance < SHAKE_BALANCE
@@ -97,7 +105,9 @@ impl Analysis {
             if self.black_fraction >= 0.98 {
                 self.issues.push("Very dark".into());
             }
-        } else if self.sharpness < thresholds.blur {
+        } else if self.sharpness < thresholds.blur
+            && self.edge_steepness.is_none_or(|e| e < SOFT_EDGES)
+        {
             self.issues.push("Possibly soft".into());
         } else if self.shake.is_some_and(|s| s.shaken(thresholds.blur)) {
             self.issues.push("Motion blurred".into());
@@ -205,6 +215,7 @@ pub fn analyze_cancellable(
             0.
         },
     });
+    let edge_steepness = pixels::edge_steepness(gray, &cancelled)?;
     let small = image::imageops::resize(gray, 9, 8, FilterType::Triangle);
     let mut hash = 0;
     for y in 0..8 {
@@ -233,6 +244,7 @@ pub fn analyze_cancellable(
         sharpness: peak,
         quality_sharpness: Some(quality_sharpness),
         shake,
+        edge_steepness: Some(edge_steepness),
         brightness,
         black_fraction,
         score: (peak.ln_1p() / 10.).min(1.) * 80. + exposure * 20.,
@@ -354,6 +366,7 @@ impl Measurements {
                     && s.sharpness.is_finite()
                     && s.sharpness >= 0.0
             })
+            && a.edge_steepness.is_none_or(|e| (0.0..=1.0).contains(&e))
             && (0.0..=255.0).contains(&a.brightness)
             && (0.0..=1.0).contains(&a.black_fraction)
             && a.score.is_finite()

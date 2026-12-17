@@ -288,8 +288,10 @@ impl Store {
     }
     pub fn measurements_key(source: &str) -> String {
         blake3::hash(
-            format!("measurements-v3-neutral1024-area640-luma-tiles-source-size-shake:{source}")
-                .as_bytes(),
+            format!(
+                "measurements-v4-neutral1024-area640-luma-tiles-source-size-shake-edges:{source}"
+            )
+            .as_bytes(),
         )
         .to_hex()
         .to_string()

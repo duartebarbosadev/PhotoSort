@@ -350,6 +350,24 @@ fn a_panned_subject_or_shallow_focus_is_not_called_shaken() {
     );
     assert!(shallow.issues.is_empty());
 }
+#[test]
+fn a_smooth_sky_over_a_crisp_horizon_is_not_soft_but_a_blurred_one_is() {
+    // Sky brightening slowly towards the top, over darker land.
+    let scene = |blur: u32| {
+        move |x: u32, y: u32| {
+            let sky = 150 + (250 - y.min(250)) / 8;
+            let land = 100 + x / 64;
+            let t = (y + blur).saturating_sub(250).min(2 * blur + 1);
+            ((sky * (2 * blur + 1 - t) + land * t) / (2 * blur + 1)) as u8
+        }
+    };
+    let crisp = analyze_gray(scene(0), Thresholds::default());
+    // Little texture keeps the Laplacian under the blur line either way.
+    assert!(crisp.sharpness < 100.);
+    assert!(crisp.issues.is_empty());
+    let blurred = analyze_gray(scene(6), Thresholds::default());
+    assert_eq!(blurred.issues, vec!["Possibly soft"]);
+}
 
 mod eyes_closed {
     use super::*;
