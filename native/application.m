@@ -89,6 +89,11 @@ bool photosort_window_place_buttons(double height, double inset) {
 
 // A double-click on the top bar does what the user chose for title bars in
 // System Settings: zoom (the default), minimise, or nothing.
+//
+// It runs after the current egui frame, from the main queue. Zooming inside
+// the frame runs the whole window animation inside winit's event handler, so
+// winit can only queue the resizes, and the window can end up showing the
+// animation's stretched snapshot instead of the frames drawn afterwards.
 void photosort_window_title_double_click(void) {
     if (![NSThread isMainThread]) return;
     NSWindow *window = [NSApp keyWindow] ?: [NSApp mainWindow];
@@ -96,10 +101,13 @@ void photosort_window_title_double_click(void) {
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     NSString *action = [defaults stringForKey:@"AppleActionOnDoubleClick"];
     if ([action isEqualToString:@"None"]) return;
-    if ([action isEqualToString:@"Minimize"] ||
-        (!action && [defaults boolForKey:@"AppleMiniaturizeOnDoubleClick"])) {
-        [window performMiniaturize:nil];
-    } else {
-        [window performZoom:nil];
-    }
+    BOOL minimize = [action isEqualToString:@"Minimize"] ||
+        (!action && [defaults boolForKey:@"AppleMiniaturizeOnDoubleClick"]);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (minimize) {
+            [window performMiniaturize:nil];
+        } else {
+            [window performZoom:nil];
+        }
+    });
 }
