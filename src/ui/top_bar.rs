@@ -110,12 +110,43 @@ pub(super) fn overflow_popover(
     ui.ctx().data_mut(|d| d.insert_temp(id, open));
 }
 
+/// Whether a drag starting now moves the window: it began inside `title`, on
+/// nothing but the bar itself or the backdrop a dialog lays over the window.
+/// A button takes only clicks, so egui gives a drag on it to what is behind,
+/// and the controls at the press have to be ruled out.
+fn drags_window(title: &egui::Response) -> bool {
+    let window = title.ctx.content_rect();
+    title.ctx.viewport(|viewport| {
+        let widgets = &viewport.prev_pass.widgets;
+        let Some(dragged) = viewport
+            .interact_widgets
+            .drag_started
+            .and_then(|id| widgets.get(id))
+        else {
+            return false;
+        };
+        let background = |widget: &egui::WidgetRect| {
+            widget.id == title.id || widget.interact_rect.contains_rect(window)
+        };
+        background(dragged)
+            && viewport.input.pointer.press_origin().is_some_and(|origin| {
+                title.interact_rect.contains(origin)
+                    && widgets.get_layer(dragged.layer_id).all(|widget| {
+                        !widget.sense.interactive()
+                            || !widget.interact_rect.contains(origin)
+                            || background(widget)
+                    })
+            })
+    })
+}
+
 /// Makes `rect` work as the window's title bar: dragging it moves the
 /// window, and a double-click maximises or restores it (on macOS, what
-/// System Settings sets for title bars). Widgets added after it stay usable.
+/// System Settings sets for title bars). Widgets added after it stay usable,
+/// and a drag that starts on one of them leaves the window where it is.
 fn title_bar(ui: &mut egui::Ui, rect: egui::Rect, id: &str) {
     let title = ui.interact(rect, egui::Id::unique(id), Sense::click_and_drag());
-    if title.drag_started() {
+    if drags_window(&title) {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
     }
     if title.double_clicked() {

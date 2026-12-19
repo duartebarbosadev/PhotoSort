@@ -2027,6 +2027,67 @@ fn a_frameless_window_draws_its_buttons_at_the_bar_right_and_closes_through_the_
 }
 
 #[test]
+fn only_the_bars_empty_space_drags_the_window() {
+    use super::super::compact_cull_tests::{fixture, rendered};
+    use super::super::top_bar::HEADER_HEIGHT;
+    let (_temp, mut app) = fixture();
+    app.window_frame = true;
+    app.set_step(Step::Cull);
+    let ctx = egui::Context::default();
+    theme_install(&ctx);
+    ctx.enable_accesskit();
+    let size = egui::vec2(1440.0, 800.0);
+    let drags_window = |app: &mut PhotoSortApp, from: egui::Pos2| {
+        let press = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let to = from + egui::vec2(-30.0, 60.0);
+        let mut started = false;
+        for events in [
+            vec![egui::Event::PointerMoved(from)],
+            vec![press(from, true)],
+            vec![egui::Event::PointerMoved(to)],
+            vec![press(to, false)],
+        ] {
+            let out = ctx.run_test(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    events,
+                    ..Default::default()
+                },
+                |ui| app.update_workspace(ui, false),
+            );
+            started |= out.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .contains(&egui::ViewportCommand::StartDrag);
+        }
+        started
+    };
+    let controls: Vec<_> = rendered(&mut app, &ctx, size)
+        .into_iter()
+        .filter(|(_, rect)| rect.bottom() <= HEADER_HEIGHT)
+        .collect();
+    for name in ["Viewer", "Filters & sort", "Menu", "Details"] {
+        assert_eq!(found(&controls, name).len(), 1, "{name}");
+    }
+    for (name, rect) in &controls {
+        assert!(!drags_window(&mut app, rect.center()), "{name}");
+    }
+    let empty = egui::pos2(850.0, HEADER_HEIGHT / 2.0);
+    assert!(controls.iter().all(|(_, rect)| !rect.contains(empty)));
+    assert!(drags_window(&mut app, empty));
+    // A dialog's backdrop covers the bar, and the window still moves from it.
+    app.model_dialog = true;
+    rendered(&mut app, &ctx, size);
+    let covered = found(&controls, "Details")[0].center();
+    assert!(drags_window(&mut app, covered));
+    app.runtime.shutdown();
+}
+
+#[test]
 fn board_search_filters_photos_and_stays_open_when_nothing_matches() {
     use super::super::compact_cull_tests::{click_label, frame, rendered};
     let search = egui::Id::unique("library_search");
