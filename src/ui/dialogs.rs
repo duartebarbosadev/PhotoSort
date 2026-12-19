@@ -126,12 +126,16 @@ fn cap_text(key: &str) -> &str {
 /// One key cap.
 fn key_cap(ui: &mut egui::Ui, key: &str) {
     egui::Frame::new()
-        .fill(SELECTED)
-        .stroke(Stroke::new(1.0, LINE))
+        .fill(colors().selected)
+        .stroke(Stroke::new(1.0, colors().line))
         .corner_radius(R_CONTROL)
         .inner_margin(egui::Margin::symmetric(5, 1))
         .show(ui, |ui| {
-            ui.label(RichText::new(cap_text(key)).font(medium(11.5)).color(INK));
+            ui.label(
+                RichText::new(cap_text(key))
+                    .font(medium(11.5))
+                    .color(colors().ink),
+            );
         });
 }
 
@@ -141,7 +145,7 @@ fn key_caps(ui: &mut egui::Ui, keys: &str) {
         ui.spacing_mut().item_spacing.x = 3.0;
         for (index, combo) in keys.split(" / ").enumerate() {
             if index > 0 {
-                ui.label(RichText::new("/").small().color(FAINT));
+                ui.label(RichText::new("/").small().color(colors().faint));
             }
             // "Ctrl+," splits into "Ctrl" and ",".
             let mut parts = combo.split('+').peekable();
@@ -179,22 +183,24 @@ impl PhotoSortApp {
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .default_width((ctx.content_rect().width() - 64.0).clamp(280.0, 460.0))
                 .show(ctx, |ui| {
-                    ui.add(egui::Label::new(RichText::new(headline).color(INK)).wrap());
+                    ui.add(egui::Label::new(RichText::new(headline).color(colors().ink)).wrap());
                     if let Some(details) = details {
-                        egui::CollapsingHeader::new(RichText::new("Details").small().color(MUTED))
-                            .id_salt("error_details")
-                            .show(ui, |ui| {
-                                egui::ScrollArea::vertical()
-                                    .max_height(200.0)
-                                    .show(ui, |ui| {
-                                        ui.add(
-                                            egui::Label::new(
-                                                RichText::new(details).small().color(MUTED),
-                                            )
-                                            .wrap(),
-                                        );
-                                    });
-                            });
+                        egui::CollapsingHeader::new(
+                            RichText::new("Details").small().color(colors().muted),
+                        )
+                        .id_salt("error_details")
+                        .show(ui, |ui| {
+                            egui::ScrollArea::vertical()
+                                .max_height(200.0)
+                                .show(ui, |ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(details).small().color(colors().muted),
+                                        )
+                                        .wrap(),
+                                    );
+                                });
+                        });
                     }
                     ui.add_space(S2);
                     ui.horizontal(|ui| {
@@ -248,7 +254,7 @@ impl PhotoSortApp {
                             .show(ui, |ui| {
                                 for (key, action) in *keys {
                                     key_caps(ui, key);
-                                    ui.label(RichText::new(*action).color(INK));
+                                    ui.label(RichText::new(*action).color(colors().ink));
                                     ui.end_row();
                                 }
                             });
@@ -291,7 +297,7 @@ impl PhotoSortApp {
             ui.label(
                 RichText::new("An interrupted apply can be finished from the Review step.")
                     .small()
-                    .color(MUTED),
+                    .color(colors().muted),
             );
             ui.add_space(S3);
             ui.horizontal(|ui| {

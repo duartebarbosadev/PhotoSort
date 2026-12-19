@@ -254,7 +254,7 @@ fn controls(
         painter.rect_filled(
             egui::Rect::from_min_max(track.min, egui::pos2(played, track.bottom())),
             2.0,
-            ACCENT,
+            Color32::WHITE,
         );
         painter.circle_filled(
             egui::pos2(played, y),
@@ -507,7 +507,11 @@ impl PhotoSortApp {
                             egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
                         ),
                     ),
-                    None => painter.add(egui::epaint::RectShape::filled(card, RADIUS, BG)),
+                    None => painter.add(egui::epaint::RectShape::filled(
+                        card,
+                        RADIUS,
+                        Color32::BLACK,
+                    )),
                 };
                 painter.rect_stroke(
                     card,
@@ -519,11 +523,12 @@ impl PhotoSortApp {
                 // Skip floats over the film's top-right corner: a pill drawn
                 // by hand, so its words and its icon sit centred in it.
                 let inset = f32::from(RADIUS);
-                let words = painter.layout_no_wrap("Skip intro".to_owned(), medium(12.0), INK);
+                let words =
+                    painter.layout_no_wrap("Skip intro".to_owned(), medium(12.0), PHOTO_INK);
                 let glyph = painter.layout_no_wrap(
                     egui_phosphor::regular::SKIP_FORWARD.to_owned(),
                     medium(14.0),
-                    INK,
+                    PHOTO_INK,
                 );
                 let (pad, gap) = (14.0, 7.0);
                 let pill = egui::Rect::from_min_size(
@@ -550,9 +555,13 @@ impl PhotoSortApp {
                 painter.galley(
                     egui::pos2(pill.left() + pad, middle - words.size().y / 2.0),
                     words,
-                    INK,
+                    PHOTO_INK,
                 );
-                painter.galley(egui::pos2(after, middle - glyph.size().y / 2.0), glyph, INK);
+                painter.galley(
+                    egui::pos2(after, middle - glyph.size().y / 2.0),
+                    glyph,
+                    PHOTO_INK,
+                );
                 let skipped = skip.on_hover_text("Esc").clicked();
                 (skipped, sound)
             })

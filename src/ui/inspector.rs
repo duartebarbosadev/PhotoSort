@@ -5,7 +5,7 @@ impl PhotoSortApp {
     pub(super) fn inspector(&mut self, ui: &mut egui::Ui) {
         ui.add_space(S2);
         let Some(id) = self.active else {
-            ui.label(RichText::new("No photo selected").color(MUTED));
+            ui.label(RichText::new("No photo selected").color(colors().muted));
             return;
         };
         let Some(&index) = self.index.get(&id) else {
@@ -30,7 +30,7 @@ impl PhotoSortApp {
             ui.label(
                 RichText::new(format!("{:.0} / 100", analysis.score))
                     .size(24.0)
-                    .color(GOLD),
+                    .color(colors().gold),
             );
             // Two measures share the word. Easy Delete judges softness by
             // the sharpest area, Pick Best compares the whole photo: each
@@ -50,17 +50,17 @@ impl PhotoSortApp {
                 ));
             }
             for issue in &analysis.issues {
-                ui.colored_label(RED, issue);
+                ui.colored_label(colors().red, issue);
             }
         }
         if let Some(original) = self.duplicates.get(&id)
             && let Some(&index) = self.index.get(original)
         {
-            ui.colored_label(RED, "Exact duplicate");
+            ui.colored_label(colors().red, "Exact duplicate");
             ui.label(self.shown_name(&self.media[index]));
         }
         if let Some(other) = self.near_duplicates.get(&id).copied() {
-            ui.label(RichText::new("Similar frame").color(SUGGEST));
+            ui.label(RichText::new("Similar frame").color(colors().suggest));
             if ui.button("Compare before marking").clicked() {
                 self.compare_with(other);
                 self.review = true;
@@ -68,17 +68,17 @@ impl PhotoSortApp {
         }
         if let Some(warning) = self.image_warnings.get(&id) {
             ui.add_space(10.0);
-            ui.colored_label(egui::Color32::from_rgb(233, 191, 116), "Preview warning");
+            ui.colored_label(colors().warn, "Preview warning");
             ui.label(warning);
         }
         if let Some(error) = self.analysis_failures.get(&id) {
             ui.add_space(10.0);
-            ui.colored_label(RED, "This photo could not be analyzed");
-            ui.add(egui::Label::new(RichText::new(error).small().color(MUTED)).wrap());
+            ui.colored_label(colors().red, "This photo could not be analyzed");
+            ui.add(egui::Label::new(RichText::new(error).small().color(colors().muted)).wrap());
             ui.label(
                 RichText::new("Analyze again to retry.")
                     .small()
-                    .color(MUTED),
+                    .color(colors().muted),
             );
         }
         if media.kind == MediaKind::Video && ui.button("Watch here").clicked() {
@@ -113,13 +113,13 @@ impl PhotoSortApp {
             .fixed_pos(egui::pos2(screen.right() - width, top))
             .show(ctx, |ui| {
                 egui::Frame::new()
-                    .fill(PANEL)
-                    .stroke(Stroke::new(1.0, EDGE))
+                    .fill(colors().panel)
+                    .stroke(Stroke::new(1.0, colors().edge))
                     .shadow(egui::Shadow {
                         offset: [-6, 0],
                         blur: 18,
                         spread: 0,
-                        color: Color32::from_black_alpha(140),
+                        color: shadow(140),
                     })
                     .inner_margin(S4 as i8)
                     .show(ui, |ui| {
@@ -170,8 +170,8 @@ impl PhotoSortApp {
                 "Preview unavailable".into()
             };
             ui.add_space(S2);
-            ui.colored_label(RED, title);
-            ui.add(egui::Label::new(RichText::new(error).small().color(MUTED)).wrap());
+            ui.colored_label(colors().red, title);
+            ui.add(egui::Label::new(RichText::new(error).small().color(colors().muted)).wrap());
             if ui.button("Retry preview").clicked() {
                 retry = Some(id);
             }
@@ -210,7 +210,7 @@ impl PhotoSortApp {
                             ui.horizontal_top(|ui| {
                                 ui.spacing_mut().item_spacing.x = COLUMN_GAP;
                                 field_label(ui, row.label);
-                                value_cell(ui, ui.available_width(), &row.values[0], INK);
+                                value_cell(ui, ui.available_width(), &row.values[0], colors().ink);
                             });
                         } else if !tiled {
                             tiled = true;
@@ -253,7 +253,9 @@ impl PhotoSortApp {
                                 ui.set_width(LABEL_WIDTH);
                                 ui.add(
                                     egui::Label::new(
-                                        RichText::new(section.title).font(medium(12.5)).color(INK),
+                                        RichText::new(section.title)
+                                            .font(medium(12.5))
+                                            .color(colors().ink),
                                     )
                                     .truncate(),
                                 );
@@ -275,11 +277,11 @@ impl PhotoSortApp {
                             ui.spacing_mut().item_spacing.x = COLUMN_GAP;
                             field_label(ui, row.label);
                             if !row.differs() {
-                                value_cell(ui, ui.available_width(), &row.values[0], INK);
+                                value_cell(ui, ui.available_width(), &row.values[0], colors().ink);
                                 return;
                             }
                             for (value, name) in row.values.iter().zip(&names) {
-                                value_cell(ui, column, value, ACCENT).on_hover_text(name);
+                                value_cell(ui, column, value, colors().accent).on_hover_text(name);
                             }
                         });
                     }
@@ -291,7 +293,7 @@ impl PhotoSortApp {
                             ui.spacing_mut().item_spacing.x = COLUMN_GAP;
                             field_label(ui, row.label);
                             if !row.differs() {
-                                value_cell(ui, ui.available_width(), &row.values[0], INK);
+                                value_cell(ui, ui.available_width(), &row.values[0], colors().ink);
                                 return;
                             }
                             ui.allocate_ui_with_layout(
@@ -305,7 +307,12 @@ impl PhotoSortApp {
                                                 number_badge(ui, n).on_hover_text(&names[n]);
                                             }
                                             ui.add_space(S1);
-                                            value_cell(ui, ui.available_width(), value, ACCENT);
+                                            value_cell(
+                                                ui,
+                                                ui.available_width(),
+                                                value,
+                                                colors().accent,
+                                            );
                                         });
                                     }
                                 },
@@ -393,11 +400,16 @@ fn field_label(ui: &mut egui::Ui, label: &str) {
             ui.set_width(LABEL_WIDTH);
             ui.spacing_mut().item_spacing.x = 6.0;
             let height = ui.text_style_height(&egui::TextStyle::Body);
-            paint_icon(ui, field_icon(label), egui::vec2(16.0, height), MUTED);
+            paint_icon(
+                ui,
+                field_icon(label),
+                egui::vec2(16.0, height),
+                colors().muted,
+            );
             ui.allocate_ui_with_layout(
                 egui::vec2(ui.available_width(), 0.0),
                 egui::Layout::top_down(Align::Min),
-                |ui| ui.add(egui::Label::new(RichText::new(label).color(MUTED)).wrap()),
+                |ui| ui.add(egui::Label::new(RichText::new(label).color(colors().muted)).wrap()),
             );
         },
     );
@@ -406,7 +418,7 @@ fn field_label(ui: &mut egui::Ui, label: &str) {
 /// One value in a column of `width`; a missing value reads as a faint dash.
 fn value_cell(ui: &mut egui::Ui, width: f32, value: &str, color: Color32) -> egui::Response {
     let text = if value.is_empty() {
-        RichText::new("-").color(FAINT)
+        RichText::new("-").color(colors().faint)
     } else {
         RichText::new(value).color(color)
     };
@@ -426,14 +438,14 @@ fn number_badge(ui: &mut egui::Ui, n: usize) -> egui::Response {
     let text = (n + 1).to_string();
     let galley = ui
         .painter()
-        .layout_no_wrap(text.clone(), semibold(10.5), INK);
+        .layout_no_wrap(text.clone(), semibold(10.5), colors().ink);
     let height = ui.text_style_height(&egui::TextStyle::Body);
     let size = egui::vec2((galley.size().x + 8.0).max(16.0), height.min(16.0));
     let (rect, response) = ui.allocate_exact_size(egui::vec2(size.x, height), egui::Sense::hover());
     let pill = egui::Rect::from_center_size(rect.center(), size);
-    ui.painter().rect_filled(pill, 5.0, SELECTED);
+    ui.painter().rect_filled(pill, 5.0, colors().selected);
     ui.painter()
-        .galley(pill.center() - galley.size() / 2.0, galley, INK);
+        .galley(pill.center() - galley.size() / 2.0, galley, colors().ink);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
     response
 }
@@ -441,7 +453,7 @@ fn number_badge(ui: &mut egui::Ui, n: usize) -> egui::Response {
 /// A soft rounded card that groups one Details section.
 fn details_card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
-        .fill(ELEVATED)
+        .fill(colors().elevated)
         .corner_radius(R_TILE)
         .inner_margin(egui::Margin::symmetric(CARD_MARGIN_X as i8, S2 as i8))
         .show(ui, |ui| {
@@ -472,24 +484,33 @@ fn exposure_tiles(ui: &mut egui::Ui, rows: &[&Row]) {
                     value
                 };
                 egui::Frame::new()
-                    .fill(CARD_HOVER)
+                    .fill(colors().card_hover)
                     .corner_radius(R_CONTROL)
                     .inner_margin(egui::Margin::symmetric(4, 6))
                     .show(ui, |ui| {
                         ui.set_width(tile - 8.0);
                         ui.spacing_mut().item_spacing.y = 2.0;
                         ui.vertical_centered(|ui| {
-                            paint_icon(ui, field_icon(row.label), egui::vec2(16.0, 16.0), MUTED);
+                            paint_icon(
+                                ui,
+                                field_icon(row.label),
+                                egui::vec2(16.0, 16.0),
+                                colors().muted,
+                            );
                             ui.add(
                                 egui::Label::new(
-                                    RichText::new(value).font(semibold(12.5)).color(INK),
+                                    RichText::new(value)
+                                        .font(semibold(12.5))
+                                        .color(colors().ink),
                                 )
                                 .truncate(),
                             )
                             .on_hover_text(row.label);
                             ui.add(
-                                egui::Label::new(RichText::new(row.label).size(10.5).color(FAINT))
-                                    .truncate(),
+                                egui::Label::new(
+                                    RichText::new(row.label).size(10.5).color(colors().faint),
+                                )
+                                .truncate(),
                             );
                         });
                     });
@@ -568,7 +589,7 @@ pub(super) fn readable_path(path: &std::path::Path) -> String {
 }
 /// Sentence-case section heading for the Details panel.
 fn section_title(ui: &mut egui::Ui, title: &str) {
-    ui.label(RichText::new(title).font(medium(12.5)).color(INK));
+    ui.label(RichText::new(title).font(medium(12.5)).color(colors().ink));
     ui.add_space(2.0);
 }
 

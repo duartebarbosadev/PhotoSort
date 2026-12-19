@@ -518,7 +518,7 @@ impl PhotoSortApp {
                     self.trash_button_clicked(active);
                 }
             }
-            if !self.comparison.is_empty() && ui.small_button("End comparison").clicked() {
+            if !self.comparison.is_empty() && ui.button("End comparison").clicked() {
                 self.comparison.clear();
                 self.focused_slot = 0;
             }
@@ -580,9 +580,9 @@ impl PhotoSortApp {
             if named(
                 ui.add(
                     egui::Button::new(RichText::new("★").size(16.0).color(if rating >= star {
-                        GOLD
+                        colors().gold
                     } else {
-                        FAINT
+                        colors().track
                     }))
                     .frame(false),
                 ),
@@ -613,7 +613,7 @@ impl PhotoSortApp {
                     super::dialogs::ALT
                 ))
                 .small()
-                .color(MUTED),
+                .color(colors().muted),
             );
             return;
         }
@@ -648,7 +648,7 @@ impl PhotoSortApp {
             .layout_no_wrap(
                 "100%".into(),
                 egui::TextStyle::Small.resolve(ui.style()),
-                MUTED,
+                colors().muted,
             )
             .size()
             .x;
@@ -657,19 +657,10 @@ impl PhotoSortApp {
         if ui.layout().main_wrap && left < 60.0 + caption + 2.0 * ui.spacing().item_spacing.x {
             ui.end_row();
         }
-        // The slider's lowest position is Fit. Its rail is drawn a step
-        // above the bar, so it reads as a slider rather than a lone circle.
+        // The slider's lowest position is Fit.
         let zoomed = ui
             .scope(|ui| {
-                let visuals = ui.visuals_mut();
-                for state in [
-                    &mut visuals.widgets.inactive,
-                    &mut visuals.widgets.hovered,
-                    &mut visuals.widgets.active,
-                ] {
-                    state.bg_fill = SELECTED;
-                }
-                visuals.selection.bg_fill = FAINT;
+                quiet_slider(ui);
                 named(
                     ui.add(
                         egui::Slider::new(&mut view.zoom, lowest..=InspectionView::MAX_ZOOM)
@@ -689,7 +680,7 @@ impl PhotoSortApp {
         ui.label(
             RichText::new(format!("{:.0}%", view.zoom * 100.0))
                 .small()
-                .color(MUTED),
+                .color(colors().muted),
         )
         .on_hover_text("Zoom relative to fitting the whole photo");
     }
@@ -711,7 +702,7 @@ impl PhotoSortApp {
         );
         if self.strip_names() {
             let active = Some(self.media[index].id) == self.active;
-            let color = if active { INK } else { MUTED };
+            let color = if active { colors().ink } else { colors().muted };
             let mut job = egui::text::LayoutJob::simple_singleline(
                 self.shown_name(&self.media[index]),
                 FontId::proportional(10.0),
@@ -949,7 +940,9 @@ impl PhotoSortApp {
             }
         };
         let color = super::grouping::group_color(group);
-        let galley = ui.painter().layout_no_wrap(text.clone(), medium(10.5), INK);
+        let galley = ui
+            .painter()
+            .layout_no_wrap(text.clone(), medium(10.5), PHOTO_INK);
         let size_px = galley.size() + egui::vec2(22.0, 6.0);
         let chip = Align2::LEFT_CENTER.anchor_size(at, size_px);
         if !clip.contains_rect(chip) {
@@ -967,13 +960,13 @@ impl PhotoSortApp {
         response.widget_info(|| egui::WidgetInfo::labeled(kind, true, &text));
         let painter = ui.painter();
         let fill = if go && response.hovered() {
-            Color32::from_black_alpha(200)
+            Color32::BLACK
         } else {
-            Color32::from_black_alpha(150)
+            PHOTO_BACKING
         };
         painter.rect_filled(chip, chip.height() / 2.0, fill);
         painter.circle_filled(chip.left_center() + egui::vec2(9.0, 0.0), 3.0, color);
-        painter.galley(chip.min + egui::vec2(16.0, 3.0), galley, INK);
+        painter.galley(chip.min + egui::vec2(16.0, 3.0), galley, PHOTO_INK);
         if response.clicked() {
             self.pending_bookmark = None;
             if best == id {
@@ -1170,18 +1163,16 @@ impl PhotoSortApp {
             self.prefetch_neighbours(id);
         }
         let d = self.decision(id);
-        // Compared photos sit on soft cards; the focused one is outlined.
-        if count > 1 {
-            ui.painter().rect_filled(rect, R_SURFACE, CHROME);
-        }
+        // Photos sit on soft cards; the focused of several is outlined.
+        ui.painter().rect_filled(rect, R_SURFACE, colors().stage);
         // The outline shows what D acts on. Compared selected photos are all
         // outlined until one is clicked, which then stands out alone. Easy
         // Delete outlines nothing: an outline could be read as Keep or Trash.
         // Fix Rotation shows one photo twice: nothing to pick.
-        let faint = Stroke::new(1.5, FOCUS.gamma_multiply(0.85));
+        let faint = Stroke::new(1.5, colors().focus.gamma_multiply(0.85));
         let outline = if count > 1 && self.selection_compared() {
             match self.focused_comparison_photo() {
-                Some(focus) => (focus == id).then_some(Stroke::new(3.0, FOCUS)),
+                Some(focus) => (focus == id).then_some(Stroke::new(3.0, colors().focus)),
                 None => Some(faint),
             }
         } else {
@@ -1343,7 +1334,7 @@ impl PhotoSortApp {
                             Align2::LEFT_BOTTOM,
                             "Detail unavailable · preview retained",
                             FontId::proportional(11.0),
-                            RED,
+                            colors().red,
                         );
                         response.clone().on_hover_text(error);
                     }
@@ -1401,20 +1392,24 @@ impl PhotoSortApp {
                 let mut job = egui::text::LayoutJob::simple_singleline(
                     "Preview unavailable · ".into(),
                     font.clone(),
-                    MUTED,
+                    colors().muted,
                 );
-                job.append("see Details", 0.0, egui::TextFormat::simple(font, ACCENT));
+                job.append(
+                    "see Details",
+                    0.0,
+                    egui::TextFormat::simple(font, colors().accent),
+                );
                 let galley = ui.painter().layout_job(job);
                 let at = content.center() - galley.size() / 2.0;
                 unavailable = Some(egui::Rect::from_min_size(at, galley.size()));
-                ui.painter().galley(at, galley, MUTED);
+                ui.painter().galley(at, galley, colors().muted);
             } else if self.view_started.elapsed() >= LOADING_TEXT_DELAY {
                 ui.painter().text(
                     content.center(),
                     Align2::CENTER_CENTER,
                     "Loading preview…",
                     FontId::proportional(13.0),
-                    MUTED,
+                    colors().muted,
                 );
             } else {
                 ui.ctx().request_repaint_after(LOADING_TEXT_DELAY);
@@ -1448,7 +1443,7 @@ impl PhotoSortApp {
                     "Original detail"
                 },
                 FontId::proportional(10.0),
-                MUTED,
+                colors().muted,
             );
         }
         if self.index.contains_key(&id) {
@@ -1490,7 +1485,7 @@ impl PhotoSortApp {
                 Align2::LEFT_CENTER,
                 label,
                 FontId::proportional(11.0),
-                MUTED,
+                colors().muted,
             );
             if self.comparison_ids().len() == 1 {
                 let gap = if shown.width() > 0.0 { 8.0 } else { 0.0 };
@@ -1512,7 +1507,7 @@ impl PhotoSortApp {
                 Align2::LEFT_CENTER,
                 "Preview warning",
                 FontId::proportional(11.0),
-                egui::Color32::from_rgb(233, 191, 116),
+                colors().warn,
             );
             ui.interact(
                 area,
@@ -1527,7 +1522,7 @@ impl PhotoSortApp {
             ui.painter().with_clip_rect(rect).rect_stroke(
                 rect,
                 R_TILE,
-                Stroke::new(TRASH_EDGE, RED),
+                Stroke::new(TRASH_EDGE, colors().red),
                 egui::StrokeKind::Inside,
             );
         }
@@ -2180,9 +2175,9 @@ impl PhotoSortApp {
 fn decision_button(side: usize, keep: Option<bool>) -> egui::Button<'static> {
     use egui_phosphor::regular as icon;
     let (glyph, color) = match keep {
-        None => (icon::CIRCLE_DASHED, MUTED),
-        Some(true) => (icon::CHECK, GREEN),
-        Some(false) => (icon::TRASH, RED),
+        None => (icon::CIRCLE_DASHED, colors().muted),
+        Some(true) => (icon::CHECK, colors().green),
+        Some(false) => (icon::TRASH, colors().red),
     };
     egui::Button::new(RichText::new(format!("{}  {glyph}", side + 1)).color(color))
 }
@@ -2196,15 +2191,15 @@ mod tests;
 pub(super) fn decision_pill(painter: &egui::Painter, slot: egui::Rect, keep: bool) -> egui::Rect {
     use egui_phosphor::regular as icon;
     let (text, fill) = if keep {
-        (format!("{}  Keep", icon::CHECK), GREEN)
+        (format!("{}  Keep", icon::CHECK), colors().green)
     } else {
-        (format!("{}  Trash", icon::TRASH), RED)
+        (format!("{}  Trash", icon::TRASH), colors().red)
     };
-    let galley = painter.layout_no_wrap(text, medium(12.0), Color32::from_rgb(16, 16, 16));
+    let galley = painter.layout_no_wrap(text, medium(12.0), colors().on_mark);
     let size = galley.size() + egui::vec2(20.0, 8.0);
     let rect = Align2::RIGHT_TOP.anchor_size(slot.right_top() + egui::vec2(-S2, S2), size);
     painter.rect_filled(rect, R_CONTROL, fill);
-    painter.galley(rect.min + egui::vec2(10.0, 4.0), galley, Color32::BLACK);
+    painter.galley(rect.min + egui::vec2(10.0, 4.0), galley, colors().on_mark);
     rect
 }
 /// Marks the keeper PhotoSort suggests with a star beside its Keep/Trash
@@ -2214,18 +2209,18 @@ fn suggested_badge(painter: &egui::Painter, pill: egui::Rect) -> egui::Rect {
     let galley = painter.layout_no_wrap(
         egui_phosphor::regular::STAR.to_owned(),
         medium(12.0),
-        SUGGEST,
+        PHOTO_SUGGEST,
     );
     let size = galley.size() + egui::vec2(16.0, 8.0);
     let rect = Align2::RIGHT_TOP.anchor_size(pill.left_top() - egui::vec2(S1 + 2.0, 0.0), size);
-    painter.rect_filled(rect, R_CONTROL, Color32::from_black_alpha(170));
+    painter.rect_filled(rect, R_CONTROL, PHOTO_BACKING);
     painter.rect_stroke(
         rect,
         R_CONTROL,
-        Stroke::new(1.0, SUGGEST.gamma_multiply(0.6)),
+        Stroke::new(1.0, PHOTO_SUGGEST.gamma_multiply(0.6)),
         StrokeKind::Inside,
     );
-    painter.galley(rect.min + egui::vec2(8.0, 4.0), galley, SUGGEST);
+    painter.galley(rect.min + egui::vec2(8.0, 4.0), galley, PHOTO_SUGGEST);
     rect
 }
 
@@ -2239,8 +2234,7 @@ impl PhotoSortApp {
             origin - egui::vec2(4.0, 2.0),
             egui::vec2(size.x * 5.0 + 8.0, size.y + 4.0),
         );
-        ui.painter()
-            .rect_filled(backdrop, R_CONTROL, Color32::from_black_alpha(150));
+        ui.painter().rect_filled(backdrop, R_CONTROL, PHOTO_BACKING);
         let responses: Vec<_> = (1..=5u8)
             .map(|star| {
                 let rect = egui::Rect::from_min_size(
@@ -2263,7 +2257,7 @@ impl PhotoSortApp {
                 "★",
                 FontId::proportional(16.0),
                 if star <= shown {
-                    GOLD
+                    PHOTO_GOLD
                 } else {
                     Color32::from_gray(150)
                 },

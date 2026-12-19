@@ -36,7 +36,11 @@ fn step_tab_widths(ui: &egui::Ui, steps: &[Step], compact: bool) -> Vec<f32> {
         .map(|step| {
             let text = ui
                 .painter()
-                .layout_no_wrap(step_label(*step, compact).to_owned(), semibold(11.5), INK)
+                .layout_no_wrap(
+                    step_label(*step, compact).to_owned(),
+                    semibold(11.5),
+                    colors().ink,
+                )
                 .size()
                 .x;
             text + 2.0 * if compact { S2 + 2.0 } else { S3 + 2.0 }
@@ -112,15 +116,19 @@ impl PhotoSortApp {
         painter.rect(
             container,
             outer,
-            PANEL,
-            Stroke::new(1.0, LINE),
+            colors().panel,
+            Stroke::new(1.0, colors().line),
             StrokeKind::Inside,
         );
         // Inactive steps have no frame of their own; hovering one fades in a
         // faint backdrop so it still reads as clickable.
         for &(_, rect, _, _, hover, press) in &tabs {
             if hover > 0.0 {
-                let fill = if press { SELECTED } else { CARD_HOVER };
+                let fill = if press {
+                    colors().selected
+                } else {
+                    colors().card_hover
+                };
                 painter.rect_filled(rect, radius, fill.gamma_multiply(hover));
             }
         }
@@ -144,9 +152,9 @@ impl PhotoSortApp {
         }
         for (step, rect, active, enabled, hover, _) in tabs {
             let rest = if enabled {
-                lerp_color(MUTED, INK, hover)
+                lerp_color(colors().muted, colors().ink, hover)
             } else {
-                FAINT
+                colors().faint
             };
             // While the pill slides, a label takes the pill's text colour as
             // far as the pill covers it.
@@ -295,7 +303,7 @@ impl PhotoSortApp {
             .show_separator_line(false)
             .frame(
                 egui::Frame::new()
-                    .fill(CHROME)
+                    .fill(colors().chrome)
                     .inner_margin(egui::Margin::symmetric(S3 as i8, 0)),
             )
             .show(root, |ui| {
@@ -439,7 +447,7 @@ impl PhotoSortApp {
         let font = egui::TextStyle::Small.resolve(ui.style());
         let status_width = ui
             .painter()
-            .layout_no_wrap(status.clone(), font, MUTED)
+            .layout_no_wrap(status.clone(), font, colors().muted)
             .size()
             .x;
         // The status message has priority; the Shortcuts button drops its
@@ -453,9 +461,9 @@ impl PhotoSortApp {
             // once it takes longer than it should.
             let prep = self.prep_note();
             let color = if prep.as_ref().is_some_and(|note| note.slow) {
-                WARN
+                colors().warn
             } else {
-                MUTED
+                colors().muted
             };
             let hover = match prep.map(|note| note.details()) {
                 Some(details) if !details.is_empty() => format!("{status}\n{details}"),
@@ -474,10 +482,10 @@ impl PhotoSortApp {
             egui::Button::new(
                 RichText::new(shortcuts_label(labelled))
                     .size(11.5)
-                    .color(MUTED),
+                    .color(colors().muted),
             )
-            .fill(PANEL)
-            .stroke(Stroke::new(1.0, LINE))
+            .fill(colors().panel)
+            .stroke(Stroke::new(1.0, colors().line))
             .corner_radius(R_CONTROL)
             .min_size(egui::vec2(26.0, 22.0)),
         );
@@ -581,7 +589,7 @@ impl PhotoSortApp {
             let hover = self.progress_timing();
             pieces.push(Piece::Text {
                 text: format!("{done} / {total}"),
-                color: MUTED,
+                color: colors().muted,
                 hover: hover.clone(),
             });
             if level < FOOTER_TIGHTEST {
@@ -611,7 +619,7 @@ impl PhotoSortApp {
             if !work.is_empty() {
                 pieces.push(Piece::Text {
                     text: work,
-                    color: MUTED,
+                    color: colors().muted,
                     hover: Some(format!(
                         "{:.0} MB of previews in memory",
                         self.stats.resident_bytes as f64 / 1048576.0
@@ -665,7 +673,7 @@ impl PhotoSortApp {
                 };
                 pieces.push(Piece::Text {
                     text: count,
-                    color: MUTED,
+                    color: colors().muted,
                     hover: Some(hover.clone()),
                 });
                 if level < FOOTER_TIGHTEST {
@@ -684,14 +692,14 @@ impl PhotoSortApp {
         pieces.push(if level < 3 {
             Piece::Text {
                 text: title.to_owned(),
-                color: INK,
+                color: colors().ink,
                 hover: Some(hover),
             }
         } else {
             Piece::Glyph {
                 glyph,
                 name: title.to_owned(),
-                color: INK,
+                color: colors().ink,
                 hover: Some(hover),
             }
         });
@@ -705,7 +713,7 @@ impl PhotoSortApp {
             150.0
         };
         wrap_before(ui, width + 2.0 * S3);
-        self.search_box(ui, width, BG);
+        self.search_box(ui, width, colors().field);
     }
     /// The search text field itself, `width` wide on a `fill` background.
     pub(super) fn search_box(
@@ -789,7 +797,11 @@ impl PhotoSortApp {
                         self.select_folder(ui.ctx());
                     }
                     ui.add_space(S2);
-                    ui.label(RichText::new("or drop a folder here").small().color(FAINT));
+                    ui.label(
+                        RichText::new("or drop a folder here")
+                            .small()
+                            .color(colors().faint),
+                    );
                     let recent: Vec<PathBuf> = self
                         .preferences
                         .recent_folders
@@ -842,7 +854,11 @@ fn shortcuts_label(labelled: bool) -> String {
 fn shortcuts_button_width(ui: &egui::Ui, labelled: bool) -> f32 {
     let text = ui
         .painter()
-        .layout_no_wrap(shortcuts_label(labelled), FontId::proportional(11.5), MUTED)
+        .layout_no_wrap(
+            shortcuts_label(labelled),
+            FontId::proportional(11.5),
+            colors().muted,
+        )
         .size()
         .x;
     (text + 2.0 * ui.spacing().button_padding.x).max(26.0)
@@ -904,7 +920,7 @@ const FOOTER_ICON_BUTTON: f32 = 24.0;
 fn small_width(ui: &egui::Ui, text: &str) -> f32 {
     let font = egui::TextStyle::Small.resolve(ui.style());
     ui.painter()
-        .layout_no_wrap(text.to_owned(), font, INK)
+        .layout_no_wrap(text.to_owned(), font, colors().ink)
         .size()
         .x
 }
@@ -915,7 +931,11 @@ fn pieces_width(ui: &egui::Ui, pieces: &[Piece]) -> f32 {
         Piece::Text { text, .. } => small_width(ui, text),
         Piece::Glyph { glyph, .. } => {
             ui.painter()
-                .layout_no_wrap((*glyph).to_owned(), FontId::proportional(FOOTER_GLYPH), INK)
+                .layout_no_wrap(
+                    (*glyph).to_owned(),
+                    FontId::proportional(FOOTER_GLYPH),
+                    colors().ink,
+                )
                 .size()
                 .x
         }
@@ -1006,14 +1026,18 @@ fn short_left(left: &str) -> &str {
 /// A left-aligned card centred in the welcome column.
 fn welcome_section(ui: &mut egui::Ui, width: f32, title: &str, body: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
-        .fill(PANEL)
-        .stroke(Stroke::new(1.0, EDGE))
+        .fill(colors().panel)
+        .stroke(Stroke::new(1.0, colors().edge))
         .corner_radius(R_SURFACE)
         .inner_margin(S3)
         .show(ui, |ui| {
             ui.set_width(width - 2.0 * S3);
             ui.with_layout(egui::Layout::top_down(Align::Min), |ui| {
-                ui.label(RichText::new(title).font(medium(12.5)).color(MUTED));
+                ui.label(
+                    RichText::new(title)
+                        .font(medium(12.5))
+                        .color(colors().muted),
+                );
                 ui.add_space(S1);
                 body(ui);
             });

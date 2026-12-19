@@ -37,7 +37,11 @@ pub(super) fn caret(
             icon::CARET_DOWN
         },
         FontId::proportional(11.0),
-        if response.hovered() { INK } else { FAINT },
+        if response.hovered() {
+            colors().ink
+        } else {
+            colors().faint
+        },
     );
     #[cfg(test)]
     ui.ctx().data_mut(|d| {

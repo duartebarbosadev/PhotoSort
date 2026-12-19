@@ -241,15 +241,15 @@ impl PhotoSortApp {
             )
             .show(ctx, |ui| {
                 egui::Frame::new()
-                    .fill(ELEVATED)
-                    .stroke(Stroke::new(1.0, LINE))
+                    .fill(colors().elevated)
+                    .stroke(Stroke::new(1.0, colors().line))
                     .corner_radius(R_SURFACE)
                     .inner_margin(S3)
                     .shadow(egui::Shadow {
                         offset: [0, 4],
                         blur: 16,
                         spread: 0,
-                        color: Color32::from_black_alpha(90),
+                        color: shadow(90),
                     })
                     .show(ui, |ui| {
                         ui.set_max_width(440.0);
@@ -258,13 +258,15 @@ impl PhotoSortApp {
                             ui.label(
                                 RichText::new(egui_phosphor::regular::GAUGE)
                                     .size(16.0)
-                                    .color(MUTED),
+                                    .color(colors().muted),
                             );
                             ui.label(RichText::new(&notice.title).font(semibold(14.0)));
                         });
                         ui.add(
-                            egui::Label::new(RichText::new(&notice.body).small().color(MUTED))
-                                .wrap(),
+                            egui::Label::new(
+                                RichText::new(&notice.body).small().color(colors().muted),
+                            )
+                            .wrap(),
                         );
                         ui.add_space(S1);
                         ui.horizontal(|ui| {
@@ -294,8 +296,12 @@ impl PhotoSortApp {
         if self.limits.declined.contains(&id) {
             // Answered "Not now": a quiet way back for the rest of the session.
             let again = ui.add(
-                egui::Label::new(RichText::new("Full size not opened").small().color(MUTED))
-                    .sense(egui::Sense::click()),
+                egui::Label::new(
+                    RichText::new("Full size not opened")
+                        .small()
+                        .color(colors().muted),
+                )
+                .sense(egui::Sense::click()),
             );
             if again
                 .on_hover_text("Show why, and open it at full size")
@@ -342,15 +348,15 @@ impl PhotoSortApp {
         let mut open = false;
         let mut dismiss = false;
         egui::Frame::new()
-            .fill(ELEVATED)
-            .stroke(Stroke::new(1.0, LINE))
+            .fill(colors().elevated)
+            .stroke(Stroke::new(1.0, colors().line))
             .corner_radius(R_SURFACE)
             .inner_margin(S3)
             .show(ui, |ui| {
                 ui.set_max_width(380.0);
                 ui.spacing_mut().item_spacing.y = S1;
                 ui.label(RichText::new(title).font(semibold(14.0)));
-                ui.add(egui::Label::new(RichText::new(body).small().color(MUTED)).wrap());
+                ui.add(egui::Label::new(RichText::new(body).small().color(colors().muted)).wrap());
                 ui.add_space(S1);
                 ui.horizontal(|ui| {
                     if action == Some("Open anyway") {
@@ -420,7 +426,7 @@ impl PhotoSortApp {
             Align2::LEFT_BOTTOM,
             text,
             FontId::proportional(11.0),
-            MUTED,
+            colors().muted,
         );
     }
 }

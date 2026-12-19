@@ -39,6 +39,8 @@ pub struct Preferences {
     /// How Original detail decodes RAW photos: half size at Fit, or always
     /// full size.
     pub raw_detail: super::raw_look::RawDetail,
+    /// The interface in dark or light, or as the system is set.
+    pub theme: Theme,
     /// Finish every interface animation instantly.
     pub reduce_motion: bool,
     /// Where Review shows the strip of photos, in every step.
@@ -119,6 +121,15 @@ pub enum Faceless {
 }
 /// The folder for photos without a recognized person, when chosen.
 pub const NO_PEOPLE: &str = "No people";
+/// The interface's colours.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Theme {
+    /// Light or dark as the system is, switching with it.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
 /// The side of the Review canvas that holds the photo strip.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StripPosition {
@@ -148,6 +159,7 @@ impl Default for Preferences {
             faceless: Default::default(),
             raw_look: Default::default(),
             raw_detail: Default::default(),
+            theme: Theme::System,
             reduce_motion: false,
             strip_position: StripPosition::Bottom,
             show_filenames: true,

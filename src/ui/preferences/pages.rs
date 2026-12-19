@@ -59,6 +59,7 @@ impl Section {
                     || d.raw_look != s.raw_look
                     || d.raw_detail != s.raw_detail
                     || d.reduce_motion != s.reduce_motion
+                    || d.theme != s.theme
                     || d.show_shortcuts != s.show_shortcuts
                     || d.intro_shown != s.intro_shown
                     || d.step_intros_shown != s.step_intros_shown
@@ -137,9 +138,9 @@ fn nav_item(
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         let fill = if selected {
-            SELECTED
+            colors().selected
         } else if response.hovered() {
-            CARD_HOVER
+            colors().card_hover
         } else {
             Color32::TRANSPARENT
         };
@@ -148,14 +149,14 @@ fn nav_item(
             painter.rect_stroke(
                 rect,
                 R_CONTROL,
-                Stroke::new(1.0, ACCENT),
+                Stroke::new(1.0, colors().accent),
                 egui::StrokeKind::Inside,
             );
         }
         let color = if selected || response.hovered() {
-            INK
+            colors().ink
         } else {
-            MUTED
+            colors().muted
         };
         let icon_x = if compact {
             rect.center().x
@@ -167,7 +168,7 @@ fn nav_item(
             egui::Align2::CENTER_CENTER,
             section.icon(),
             egui::FontId::proportional(16.0),
-            if selected { ACCENT } else { color },
+            if selected { colors().accent } else { color },
         );
         if !compact {
             painter.text(
@@ -188,7 +189,7 @@ fn nav_item(
             } else {
                 egui::pos2(rect.right() - 12.0, rect.center().y)
             };
-            painter.circle_filled(at, 3.0, ACCENT);
+            painter.circle_filled(at, 3.0, colors().accent);
         }
     }
     response
@@ -205,7 +206,7 @@ impl Rows<'_> {
             let ui = &mut *self.ui;
             let y = ui.cursor().top();
             ui.painter()
-                .hline(ui.max_rect().x_range(), y, Stroke::new(1.0, LINE));
+                .hline(ui.max_rect().x_range(), y, Stroke::new(1.0, colors().line));
         }
         self.count += 1;
     }
@@ -282,7 +283,7 @@ impl Rows<'_> {
     fn note(&mut self, text: &str) {
         let ui = &mut *self.ui;
         ui.add_space(-ROW_PAD + 2.0);
-        ui.add(egui::Label::new(RichText::new(text).small().color(FAINT)).wrap());
+        ui.add(egui::Label::new(RichText::new(text).small().color(colors().faint)).wrap());
         ui.add_space(ROW_PAD);
     }
 }
@@ -291,11 +292,11 @@ fn text_block(ui: &mut egui::Ui, glyph: Option<&str>, label: &str, hint: &str, i
     ui.spacing_mut().item_spacing = egui::vec2(6.0, 2.0);
     ui.horizontal(|ui| {
         if let Some(glyph) = glyph {
-            paint_glyph(ui, glyph, MUTED, 15.0);
+            paint_glyph(ui, glyph, colors().muted, 15.0);
         }
-        ui.add(egui::Label::new(RichText::new(label).color(INK)).wrap());
+        ui.add(egui::Label::new(RichText::new(label).color(colors().ink)).wrap());
         if let Some(info) = info {
-            let response = paint_glyph(ui, icon::INFO, FAINT, 14.0);
+            let response = paint_glyph(ui, icon::INFO, colors().faint, 14.0);
             let response = named(response, egui::Role::Label, "More about this setting");
             response.on_hover_ui(|ui| {
                 ui.set_max_width(320.0);
@@ -304,7 +305,7 @@ fn text_block(ui: &mut egui::Ui, glyph: Option<&str>, label: &str, hint: &str, i
         }
     });
     if !hint.is_empty() {
-        ui.add(egui::Label::new(RichText::new(hint).small().color(MUTED)).wrap());
+        ui.add(egui::Label::new(RichText::new(hint).small().color(colors().muted)).wrap());
     }
 }
 
@@ -385,18 +386,31 @@ fn card(
     ui.add_space(S4);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        paint_glyph(ui, glyph, if danger { RED } else { ACCENT }, 15.0);
-        ui.label(RichText::new(title).font(semibold(13.0)).color(INK));
+        paint_glyph(
+            ui,
+            glyph,
+            if danger {
+                colors().red
+            } else {
+                colors().accent
+            },
+            15.0,
+        );
+        ui.label(
+            RichText::new(title)
+                .font(semibold(13.0))
+                .color(colors().ink),
+        );
     });
     if let Some(subtitle) = subtitle {
-        ui.add(egui::Label::new(RichText::new(subtitle).small().color(MUTED)).wrap());
+        ui.add(egui::Label::new(RichText::new(subtitle).small().color(colors().muted)).wrap());
     }
     ui.add_space(S1 + 2.0);
     egui::Frame::new()
-        .fill(ELEVATED)
+        .fill(colors().elevated)
         .corner_radius(R_TILE)
         .stroke(if danger {
-            Stroke::new(1.0, RED.gamma_multiply(0.4))
+            Stroke::new(1.0, colors().red.gamma_multiply(0.4))
         } else {
             Stroke::NONE
         })
@@ -453,24 +467,24 @@ fn scale(
     reset: Option<bool>,
 ) -> bool {
     ui.spacing_mut().item_spacing.x = 6.0;
-    ui.label(RichText::new(ends.0).small().color(MUTED));
+    ui.label(RichText::new(ends.0).small().color(colors().muted));
     // A visible rail on the card, filled with the accent up to the knob.
     ui.scope(|ui| {
         ui.spacing_mut().slider_width = SLIDER_WIDTH;
         ui.spacing_mut().slider_rail_height = 4.0;
         ui.spacing_mut().interact_size.y = 16.0;
         let visuals = ui.visuals_mut();
-        visuals.widgets.inactive.bg_fill = SELECTED;
-        visuals.widgets.inactive.fg_stroke = Stroke::new(1.5, INK);
-        visuals.selection.bg_fill = ACCENT;
+        visuals.widgets.inactive.bg_fill = colors().rail;
+        visuals.widgets.inactive.fg_stroke = Stroke::new(1.5, colors().ink);
+        visuals.selection.bg_fill = ACCENT_FILL;
         let response = ui.add(slider.show_value(false).trailing_fill(true));
         let enabled = response.enabled();
         response.widget_info(|| egui::WidgetInfo::slider(enabled, value, name));
     });
-    ui.label(RichText::new(ends.1).small().color(MUTED));
+    ui.label(RichText::new(ends.1).small().color(colors().muted));
     ui.add_sized(
         [56.0, 18.0],
-        egui::Label::new(RichText::new(shown).font(medium(12.0)).color(INK)),
+        egui::Label::new(RichText::new(shown).font(medium(12.0)).color(colors().ink)),
     );
     let Some(differs) = reset else {
         return false;
@@ -492,8 +506,8 @@ fn scale(
 }
 
 fn danger_button(text: &str) -> egui::Button<'static> {
-    egui::Button::new(RichText::new(text.to_owned()).color(RED))
-        .stroke(Stroke::new(1.0, RED.gamma_multiply(0.45)))
+    egui::Button::new(RichText::new(text.to_owned()).color(colors().red))
+        .stroke(Stroke::new(1.0, colors().red.gamma_multiply(0.45)))
 }
 
 /// A size in MiB in plain words.
@@ -518,7 +532,7 @@ fn page_heading(ui: &mut egui::Ui, section: Section) {
     ui.label(
         RichText::new(section.title())
             .font(semibold(18.0))
-            .color(INK),
+            .color(colors().ink),
     );
 }
 
@@ -918,7 +932,7 @@ fn general_page(ui: &mut egui::Ui, draft: &mut Preferences) {
 }
 
 fn appearance_page(ui: &mut egui::Ui, draft: &mut Preferences) {
-    use crate::core::preferences::StripPosition;
+    use crate::core::preferences::{StripPosition, Theme};
     use crate::core::raw_look::{RawDetail, RawLook};
     card(ui, icon::IMAGE, "Photos", None, false, |rows| {
         rows.row("Photo strip in Viewer", "", None, |ui| {
@@ -993,6 +1007,23 @@ fn appearance_page(ui: &mut egui::Ui, draft: &mut Preferences) {
         );
     });
     card(ui, icon::APP_WINDOW, "Interface", None, false, |rows| {
+        rows.row(
+            "Theme",
+            "System follows your computer's setting.",
+            None,
+            |ui| {
+                choice(
+                    ui,
+                    "theme",
+                    &mut draft.theme,
+                    &[
+                        (Theme::System, "System", None),
+                        (Theme::Light, "Light", None),
+                        (Theme::Dark, "Dark", None),
+                    ],
+                );
+            },
+        );
         rows.row("Keyboard shortcut hints", "", None, |ui| {
             switch(
                 ui,
@@ -1034,7 +1065,7 @@ fn steps_page(ui: &mut egui::Ui, draft: &mut Preferences) {
             for step in Step::ALL {
                 rows.row_with(Some(step.icon()), step.title(), "", None, |ui| {
                     if !draft.can_hide(step) {
-                        ui.label(RichText::new("Always on").small().color(FAINT));
+                        ui.label(RichText::new("Always on").small().color(colors().faint));
                     } else {
                         let mut visible = draft.visible(step);
                         ui.add(

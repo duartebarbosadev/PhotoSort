@@ -787,7 +787,7 @@ impl PhotoSortApp {
                             ],
                             selected,
                             height,
-                            SUNKEN,
+                            colors().sunken,
                         );
                     })
                     .response
@@ -813,7 +813,7 @@ impl PhotoSortApp {
                             // Never checked for people: the filter shows every group.
                             if known { selected } else { Some(0) },
                             height,
-                            SUNKEN,
+                            colors().sunken,
                         );
                     })
                     .response
@@ -843,7 +843,7 @@ impl PhotoSortApp {
                             ],
                             selected,
                             height,
-                            SUNKEN,
+                            colors().sunken,
                         );
                     })
                     .response

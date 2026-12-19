@@ -458,7 +458,7 @@ impl PhotoSortApp {
             if self.plan.is_some() {
                 ui.label(self.waiting_changes_text());
             }
-            if let Some(error) = &self.error { ui.colored_label(RED, error); }
+            if let Some(error) = &self.error { ui.colored_label(colors().red, error); }
             if !self.organize_metadata_ready() { self.metadata_status(ui); }
             ui.label("Keep editing, discard the proposed organization, or review and apply it before leaving.");
             ui.horizontal_wrapped(|ui| {

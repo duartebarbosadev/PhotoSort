@@ -174,7 +174,7 @@ impl PhotoSortApp {
         };
         let text = format!("{}  AI models{percent}{next}", icon::DOWNLOAD_SIMPLE);
         let button = ui.add(
-            egui::Button::new(RichText::new(&text).small().color(ACCENT))
+            egui::Button::new(RichText::new(&text).small().color(colors().accent))
                 .frame(false)
                 .min_size(egui::vec2(0.0, 22.0)),
         );
@@ -319,7 +319,7 @@ impl PhotoSortApp {
                     icon::LOCK_SIMPLE
                 ))
                 .small()
-                .color(MUTED),
+                .color(colors().muted),
             );
             ui.add_space(S2);
             // The list is as tall as the window allows from the first frame,
@@ -367,7 +367,7 @@ impl PhotoSortApp {
                                     format!("Orientation override unavailable: {} · correct or remove PHOTOSORT_ROTATION_MODEL", crate::core::text::shown(path))
                                 })
                                 .small()
-                                .color(if *valid { MUTED } else { RED }),
+                                .color(if *valid { colors().muted } else { colors().red }),
                             );
                         }
                     } else if !state.running {
@@ -380,7 +380,7 @@ impl PhotoSortApp {
             if let Some(error) = error {
                 ui.add_space(S1);
                 egui::Frame::new()
-                    .fill(RED.gamma_multiply(0.12))
+                    .fill(colors().red.gamma_multiply(0.12))
                     .corner_radius(R_CONTROL + 1)
                     .inner_margin(egui::Margin::symmetric(10, 6))
                     .show(ui, |ui| {
@@ -389,7 +389,7 @@ impl PhotoSortApp {
                             .id_salt("model_error")
                             .max_height(64.0)
                             .show(ui, |ui| {
-                                ui.add(egui::Label::new(RichText::new(error).color(RED)).wrap());
+                                ui.add(egui::Label::new(RichText::new(error).color(colors().red)).wrap());
                             });
                     });
             }
@@ -488,7 +488,7 @@ impl PhotoSortApp {
         if ui
             .add_enabled(
                 request.is_some() && self.desktop_available(),
-                egui::Button::new(format!("{}  Open models folder", icon::FOLDER_OPEN)).small(),
+                egui::Button::new(format!("{}  Open models folder", icon::FOLDER_OPEN)),
             )
             .on_hover_text(hover)
             .clicked()
@@ -520,13 +520,13 @@ impl PhotoSortApp {
                     "Downloading {:.0}%",
                     p.bytes as f64 * 100.0 / p.total as f64
                 ),
-                ACCENT,
+                colors().accent,
             )),
-            (_, Some(_)) => Some(("Working…".to_owned(), ACCENT)),
-            (Health::Verified(_), None) => Some(("Installed".to_owned(), GREEN)),
+            (_, Some(_)) => Some(("Working…".to_owned(), colors().accent)),
+            (Health::Verified(_), None) => Some(("Installed".to_owned(), colors().green)),
             (Health::Missing, None) => None,
-            (Health::Outdated(_), None) => Some(("Update available".to_owned(), ACCENT)),
-            (Health::Invalid(..), None) => Some(("Damaged".to_owned(), RED)),
+            (Health::Outdated(_), None) => Some(("Update available".to_owned(), colors().accent)),
+            (Health::Invalid(..), None) => Some(("Damaged".to_owned(), colors().red)),
         };
         let hover = match &row.health {
             Health::Verified(path) | Health::Outdated(path) => Some(crate::core::text::shown(path)),
@@ -576,7 +576,7 @@ impl PhotoSortApp {
         // with no spaces at all (a checksum) breaks where the room ends.
         let line = |ui: &mut egui::Ui, label: &str, value: &str| {
             ui.horizontal_top(|ui| {
-                ui.label(RichText::new(label).small().color(MUTED));
+                ui.label(RichText::new(label).small().color(colors().muted));
                 let mut job = egui::text::LayoutJob::simple(
                     value.to_owned(),
                     egui::TextStyle::Small.resolve(ui.style()),
@@ -607,10 +607,10 @@ impl PhotoSortApp {
         if !ready {
             ui.add_enabled_ui(editable, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    if ui.small_button("Import prepared model…").clicked() {
+                    if ui.button("Import prepared model…").clicked() {
                         self.import_model(ui.ctx(), row.id);
                     }
-                    if row.bundled.is_some() && ui.small_button(download_label(row)).clicked() {
+                    if row.bundled.is_some() && ui.button(download_label(row)).clicked() {
                         self.start_model_operation(Work::Download(row.id));
                     }
                 });
@@ -632,7 +632,7 @@ impl PhotoSortApp {
                 .as_ref()
                 .is_some_and(|pending| pending.id() == row.id)
             {
-                ui.label(RichText::new("Remove this managed copy?").color(INK));
+                ui.label(RichText::new("Remove this managed copy?").color(colors().ink));
                 ui.label(
                     RichText::new(if row.bundled.is_some() {
                         "The bundled copy will be checked and used if valid."
@@ -640,7 +640,7 @@ impl PhotoSortApp {
                         "New analysis using this model will need an import or download. Existing reviews are kept."
                     })
                     .small()
-                    .color(MUTED),
+                    .color(colors().muted),
                 );
                 ui.horizontal_wrapped(|ui| {
                     if ui
@@ -655,7 +655,7 @@ impl PhotoSortApp {
                     }
                 });
             } else if ui
-                .add_enabled(editable, egui::Button::new("Remove managed copy…").small())
+                .add_enabled(editable, egui::Button::new("Remove managed copy…"))
                 .clicked()
             {
                 self.model_removal = Some(copy.clone());
@@ -729,13 +729,13 @@ impl PhotoSortApp {
                     "Downloading {:.0}%",
                     p.bytes as f64 * 100.0 / p.total as f64
                 ),
-                ACCENT,
+                colors().accent,
                 None,
             )),
-            (_, Some(_)) => Some(("Working…".to_owned(), ACCENT, None)),
+            (_, Some(_)) => Some(("Working…".to_owned(), colors().accent, None)),
             (Some(path), None) => Some((
                 "Installed".to_owned(),
-                GREEN,
+                colors().green,
                 Some(crate::core::text::shown(path)),
             )),
             (None, None) => None,
@@ -777,7 +777,7 @@ impl PhotoSortApp {
                 runtime_details(ui, snapshot);
                 if snapshot.cpu.is_some() {
                     ui.add_enabled_ui(editable, |ui| {
-                        remove = ui.small_button("Remove runtime").clicked();
+                        remove = ui.button("Remove runtime").clicked();
                     });
                 }
             }) {
@@ -809,8 +809,9 @@ impl PhotoSortApp {
                 cuda.license
             ),
             note: None,
-            pill: pill(snapshot.cuda.as_ref(), Package::Cuda)
-                .or_else(|| outdated.then(|| ("Update available".to_owned(), ACCENT, None))),
+            pill: pill(snapshot.cuda.as_ref(), Package::Cuda).or_else(|| {
+                outdated.then(|| ("Update available".to_owned(), colors().accent, None))
+            }),
             action: (snapshot.cuda.is_none() && installing(Package::Cuda).is_none()).then(|| {
                 (
                     format!(
@@ -830,13 +831,13 @@ impl PhotoSortApp {
             if asset_card(ui, card, |ui| {
                 if installed {
                     ui.add_enabled_ui(editable, |ui| {
-                        remove = ui.small_button("Remove GPU support").clicked();
+                        remove = ui.button("Remove GPU support").clicked();
                     });
                 } else {
                     ui.label(
                         RichText::new("Needs an NVIDIA graphics driver, already installed here.")
                             .small()
-                            .color(MUTED),
+                            .color(colors().muted),
                     );
                 }
             }) {
@@ -877,7 +878,7 @@ fn asset_card(ui: &mut egui::Ui, card: Card, details: impl FnOnce(&mut egui::Ui)
     let bounds = ui.clip_rect().x_range();
     let mut clicked = false;
     egui::Frame::new()
-        .fill(CARD)
+        .fill(colors().card)
         .corner_radius(R_TILE)
         .inner_margin(egui::Margin::symmetric(12, 10))
         .show(ui, |ui| {
@@ -890,7 +891,7 @@ fn asset_card(ui: &mut egui::Ui, card: Card, details: impl FnOnce(&mut egui::Ui)
                     // action leave, and is cut short only in a narrow window.
                     let width = |text: &str, font| {
                         ui.painter()
-                            .layout_no_wrap(text.to_owned(), font, INK)
+                            .layout_no_wrap(text.to_owned(), font, colors().ink)
                             .size()
                             .x
                     };
@@ -910,7 +911,7 @@ fn asset_card(ui: &mut egui::Ui, card: Card, details: impl FnOnce(&mut egui::Ui)
                             egui::Label::new(
                                 RichText::new(model)
                                     .font(egui::FontId::proportional(13.0))
-                                    .color(MUTED),
+                                    .color(colors().muted),
                             )
                             .truncate(),
                         );
@@ -940,12 +941,12 @@ fn asset_card(ui: &mut egui::Ui, card: Card, details: impl FnOnce(&mut egui::Ui)
                     }
                 });
             });
-            ui.label(RichText::new(card.about).color(INK));
-            ui.add(egui::Label::new(RichText::new(card.meta).small().color(MUTED)).wrap());
+            ui.label(RichText::new(card.about).color(colors().ink));
+            ui.add(egui::Label::new(RichText::new(card.meta).small().color(colors().muted)).wrap());
             if let Some(note) = card.note {
-                ui.add(egui::Label::new(RichText::new(note).small().color(ACCENT)).wrap());
+                ui.add(egui::Label::new(RichText::new(note).small().color(colors().accent)).wrap());
             }
-            egui::CollapsingHeader::new(RichText::new("Details").small().color(MUTED))
+            egui::CollapsingHeader::new(RichText::new("Details").small().color(colors().muted))
                 .id_salt(("model-details", card.title))
                 .show(ui, details);
         });
@@ -1001,20 +1002,26 @@ fn model_status(ui: &mut egui::Ui, state: &model_assets::State, retry: bool) {
         }
         _ if state.running => {
             ui.spinner();
-            ui.add(egui::Label::new(RichText::new(&state.message).small().color(MUTED)).truncate());
+            ui.add(
+                egui::Label::new(RichText::new(&state.message).small().color(colors().muted))
+                    .truncate(),
+            );
         }
         _ if retry => {
             ui.add(
                 egui::Label::new(
                     RichText::new("The models are ready. Retry analysis to continue.")
                         .small()
-                        .color(ACCENT),
+                        .color(colors().accent),
                 )
                 .truncate(),
             );
         }
         _ if !state.message.is_empty() => {
-            ui.add(egui::Label::new(RichText::new(&state.message).small().color(MUTED)).truncate());
+            ui.add(
+                egui::Label::new(RichText::new(&state.message).small().color(colors().muted))
+                    .truncate(),
+            );
         }
         _ => {}
     }
@@ -1041,7 +1048,7 @@ fn runtime_details(ui: &mut egui::Ui, snapshot: &model_assets::Snapshot) {
         ui.label(
             RichText::new(format!("Installed at {}", crate::core::text::shown(path)))
                 .small()
-                .color(MUTED),
+                .color(colors().muted),
         );
         return;
     }
@@ -1054,7 +1061,7 @@ fn runtime_details(ui: &mut egui::Ui, snapshot: &model_assets::Snapshot) {
                 crate::core::text::shown(&folder)
             ))
             .small()
-            .color(MUTED),
+            .color(colors().muted),
         )
         .wrap(),
     );

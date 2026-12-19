@@ -222,7 +222,7 @@ fn section_header(
                 .unwrap_or_default(),
         ),
     };
-    let color = if hovered { INK } else { GOLD };
+    let color = if hovered { colors().ink } else { colors().gold };
     match faces {
         // A person's folder shows their face, a little larger than in the sidebar.
         Some(faces) if !faces.is_empty() => {
@@ -234,7 +234,7 @@ fn section_header(
                     egui::vec2(HEADER_FACE * 1.55, HEADER_FACE),
                 ),
                 faces,
-                BG,
+                colors().bg,
             )
         }
         _ => {
@@ -247,7 +247,7 @@ fn section_header(
             );
         }
     }
-    let title = painter.layout_no_wrap(title, semibold(14.0), INK);
+    let title = painter.layout_no_wrap(title, semibold(14.0), colors().ink);
     let mut x = rect.left()
         + match faces.map_or(0, <[_]>::len) {
             0 => 26.0,
@@ -255,23 +255,34 @@ fn section_header(
             _ => people::HEADER_FACE * 1.55 + 8.0,
         };
     let title_width = title.size().x;
-    painter.galley(egui::pos2(x, y - title.size().y / 2.0), title, INK);
+    painter.galley(egui::pos2(x, y - title.size().y / 2.0), title, colors().ink);
     x += title_width + 10.0;
     if !parent.is_empty() {
-        let parent =
-            painter.layout_no_wrap(format!("in {parent}"), FontId::proportional(11.5), FAINT);
+        let parent = painter.layout_no_wrap(
+            format!("in {parent}"),
+            FontId::proportional(11.5),
+            colors().faint,
+        );
         let width = parent.size().x;
-        painter.galley(egui::pos2(x, y - parent.size().y / 2.0), parent, FAINT);
+        painter.galley(
+            egui::pos2(x, y - parent.size().y / 2.0),
+            parent,
+            colors().faint,
+        );
         x += width + 10.0;
     }
     let mut job = egui::text::LayoutJob::simple_singleline(
         counts.to_owned(),
         FontId::proportional(11.5),
-        MUTED,
+        colors().muted,
     );
     job.wrap = egui::text::TextWrapping::truncate_at_width((rect.right() - x).max(10.0));
     let counts = painter.layout_job(job);
-    painter.galley(egui::pos2(x, y - counts.size().y / 2.0), counts, MUTED);
+    painter.galley(
+        egui::pos2(x, y - counts.size().y / 2.0),
+        counts,
+        colors().muted,
+    );
 }
 
 impl PhotoSortApp {
@@ -513,8 +524,8 @@ impl PhotoSortApp {
                 .size_range(PREVIEW_MIN..=widest)
                 .frame(
                     egui::Frame::new()
-                        .fill(PANEL)
-                        .stroke(Stroke::new(1.0, EDGE))
+                        .fill(colors().panel)
+                        .stroke(Stroke::new(1.0, colors().edge))
                         .corner_radius(R_SURFACE)
                         .inner_margin(S2 - 1.0)
                         .outer_margin(egui::Margin {
@@ -611,7 +622,7 @@ impl PhotoSortApp {
                     } else {
                         "This folder is empty. Drag photos here."
                     })
-                    .color(MUTED),
+                    .color(colors().muted),
                 );
             });
             return;
@@ -886,7 +897,7 @@ impl PhotoSortApp {
                                 ui.painter().rect_stroke(
                                     rect.shrink2(egui::vec2(0.0, 4.0)),
                                     R_CONTROL,
-                                    Stroke::new(1.5, ACCENT),
+                                    Stroke::new(1.5, colors().accent),
                                     StrokeKind::Inside,
                                 );
                             }
@@ -928,11 +939,11 @@ impl PhotoSortApp {
                             (_, false) => response.on_hover_ui(|ui| {
                                 let width = people::face_card(ui, &card);
                                 ui.set_max_width(width);
-                                ui.label(RichText::new(tip).small().color(MUTED));
+                                ui.label(RichText::new(tip).small().color(colors().muted));
                             }),
                             (Some(preview), true) => response.on_hover_ui(|ui| {
                                 preview_card(ui, preview);
-                                ui.label(RichText::new(tip).small().color(MUTED));
+                                ui.label(RichText::new(tip).small().color(colors().muted));
                             }),
                             (None, true) => response.on_hover_text(tip),
                         };
@@ -1000,8 +1011,13 @@ impl PhotoSortApp {
             }
             if let Some((area, _)) = &marquee {
                 let painter = ui.painter();
-                painter.rect_filled(*area, 2.0, ACCENT.gamma_multiply(0.12));
-                painter.rect_stroke(*area, 2.0, Stroke::new(1.0, ACCENT), StrokeKind::Inside);
+                painter.rect_filled(*area, 2.0, colors().accent.gamma_multiply(0.12));
+                painter.rect_stroke(
+                    *area,
+                    2.0,
+                    Stroke::new(1.0, colors().accent),
+                    StrokeKind::Inside,
+                );
             }
             looking
         });

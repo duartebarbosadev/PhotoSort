@@ -480,8 +480,12 @@ impl PhotoSortApp {
             return;
         };
         ui.horizontal(|ui| {
-            ui.label(RichText::new(&entry.tag).font(semibold(13.0)).color(INK))
-                .on_hover_text(self.delete_reason(&entry));
+            ui.label(
+                RichText::new(&entry.tag)
+                    .font(semibold(13.0))
+                    .color(colors().ink),
+            )
+            .on_hover_text(self.delete_reason(&entry));
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                 if icon_button(ui, icon::X, "Close · Esc").clicked() {
                     self.delete_panel = false;
@@ -842,7 +846,7 @@ impl PhotoSortApp {
         ui.label(
             RichText::new(category.heading())
                 .font(semibold(14.0))
-                .color(INK),
+                .color(colors().ink),
         );
         let enabled = self.delete_enabled();
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
@@ -881,7 +885,7 @@ impl PhotoSortApp {
                 return;
             }
             if counts.acts_on == 0 {
-                ui.label(RichText::new("No better shots · kept").color(MUTED));
+                ui.label(RichText::new("No better shots · kept").color(colors().muted));
                 return;
             }
             let hover = match category {

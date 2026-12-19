@@ -275,7 +275,7 @@ impl PhotoSortApp {
                 Align2::LEFT_CENTER,
                 format!("Not in a set · {shown}"),
                 medium(10.5),
-                FAINT,
+                colors().faint,
             );
             return;
         };
@@ -291,7 +291,7 @@ impl PhotoSortApp {
             Align2::LEFT_CENTER,
             format!("{size} similar photos"),
             medium(11.0),
-            INK,
+            colors().ink,
         );
         let name = format!("Similar set of {size} · best {best_name}");
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
@@ -299,8 +299,12 @@ impl PhotoSortApp {
             .dnd_hover_payload::<super::grouping::PhotoDrag>()
             .is_some()
         {
-            ui.painter()
-                .rect_stroke(rect, R_CONTROL, Stroke::new(2.0, FOCUS), StrokeKind::Inside);
+            ui.painter().rect_stroke(
+                rect,
+                R_CONTROL,
+                Stroke::new(2.0, colors().focus),
+                StrokeKind::Inside,
+            );
         }
         if let Some(drag) = response.dnd_release_payload::<super::grouping::PhotoDrag>() {
             self.drop_on_group(&drag, group);
@@ -371,7 +375,7 @@ impl PhotoSortApp {
         let hover = ui
             .ctx()
             .animate_bool_responsive(response.id.with("hover"), hovered);
-        let fill = lerp_color(CARD, CARD_HOVER, hover);
+        let fill = lerp_color(colors().card, colors().card_hover, hover);
         painter.rect_filled(rect, R_TILE, fill);
         // Thumbnails sit on the tile itself, inset so their rounded corners
         // follow the tile's.
@@ -388,7 +392,7 @@ impl PhotoSortApp {
         let mut drawn = image_rect;
         // The placeholder stays under a thumbnail while it fades in.
         if texture.is_none() || shown < 1.0 {
-            painter.rect_filled(image_rect, image_radius, WELL);
+            painter.rect_filled(image_rect, image_radius, colors().well);
         }
         if let Some(texture) = texture {
             drawn = paint_image_tinted(
@@ -416,7 +420,7 @@ impl PhotoSortApp {
                     icon::IMAGE
                 },
                 FontId::proportional(22.0),
-                FAINT,
+                colors().faint,
             );
         }
         if media.kind == MediaKind::Video && self.textures.contains_key(&(id, false)) {
@@ -425,7 +429,7 @@ impl PhotoSortApp {
                 image_rect.left_bottom() + egui::vec2(S1, -S1),
                 Align2::LEFT_BOTTOM,
                 icon::PLAY,
-                INK,
+                PHOTO_INK,
             );
         }
         if d.rejected {
@@ -434,7 +438,7 @@ impl PhotoSortApp {
             painter.rect_stroke(
                 drawn,
                 image_radius,
-                Stroke::new(TRASH_EDGE, RED),
+                Stroke::new(TRASH_EDGE, colors().red),
                 StrokeKind::Inside,
             );
             badge(
@@ -442,7 +446,7 @@ impl PhotoSortApp {
                 image_rect.left_top() + egui::vec2(S1, S1),
                 Align2::LEFT_TOP,
                 &format!("{} Trash", icon::TRASH),
-                RED,
+                PHOTO_RED,
             );
         }
         if let Some((_, best, size)) = self.similar_group(id)
@@ -453,7 +457,7 @@ impl PhotoSortApp {
                 image_rect.left_bottom() + egui::vec2(S1, -S1),
                 Align2::LEFT_BOTTOM,
                 &format!("{} Best of {size}", icon::CROWN_SIMPLE),
-                SUGGEST,
+                PHOTO_SUGGEST,
             );
         }
         let rating = self.selected_rating(id);
@@ -463,7 +467,7 @@ impl PhotoSortApp {
                 image_rect.right_top() + egui::vec2(-S1, S1),
                 Align2::RIGHT_TOP,
                 &"★".repeat(rating as usize),
-                GOLD,
+                PHOTO_GOLD,
             );
         }
         ring(
@@ -492,18 +496,18 @@ impl PhotoSortApp {
                 Align2::LEFT_CENTER,
                 name,
                 FontId::proportional(11.5),
-                INK,
+                colors().ink,
             );
             // Organize names each tile's folder in the board's section header;
             // the guided steps have review cards instead.
             let (detail, color) = if rating > 0 {
-                ("★".repeat(rating as usize), GOLD)
+                ("★".repeat(rating as usize), colors().gold)
             } else if let Some(a) = self.analysis.get(&id).filter(|a| !a.issues.is_empty()) {
-                (a.issues.join(" · "), RED)
+                (a.issues.join(" · "), colors().red)
             } else {
                 (
                     format!("{:.1} MB", media.fingerprint.bytes as f64 / 1048576.0),
-                    MUTED,
+                    colors().muted,
                 )
             };
             painter.with_clip_rect(text_rect).text(
@@ -546,9 +550,9 @@ impl PhotoSortApp {
             .animate_bool_responsive(response.id.with("hover"), response.hovered());
         if active || hover > 0.0 {
             let fill = if active {
-                SELECTED
+                colors().selected
             } else {
-                CARD_HOVER.gamma_multiply(hover)
+                colors().card_hover.gamma_multiply(hover)
             };
             painter.rect_filled(rect, R_CONTROL, fill);
         }
@@ -559,7 +563,7 @@ impl PhotoSortApp {
         let shown = reveal(ui, id, texture.is_some());
         let mut drawn = thumb;
         if texture.is_none() || shown < 1.0 {
-            painter.rect_filled(thumb, 5.0, WELL);
+            painter.rect_filled(thumb, 5.0, colors().well);
         }
         if let Some(texture) = texture {
             drawn = paint_image_tinted(
@@ -575,7 +579,12 @@ impl PhotoSortApp {
             shimmer(ui, thumb);
         }
         if d.rejected {
-            painter.rect_stroke(drawn, 3.0, Stroke::new(2.0, RED), StrokeKind::Inside);
+            painter.rect_stroke(
+                drawn,
+                3.0,
+                Stroke::new(2.0, colors().red),
+                StrokeKind::Inside,
+            );
         }
         let left = thumb.right() + S2;
         let text = egui::Rect::from_min_max(
@@ -589,9 +598,9 @@ impl PhotoSortApp {
             self.shown_name(&media),
             FontId::proportional(11.5),
             if active {
-                INK
+                colors().ink
             } else {
-                lerp_color(MUTED, INK, 0.5)
+                lerp_color(colors().muted, colors().ink, 0.5)
             },
         );
         // Most telling first: Trash, then a group's best, then the rating.
@@ -599,12 +608,16 @@ impl PhotoSortApp {
         let mut job = egui::text::LayoutJob::default();
         let add = |job: &mut egui::text::LayoutJob, text: &str, color: Color32| {
             if !job.text.is_empty() {
-                job.append(" · ", 0.0, egui::TextFormat::simple(medium(10.5), FAINT));
+                job.append(
+                    " · ",
+                    0.0,
+                    egui::TextFormat::simple(medium(10.5), colors().faint),
+                );
             }
             job.append(text, 0.0, egui::TextFormat::simple(medium(10.5), color));
         };
         if d.rejected {
-            add(&mut job, &format!("{} Trash", icon::TRASH), RED);
+            add(&mut job, &format!("{} Trash", icon::TRASH), colors().red);
         }
         if let Some((_, best, size)) = self.similar_group(id)
             && best == id
@@ -612,22 +625,26 @@ impl PhotoSortApp {
             add(
                 &mut job,
                 &format!("{} Best of {size}", icon::CROWN_SIMPLE),
-                SUGGEST,
+                colors().suggest,
             );
         }
         if rating > 0 {
-            add(&mut job, &"★".repeat(rating as usize), GOLD);
+            add(&mut job, &"★".repeat(rating as usize), colors().gold);
         }
         if job.text.is_empty() {
             add(
                 &mut job,
                 &format!("{:.1} MB", media.fingerprint.bytes as f64 / 1048576.0),
-                FAINT,
+                colors().faint,
             );
         }
         job.wrap = egui::text::TextWrapping::truncate_at_width(text.width());
         let galley = ui.painter().layout_job(job);
-        clip.galley(egui::pos2(left, rect.center().y + 1.0), galley, MUTED);
+        clip.galley(
+            egui::pos2(left, rect.center().y + 1.0),
+            galley,
+            colors().muted,
+        );
         ring(
             ui,
             response.id,
@@ -775,13 +792,10 @@ fn badge(painter: &egui::Painter, anchor: egui::Pos2, align: Align2, text: &str,
     let galley = painter.layout_no_wrap(text.to_owned(), medium(10.5), color);
     let size = galley.size() + egui::vec2(12.0, 4.0);
     let rect = align.anchor_size(anchor, size);
-    painter.rect_filled(rect, size.y / 2.0, Color32::from_black_alpha(165));
+    painter.rect_filled(rect, size.y / 2.0, PHOTO_BACKING);
     painter.galley(rect.min + egui::vec2(6.0, 2.0), galley, color);
 }
 
-/// A loading thumbnail's placeholder: a shade lighter than its tile, so a
-/// photo arriving brightens the tile instead of flashing dark first.
-pub(super) const WELL: Color32 = Color32::from_rgb(0x32, 0x32, 0x32);
 /// How bright a photo marked for Trash in another step is drawn in grids
 /// and cards. The large views keep it bright, so it can still be judged.
 const DIMMED: f32 = 0.4;
@@ -822,7 +836,7 @@ pub(super) fn shimmer(ui: &egui::Ui, rect: egui::Rect) {
 /// will rest when it is easing to a new place.
 fn shimmer_from(ui: &egui::Ui, rect: egui::Rect, wave: egui::Pos2) {
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-    painter.rect_filled(rect, 6.0, WELL);
+    painter.rect_filled(rect, 6.0, colors().well);
     if ui.ctx().global_style().animation_time == 0.0 {
         return;
     }
@@ -864,7 +878,7 @@ pub(super) fn ring(
         ui.painter().rect_stroke(
             rect,
             radius,
-            Stroke::new(1.5, MUTED.gamma_multiply(marked)),
+            Stroke::new(1.5, colors().muted.gamma_multiply(marked)),
             StrokeKind::Inside,
         );
     }
@@ -872,14 +886,14 @@ pub(super) fn ring(
         ui.painter().rect_stroke(
             rect,
             radius,
-            Stroke::new(2.0, FOCUS.gamma_multiply(strength)),
+            Stroke::new(2.0, colors().focus.gamma_multiply(strength)),
             StrokeKind::Inside,
         );
         // A soft halo outside the tile lifts the active photo off the grid.
         ui.painter().rect_stroke(
             rect,
             radius,
-            Stroke::new(3.0, ACCENT_SOFT.gamma_multiply(strength)),
+            Stroke::new(3.0, colors().accent_soft.gamma_multiply(strength)),
             StrokeKind::Outside,
         );
     }

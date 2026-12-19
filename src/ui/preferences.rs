@@ -268,9 +268,11 @@ impl PhotoSortApp {
         };
         let menu = ui.menu_button(
             if compact {
-                RichText::new(icon::LIST)
-                    .size(15.0)
-                    .color(if available { ACCENT } else { INK })
+                RichText::new(icon::LIST).size(15.0).color(if available {
+                    colors().accent
+                } else {
+                    colors().ink
+                })
             } else {
                 RichText::new(name)
             },
@@ -391,7 +393,7 @@ impl PhotoSortApp {
                             .id_salt("settings_error")
                             .max_height(80.0)
                             .show(ui, |ui| {
-                                ui.colored_label(RED, error);
+                                ui.colored_label(colors().red, error);
                             });
                         if ui.button("Dismiss error").clicked() {
                             self.error = None;
@@ -436,8 +438,9 @@ impl PhotoSortApp {
                         if pending {
                             let (dot, _) =
                                 ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
-                            ui.painter().circle_filled(dot.center(), 3.5, ACCENT);
-                            ui.label(RichText::new("Unsaved changes").color(ACCENT));
+                            ui.painter()
+                                .circle_filled(dot.center(), 3.5, colors().accent);
+                            ui.label(RichText::new("Unsaved changes").color(colors().accent));
                         }
                         pages::trailing(ui, egui::Id::unique("settings_footer"), |ui| {
                             if ui
@@ -484,7 +487,7 @@ impl PhotoSortApp {
                             ui.label(
                                 RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION")))
                                     .small()
-                                    .color(MUTED),
+                                    .color(colors().muted),
                             );
                         });
                     });
@@ -509,7 +512,7 @@ impl PhotoSortApp {
                                 egui::Layout::left_to_right(Align::Center),
                                 |ui| {
                                     ui.set_width(96.0);
-                                    ui.label(RichText::new(label).color(MUTED));
+                                    ui.label(RichText::new(label).color(colors().muted));
                                 },
                             );
                             ui.label(value);
@@ -544,7 +547,7 @@ impl PhotoSortApp {
                     ui.label(
                         RichText::new("Apache-2.0 license. Fonts: SIL Open Font License 1.1.")
                             .small()
-                            .color(FAINT),
+                            .color(colors().faint),
                     );
                 });
             self.about = open;
