@@ -219,7 +219,7 @@ function compare(t) {
   if (g <= 0.004) return;
   const hit = Math.max(pressAt(t - STARTS[2], CLICK.easy), pressAt(t - STARTS[2], CLICK.easy2), pressAt(t - STARTS[3], CLICK.turn), pressAt(t - STARTS[4], CLICK.best));
   c.save(); c.translate(CX, FOOT - 74); c.scale(g, g);
-  c.fillStyle = '#1B1A19'; c.strokeStyle = wire(0.24); c.lineWidth = 2; rr(-215, -29, 430, 58, 29); c.fill(); c.stroke();
+  c.fillStyle = '#1A1A1A'; c.strokeStyle = wire(0.24); c.lineWidth = 2; rr(-215, -29, 430, 58, 29); c.fill(); c.stroke();
   glyph('left', -182, 0, 1.1, wire(0.5)); glyph('right', -150, 0, 1.1, wire(0.5));
   for (let i = 0; i < 3; i++) star(140 + 24 * i, 0, 7.5, wire(0.28));
   // The card's own button, as in the app: Accept suggestion, or Fix
@@ -227,8 +227,8 @@ function compare(t) {
   c.scale(1 - 0.1 * hit, 1 - 0.1 * hit);
   font(18, 600, 0);
   const label = t >= STARTS[3] && t < STARTS[4] ? 'Use suggestion' : 'Accept suggestion', w = c.measureText(label).width + 44;
-  c.fillStyle = ACCENT; rr(-w / 2, -20, w, 40, 12); c.fill();
-  symbol('check', -w / 2 + 19, 0, 0.8, ON_ACCENT); text(label, 11, 6.5, ON_ACCENT, 'center');
+  c.fillStyle = SUGGEST; rr(-w / 2, -20, w, 40, 12); c.fill();
+  symbol('check', -w / 2 + 19, 0, 0.8, ON_SUGGEST); text(label, 11, 6.5, ON_SUGGEST, 'center');
   c.restore();
 }
 
@@ -253,7 +253,7 @@ under[1] = s => {
     GROUPS.forEach(([label, w]) => {
       const on = label === 'Place' ? chosen : 0;
       c.strokeStyle = wire(0.26); c.lineWidth = 2; rr(x, TOP + 10, w, 38, 19); c.stroke();
-      if (on > 0) { c.save(); c.translate(x + w / 2, TOP + 29); c.scale(on * (1 - 0.08 * pressAt(s, CLICK.place)), on); c.fillStyle = ACCENT; rr(-w / 2, -19, w, 38, 19); c.fill(); c.restore(); }
+      if (on > 0) { c.save(); c.translate(x + w / 2, TOP + 29); c.scale(on * (1 - 0.08 * pressAt(s, CLICK.place)), on); c.fillStyle = ACCENT_FILL; rr(-w / 2, -19, w, 38, 19); c.fill(); c.restore(); }
       font(19, 500, 0); text(label, x + w / 2, TOP + 36, on > 0.5 ? ON_ACCENT : wire(0.8), 'center');
       x += w + 10;
     });
@@ -296,7 +296,7 @@ over[2] = s => {
     const gone = seg(s, click + 0.1, click + 0.45), mark = eoc(seg(s, at, at + 0.3)) * (1 - eic(gone));
     if (mark > 0.004) {
       c.save(); c.translate(CX, PANE_Y - 14); c.scale(mark, mark);
-      c.fillStyle = '#1B1A19'; c.strokeStyle = wire(0.6); c.lineWidth = 2.5; c.beginPath(); c.arc(0, 0, 28, 0, 7); c.fill(); c.stroke();
+      c.fillStyle = '#1A1A1A'; c.strokeStyle = wire(0.6); c.lineWidth = 2.5; c.beginPath(); c.arc(0, 0, 28, 0, 7); c.fill(); c.stroke();
       font(32, 500, 0); text(sign, 0, 11, INK, 'center'); c.restore();
     }
     font(29, 600, -0.2);
@@ -314,15 +314,15 @@ over[3] = (s, t) => {
   const on = seg(s, CHECK[0] - 0.1, CHECK[0] + 0.05) * (1 - seg(s, CHECK[1] - 0.05, CHECK[1] + 0.1));
   if (on > 0.004) {
     const at = y - 172 * Math.cos(2 * Math.PI * seg(s, CHECK[0], CHECK[1])), reach = 144 + 12 * on;
-    c.strokeStyle = ACCENT; c.lineWidth = 3 * on; c.lineCap = 'round';
+    c.strokeStyle = FOCUS; c.lineWidth = 3 * on; c.lineCap = 'round';
     [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sy]) => {
       const px = LEFT_X + sx * reach, py = y + sy * (reach + 24);
       c.beginPath(); c.moveTo(px - sx * 24, py); c.lineTo(px, py); c.lineTo(px, py - sy * 24); c.stroke();
     });
     const band = c.createLinearGradient(0, at - 46, 0, at + 46);
-    band.addColorStop(0, 'rgba(232,135,58,0)'); band.addColorStop(0.5, `rgba(232,135,58,${0.26 * on})`); band.addColorStop(1, 'rgba(232,135,58,0)');
+    band.addColorStop(0, 'rgba(46,147,245,0)'); band.addColorStop(0.5, `rgba(46,147,245,${0.26 * on})`); band.addColorStop(1, 'rgba(46,147,245,0)');
     c.fillStyle = band; c.fillRect(LEFT_X - 135, at - 46, 270, 92);
-    c.fillStyle = ACCENT; rr(LEFT_X - 142, at - 1.5, 284, 3, 1.5); c.fill();
+    c.fillStyle = ACCENT_FILL; rr(LEFT_X - 142, at - 1.5, 284, 3, 1.5); c.fill();
   }
   // What it is doing, what it found, and what it suggests.
   const end = leaving(s, 0, 0.3);
@@ -335,7 +335,7 @@ over[3] = (s, t) => {
   const spin = eoc(seg(s, CHECK[1] + 0.05, CHECK[1] + 0.3)) * (1 - eic(seg(s, TURN[1], TURN[1] + 0.25)));
   if (spin > 0.004) {
     c.save(); c.translate(CX, y); c.scale(spin, spin); c.rotate(-Math.PI * 2 * eio(seg(s, TURN[0], TURN[1])));
-    c.fillStyle = '#1B1A19'; c.strokeStyle = ACCENT; c.lineWidth = 2.5; c.beginPath(); c.arc(0, 0, 28, 0, 7); c.fill(); c.stroke();
+    c.fillStyle = '#1A1A1A'; c.strokeStyle = FOCUS; c.lineWidth = 2.5; c.beginPath(); c.arc(0, 0, 28, 0, 7); c.fill(); c.stroke();
     glyph('rotate', 0, 0, 1.3, ACCENT); c.restore();
   }
 };
@@ -346,8 +346,8 @@ over[4] = (s, t) => {
   keeperStarAt(CX + 10 + 600 - 14, TOP + 28, eoc(seg(s, 2.0, 2.3)) * fold);
   trashPill(WX + 20 + 600 - 14, TOP + 28, eoc(seg(s, 2.7, 2.95)) * fold, 18);
   const pose = poseAt(BEST, t), stay = pose.focus * (1 - leaving(s, 0.2, 0.4)), edge = 5 * eoc(seg(s, 2.6, 2.85)) * stay;
-  if (edge > 0.2) onPhoto(pose, (w, h) => { c.strokeStyle = ACCENT; c.lineWidth = edge; rr(-w / 2, -h / 2, w, h, h * 0.11); c.stroke(); });
-  badge(pose.x + pose.w / 2 - 10, pose.y - pose.w * 0.375 + 10, 36 * pose.w / 520, ACCENT, 'star', eoc(seg(s, CLICK.best + 0.7, CLICK.best + 1.0)) * stay);
+  if (edge > 0.2) onPhoto(pose, (w, h) => { c.strokeStyle = SUGGEST; c.lineWidth = edge; rr(-w / 2, -h / 2, w, h, h * 0.11); c.stroke(); });
+  badge(pose.x + pose.w / 2 - 10, pose.y - pose.w * 0.375 + 10, 36 * pose.w / 520, SUGGEST, 'star', eoc(seg(s, CLICK.best + 0.7, CLICK.best + 1.0)) * stay);
 };
 under[5] = s => {
   // The strip keeps a thumbnail of every photo that is open above it.
@@ -361,13 +361,13 @@ under[5] = s => {
   if (g <= 0.004) return;
   const hit = pressAt(s, CLICK.trash), cleared = eic(seg(s, CLICK.open, CLICK.open + 0.3));
   c.save(); c.translate(CX, 516); c.scale(g, g);
-  c.fillStyle = '#1B1A19'; c.strokeStyle = wire(0.24); c.lineWidth = 2; rr(-210, -31, 420, 62, 31); c.fill(); c.stroke();
+  c.fillStyle = '#1A1A1A'; c.strokeStyle = wire(0.24); c.lineWidth = 2; rr(-210, -31, 420, 62, 31); c.fill(); c.stroke();
   c.fillStyle = `rgba(229,85,79,${hit})`; rr(-196, -21, 132, 42, 21); c.fill();
-  glyph('trash', -170, 0, 0.95, hit > 0.4 ? ON_ACCENT : wire(0.75)); font(20, 500, 0); text('Trash', -150, 7, hit > 0.4 ? ON_ACCENT : wire(0.75));
+  glyph('trash', -170, 0, 0.95, hit > 0.4 ? ON_MARK : wire(0.75)); font(20, 500, 0); text('Trash', -150, 7, hit > 0.4 ? ON_MARK : wire(0.75));
   for (let i = 0; i < 5; i++) {
     const on = i < 4 ? eoc(seg(s, CLICK.star + 0.06 * (3 - i), CLICK.star + 0.06 * (3 - i) + 0.25)) * (1 - cleared) : 0;
     star(-16 + 44 * i, 0, 15, wire(0.2));
-    if (on > 0) star(-16 + 44 * i, 0, 15 * on, ACCENT);
+    if (on > 0) star(-16 + 44 * i, 0, 15 * on, GOLD);
   }
   c.restore();
 };
@@ -375,17 +375,17 @@ over[5] = (s, t) => {
   const end = leaving(s, 0, 0.3), gone = eic(seg(s, CLICK.trash + 0.25, CLICK.trash + 0.8));
   // Which photos of the strip are open: the first, then the three chosen after it.
   const g = eoc(seg(s, 1.6, 1.95)) * (1 - end), at = THUMB(eio(seg(s, CLICK.open, CLICK.open + 0.4)));
-  trace(at.x - 61, at.y - 47, 122, 94, 14, g, ACCENT, 3);
+  trace(at.x - 61, at.y - 47, 122, 94, 14, g, FOCUS, 3);
   [CLICK.add, CLICK.add2].forEach((click, i) => {
     const T = THUMB(i + 2);
-    trace(T.x - 61, T.y - 47, 122, 94, 14, eio(seg(s, click, click + 0.35)) * (1 - end) * (i === 0 ? 1 - gone : 1), ACCENT, 3);
+    trace(T.x - 61, T.y - 47, 122, 94, 14, eio(seg(s, click, click + 0.35)) * (1 - end) * (i === 0 ? 1 - gone : 1), FOCUS, 3);
   });
   // The stars the first photo was given stay under its thumbnail.
   const rated = THUMB(0);
-  for (let i = 0; i < 4; i++) { const on = eoc(seg(s, CLICK.open + 0.5 + 0.05 * i, CLICK.open + 0.75 + 0.05 * i)) * (1 - end); if (on > 0) star(rated.x - 24 + 16 * i, rated.y + 62, 7 * on, ACCENT); }
+  for (let i = 0; i < 4; i++) { const on = eoc(seg(s, CLICK.open + 0.5 + 0.05 * i, CLICK.open + 0.75 + 0.05 * i)) * (1 - end); if (on > 0) star(rated.x - 24 + 16 * i, rated.y + 62, 7 * on, GOLD); }
   // One of the three is picked out, then marked for the Trash.
   const pose = poseAt(CULLED, t), x = eoc(seg(s, CLICK.trash, CLICK.trash + 0.3)) * pose.focus, picked = eoc(seg(s, CLICK.pick, CLICK.pick + 0.25)) * (1 - x);
-  if (picked > 0.004) onPhoto(pose, (w, h) => { c.strokeStyle = ACCENT; c.lineWidth = 5 * picked; rr(-w / 2, -h / 2, w, h, h * 0.11); c.stroke(); });
+  if (picked > 0.004) onPhoto(pose, (w, h) => { c.strokeStyle = FOCUS; c.lineWidth = 5 * picked; rr(-w / 2, -h / 2, w, h, h * 0.11); c.stroke(); });
   if (x > 0.004) onPhoto(pose, (w, h) => { c.strokeStyle = RED; c.lineWidth = 7 * x; rr(-w / 2, -h / 2, w, h, h * 0.11); c.stroke(); badge(0, 0, w * 0.12, RED, 'cross', x); });
 };
 const ROWS = [['folder', 'Moving', 12], ['rotate', 'Rotating', 1], ['trash', 'Going to the Trash', 4]];
@@ -410,10 +410,10 @@ under[6] = s => {
   const g = eoc(seg(s, 1.85, 2.25)) * (1 - leaving(s, 0, 0.4)), press = pressAt(s, CLICK.apply), fin = seg(s, CLICK.apply + 1.05, CLICK.apply + 1.3);
   if (g <= 0.004) return;
   c.save(); c.translate(CX, TOP + 150 + 104 * 3 + 16); c.scale(g * (1 - 0.07 * press), g * (1 - 0.07 * press));
-  c.shadowColor = `rgba(232,135,58,${0.35 * (1 - fin)})`; c.shadowBlur = 40;
-  c.fillStyle = fin > 0.5 ? GREEN : ACCENT; rr(-120, -38, 240, 76, 38); c.fill(); c.shadowColor = 'transparent';
+  c.shadowColor = `rgba(46,147,245,${0.35 * (1 - fin)})`; c.shadowBlur = 40;
+  c.fillStyle = fin > 0.5 ? GREEN : ACCENT_FILL; rr(-120, -38, 240, 76, 38); c.fill(); c.shadowColor = 'transparent';
   font(30, 600, -0.2);
-  slideWords(fin > 0.5 ? 'Applied' : 'Apply', 0, 10.5, 30, ON_ACCENT, () => (fin > 0.5 ? seg(fin, 0.5, 1) : 1), fin > 0.5 ? 0 : seg(fin, 0, 0.5));
+  slideWords(fin > 0.5 ? 'Applied' : 'Apply', 0, 10.5, 30, fin > 0.5 ? ON_MARK : ON_ACCENT, () => (fin > 0.5 ? seg(fin, 0.5, 1) : 1), fin > 0.5 ? 0 : seg(fin, 0, 0.5));
   c.restore();
 };
 over[7] = s => {

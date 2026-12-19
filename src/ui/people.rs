@@ -242,7 +242,13 @@ pub(super) fn face_card(ui: &mut egui::Ui, people: &[(String, Vec<FaceImage>)]) 
                 let (rect, _) =
                     ui.allocate_exact_size(egui::vec2(column, CARD_FACE), Sense::hover());
                 if let Some(face) = faces.first() {
-                    paint_face(ui.painter(), rect.center(), CARD_FACE / 2.0, *face, PANEL);
+                    paint_face(
+                        ui.painter(),
+                        rect.center(),
+                        CARD_FACE / 2.0,
+                        *face,
+                        colors().panel,
+                    );
                 }
                 let more = &faces[faces.len().min(1)..];
                 if !more.is_empty() {
@@ -256,7 +262,7 @@ pub(super) fn face_card(ui: &mut egui::Ui, people: &[(String, Vec<FaceImage>)]) 
                             left + CARD_MORE / 2.0 + i as f32 * (CARD_MORE + CARD_GAP),
                             row.center().y,
                         );
-                        paint_face(ui.painter(), center, CARD_MORE / 2.0, *face, PANEL);
+                        paint_face(ui.painter(), center, CARD_MORE / 2.0, *face, colors().panel);
                     }
                 }
                 ui.vertical_centered(|ui| {

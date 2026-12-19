@@ -1,6 +1,8 @@
 //! Headless screenshot gallery of the real application UI.
 //! Usage: ui_gallery <photo-folder> <new-output-dir> [max-photos]
 //! With GALLERY_ONLY=dialogs only the dialog shots are taken.
+//! With --readme alone it retakes the README's screenshots in place instead,
+//! from tests/samples. Needs cwebp on the PATH, and macOS for its window buttons.
 //! Photos are copied into a temporary library; data and cache roots are
 //! temporary too, so nothing outside the output directory is written.
 use eframe::egui;
@@ -12,15 +14,28 @@ use photosort::{
 use std::{path::PathBuf, time::Duration};
 
 fn main() -> anyhow::Result<()> {
-    let mut args = std::env::args_os().skip(1);
-    let source = PathBuf::from(args.next().ok_or_else(|| anyhow::anyhow!("photo folder"))?);
-    let out = PathBuf::from(args.next().ok_or_else(|| anyhow::anyhow!("output dir"))?);
+    let mut args = std::env::args_os().skip(1).peekable();
+    let readme = args.next_if(|arg| arg == "--readme").is_some();
+    let (source, out) = if readme {
+        let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        (
+            repository.join("tests/samples"),
+            repository.join("assets/screenshots"),
+        )
+    } else {
+        (
+            PathBuf::from(args.next().ok_or_else(|| anyhow::anyhow!("photo folder"))?),
+            PathBuf::from(args.next().ok_or_else(|| anyhow::anyhow!("output dir"))?),
+        )
+    };
     let limit: usize = args
         .next()
         .map(|v| v.to_string_lossy().parse())
         .transpose()?
         .unwrap_or(36);
-    std::fs::create_dir(&out)?;
+    if !readme {
+        std::fs::create_dir(&out)?;
+    }
     let data = tempfile::tempdir()?;
     let cache = tempfile::tempdir()?;
     // SAFETY: set before any other thread exists.
@@ -63,7 +78,20 @@ fn main() -> anyhow::Result<()> {
     }
 
     write_demo_photos(&root)?;
+    if readme {
+        // Nearly black or white frames say little in a README.
+        for name in [
+            "20230428_035435_IMG_4666 copy.JPG",
+            "DSC01310.jpg",
+            "DSC01320.jpg",
+        ] {
+            std::fs::remove_file(root.join(name))?;
+        }
+    }
     fixed_times(&root)?;
+    if readme {
+        return readme_shots(&root, &out);
+    }
 
     let shots: &[(&str, Option<Step>, bool, [f32; 2])] = &[
         (
@@ -345,7 +373,7 @@ fn main() -> anyhow::Result<()> {
             .with_pixels_per_point(2.0)
             .build_eframe(|cc| PhotoSortApp::new(cc, Some(folder)));
         settle(&mut harness);
-        harness.state_mut().gallery_seed_reviews();
+        harness.state_mut().gallery_seed_reviews(true);
         harness
             .state_mut()
             .gallery_left_strip(name.contains("left-strip"));
@@ -684,6 +712,120 @@ fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The README's screenshots: one session taken through the steps in order, so
+/// what one shot accepts is still there in the next. Nothing is applied.
+fn readme_shots(root: &std::path::Path, out: &std::path::Path) -> anyhow::Result<()> {
+    use egui_kittest::kittest::Queryable;
+    let folder = root.to_path_buf();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1440.0, 960.0))
+        .with_pixels_per_point(2.0)
+        .with_theme(egui::Theme::Dark)
+        .build_eframe(|cc| PhotoSortApp::new(cc, Some(folder)));
+    settle(&mut harness);
+    harness.state_mut().gallery_seed_reviews(false);
+    if cfg!(target_os = "macos") {
+        harness.state_mut().gallery_window_buttons();
+    }
+    harness.state_mut().gallery_left_strip(true);
+    let open = |harness: &mut Harness<'_, PhotoSortApp>, step: Step, photo_size: f32| {
+        harness.state_mut().gallery_step(step);
+        harness.state_mut().gallery_photo_size(photo_size);
+        settle(harness);
+        harness.state_mut().gallery_close_model_dialog();
+        settle(harness);
+    };
+    let accept_first = |harness: &mut Harness<'_, PhotoSortApp>, label: &str| {
+        let suggestion = harness
+            .query_all_by_label_contains(label)
+            .next()
+            .ok_or_else(|| anyhow::anyhow!("no {label} button"))?;
+        suggestion.click();
+        settle(harness);
+        anyhow::Ok(())
+    };
+    let shot = |harness: &mut Harness<'_, PhotoSortApp>, name: &str| -> anyhow::Result<()> {
+        // No pointer, so nothing is drawn hovered.
+        harness.event(egui::Event::PointerGone);
+        settle(harness);
+        let mut image = harness.render().map_err(|e| anyhow::anyhow!("{e}"))?;
+        draw_window(&mut image);
+        save_webp(&image, &out.join(format!("{name}.webp")))?;
+        eprintln!("{name}");
+        Ok(())
+    };
+    open(&mut harness, Step::Organize, 220.0);
+    harness.state_mut().gallery_organize_by_date();
+    settle(&mut harness);
+    harness.state_mut().gallery_select(1);
+    shot(&mut harness, "organize")?;
+    open(&mut harness, Step::EasyDelete, 300.0);
+    accept_first(&mut harness, "Accept suggestion")?;
+    shot(&mut harness, "easy-delete")?;
+    open(&mut harness, Step::Rotation, 420.0);
+    shot(&mut harness, "fix-rotation")?;
+    accept_first(&mut harness, "Use suggestion")?;
+    open(&mut harness, Step::PickBest, 260.0);
+    accept_first(&mut harness, "Accept suggestion")?;
+    shot(&mut harness, "pick-best")?;
+    open(&mut harness, Step::Cull, 220.0);
+    harness.state_mut().gallery_review(true);
+    harness.state_mut().gallery_details(true);
+    harness.state_mut().gallery_select(1);
+    shot(&mut harness, "cull")?;
+    harness
+        .state_mut()
+        .gallery_compare_named(&["jpg_sample.jpg", "DSC01232.jpg"]);
+    shot(&mut harness, "viewer-compare")?;
+    open(&mut harness, Step::Review, 220.0);
+    shot(&mut harness, "review")?;
+    Ok(())
+}
+
+/// What the system draws around the app's own picture: a window's rounded
+/// corners and, on macOS, its three buttons.
+fn draw_window(image: &mut image::RgbaImage) {
+    const RADIUS: f32 = 32.0;
+    let (width, height) = (image.width() as f32, image.height() as f32);
+    for (x, y, pixel) in image.enumerate_pixels_mut() {
+        let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+        let dx = (RADIUS - x).max(x - (width - RADIUS)).max(0.0);
+        let dy = (RADIUS - y).max(y - (height - RADIUS)).max(0.0);
+        let inside = (RADIUS + 0.5 - dx.hypot(dy)).clamp(0.0, 1.0);
+        pixel[3] = (f32::from(pixel[3]) * inside) as u8;
+        if cfg!(target_os = "macos") {
+            for (center, color) in [
+                (42.0, [0xFF_u8, 0x5F, 0x57]),
+                (88.0, [0xFE, 0xBC, 0x2E]),
+                (134.0, [0x28, 0xC8, 0x40]),
+            ] {
+                let over = (14.5 - (x - center).hypot(y - 44.0)).clamp(0.0, 1.0);
+                for (channel, color) in pixel.0.iter_mut().zip(color) {
+                    *channel = egui::lerp(f32::from(*channel)..=f32::from(color), over) as u8;
+                }
+            }
+        }
+    }
+}
+
+/// Saves a lossy WebP with cwebp: the image crate only writes lossless ones,
+/// several times the size.
+fn save_webp(image: &image::RgbaImage, path: &std::path::Path) -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let folder = tempfile::tempdir()?;
+    let png = folder.path().join("shot.png");
+    image.save(&png)?;
+    let status = std::process::Command::new("cwebp")
+        .args(["-quiet", "-q", "88", "-m", "6"])
+        .arg(&png)
+        .arg("-o")
+        .arg(path)
+        .status()
+        .context("cwebp is needed to save the screenshots")?;
+    anyhow::ensure!(status.success(), "cwebp could not write {}", path.display());
+    Ok(())
+}
+
 /// The Review step in a copy of the library: empty, with changes from
 /// several steps, and after Apply.
 fn review_scenes(root: &std::path::Path, out: &std::path::Path) -> anyhow::Result<()> {
@@ -765,8 +907,8 @@ fn pump_main() {
 /// camera would name them (see `PhotoSortApp::gallery_seed_reviews`): for Easy
 /// Delete an exact copy of the harbour, a softer, slightly shifted copy of the
 /// island, an out-of-focus desert, an underexposed and an overexposed frame; a
-/// sideways Chrysler Building for Fix Rotation, and a three-frame burst of the
-/// street where only the first frame is sharp.
+/// sideways Chrysler Building for Fix Rotation, and a burst of the street whose
+/// last two frames are out of focus.
 fn write_demo_photos(root: &std::path::Path) -> anyhow::Result<()> {
     use image::{DynamicImage, imageops::FilterType};
     let open = |name: &str| -> anyhow::Result<DynamicImage> {

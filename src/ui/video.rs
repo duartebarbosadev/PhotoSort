@@ -91,12 +91,12 @@ impl PhotoSortApp {
                 .data_mut(|d| d.insert_temp(egui::Id::unique(VIDEO_SHOWN), (id, frame)));
         }
         let painter = ui.painter().with_clip_rect(rect);
-        painter.rect_filled(rect, R_SURFACE, BG);
+        painter.rect_filled(rect, R_SURFACE, colors().stage);
         if active {
             painter.rect_stroke(
                 rect,
                 R_SURFACE,
-                Stroke::new(1.5, ACCENT),
+                Stroke::new(1.5, colors().focus),
                 StrokeKind::Inside,
             );
         }
@@ -110,7 +110,7 @@ impl PhotoSortApp {
                 Align2::LEFT_TOP,
                 format!("VIDEO · {}", self.shown_name(&media)),
                 FontId::proportional(11.0),
-                MUTED,
+                colors().muted,
             );
         }
         let state = self.runtime.playback.snapshot();
@@ -170,7 +170,7 @@ impl PhotoSortApp {
                     "VIDEO"
                 },
                 FontId::proportional(13.0),
-                MUTED,
+                colors().muted,
             );
         }
         let controls_rect = egui::Rect::from_min_max(
@@ -193,7 +193,7 @@ impl PhotoSortApp {
                     }
                 } else if let Some(error) = state.error.as_ref().filter(|_| owns) {
                     let mut recovery = |ui: &mut egui::Ui| {
-                        ui.label(RichText::new("Playback unavailable").color(RED))
+                        ui.label(RichText::new("Playback unavailable").color(colors().red))
                             .on_hover_text(error);
                         ui.horizontal(|ui| {
                             if ui.button("Retry").clicked() {
@@ -288,6 +288,7 @@ fn playback_controls(ui: &mut egui::Ui, player: &playback::Player, state: &playb
         }
         ui.menu_button("Audio", |ui| {
             let mut volume = state.volume;
+            quiet_slider(ui);
             if ui
                 .add(egui::Slider::new(&mut volume, 0.0..=1.0).text("Volume"))
                 .changed()
@@ -303,6 +304,7 @@ fn playback_controls(ui: &mut egui::Ui, player: &playback::Player, state: &playb
         });
     });
     let mut position = state.seek_target.unwrap_or(state.position);
+    quiet_slider(ui);
     ui.spacing_mut().slider_width = ui.available_width().max(24.0);
     if ui
         .add_enabled(
@@ -316,7 +318,7 @@ fn playback_controls(ui: &mut egui::Ui, player: &playback::Player, state: &playb
     ui.label(
         RichText::new(format!("{} / {}", time(position), time(state.duration)))
             .small()
-            .color(MUTED),
+            .color(colors().muted),
     );
 }
 

@@ -889,3 +889,31 @@ fn run_ai_on_says_where_ai_will_run_then_where_it_runs() {
     );
     app.runtime.shutdown();
 }
+
+#[test]
+fn the_theme_setting_switches_the_whole_app_and_system_follows_the_computer() {
+    use crate::core::preferences::Theme;
+    let (_dir, mut app) = fixture();
+    let ctx = egui::Context::default();
+    theme_install(&ctx);
+    for (theme, system, light) in [
+        (Theme::Light, egui::Theme::Dark, true),
+        (Theme::Dark, egui::Theme::Light, false),
+        (Theme::System, egui::Theme::Light, true),
+        (Theme::System, egui::Theme::Dark, false),
+    ] {
+        let mut draft = app.preferences.clone();
+        draft.theme = theme;
+        app.save_settings(draft);
+        for _ in 0..2 {
+            let input = egui::RawInput {
+                system_theme: Some(system),
+                ..Default::default()
+            };
+            let _ = ctx.run_test(input, |ui| app.update_workspace(ui, false));
+        }
+        assert_eq!(colors().bg.r() > 128, light, "{theme:?} on {system:?}");
+        assert_eq!(!ctx.global_style().visuals.dark_mode, light, "{theme:?}");
+    }
+    app.runtime.shutdown();
+}

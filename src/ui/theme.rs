@@ -1,50 +1,187 @@
 //! Visual system ("Grade"). Quiet, low-contrast surfaces in the spirit of a
 //! calm desktop app: a neutral near-black canvas keeps colour judgement
 //! honest behind the photographs, the folder sidebar sits on a slightly
-//! lighter warm grey, and panels are soft cards one small step above the
-//! canvas with a barely-there edge. Secondary text is a muted warm grey. One
-//! warm orange marks focus, the active page and the primary action.
+//! lighter grey, and panels are soft cards one small step above the canvas
+//! with a barely-there edge. The greys carry no tint. The two colours come from
+//! the app icon: blue marks where you are, what is selected and what you can
+//! click, and orange only what PhotoSort suggests. Ratings and folders are gold.
 //! Selection is a lifted neutral. Type is Inter (compact); icons are Phosphor.
 use eframe::egui::{self, Color32, CornerRadius, FontFamily, FontId, Stroke, TextStyle};
 
 const fn rgb(hex: u32) -> Color32 {
     Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }
-/// Surround behind photographs and the main canvas. Neutral, so no tint
-/// competes with the photographs.
-pub const BG: Color32 = rgb(0x181818);
-/// A segmented switch's track on the canvas: a step below it, as the
-/// canvas is below the bars where the other switches sit.
-pub const SUNKEN: Color32 = rgb(0x121212);
-/// The title and page bars that frame the window: the canvas with a hint of
-/// warmth.
-pub const CHROME: Color32 = rgb(0x1C1B1A);
-/// Panels and cards: one quiet step above the canvas.
-pub const PANEL: Color32 = rgb(0x1F1E1D);
-/// The folder sidebar: a slightly lighter warm grey than the panels beside it.
-pub const SIDEBAR: Color32 = rgb(0x262523);
-/// Floating bars and popovers, one step above the panels.
-pub const ELEVATED: Color32 = rgb(0x292826);
-/// Raised controls and tiles.
-pub const CARD: Color32 = rgb(0x2B2A28);
-pub const CARD_HOVER: Color32 = rgb(0x353432);
-/// Hairlines inside menus and lists; panels are separated by tone instead.
-pub const LINE: Color32 = rgb(0x2D2C2A);
-/// A barely-there edge that catches light on cards and raised surfaces.
-pub const EDGE: Color32 = Color32::from_rgba_premultiplied(13, 13, 13, 13);
-pub const INK: Color32 = rgb(0xE9E7E3);
-pub const MUTED: Color32 = rgb(0xA8A49E);
-pub const FAINT: Color32 = rgb(0x6E6A65);
-/// The one accent: focus, the active page, the primary action per screen.
-pub const ACCENT: Color32 = rgb(0xE8873A);
+/// The colours of one mode. Every screen reads them through [`colors`].
+pub struct Colors {
+    /// The main canvas. Neutral, so no tint competes with the photographs.
+    pub bg: Color32,
+    /// Right around a photo being judged. In light mode a step darker than
+    /// the canvas: against near-white a photo looks darker than it is.
+    pub stage: Color32,
+    /// A segmented switch's track on the canvas: a step below it, as the
+    /// canvas is below the bars where the other switches sit.
+    pub sunken: Color32,
+    /// The title and page bars that frame the window.
+    pub chrome: Color32,
+    /// Panels and cards: one quiet step above the canvas.
+    pub panel: Color32,
+    /// The folder sidebar: a slightly lighter grey than the bars beside it in
+    /// dark mode, a slightly darker one in light mode.
+    pub sidebar: Color32,
+    /// Floating bars and popovers, one step above the panels.
+    pub elevated: Color32,
+    /// Raised controls and tiles.
+    pub card: Color32,
+    pub card_hover: Color32,
+    /// The edge of a button. Dark mode needs none: its buttons are lighter
+    /// than any surface they sit on.
+    pub control_edge: Color32,
+    /// Text fields and segmented switches sit inset in the bars.
+    pub field: Color32,
+    /// A loading thumbnail's placeholder: a shade off its tile, so a photo
+    /// arriving does not flash.
+    pub well: Color32,
+    /// Hairlines inside menus and lists; panels are separated by tone instead.
+    pub line: Color32,
+    /// A barely-there edge on cards and raised surfaces.
+    pub edge: Color32,
+    pub ink: Color32,
+    pub muted: Color32,
+    pub faint: Color32,
+    /// The accent as text, icons and thin marks, readable when small.
+    pub accent: Color32,
+    /// Translucent accent: the halo around the active photo.
+    pub accent_soft: Color32,
+    /// The frame around the active photo.
+    pub focus: Color32,
+    /// Stars, the photo score and folder icons: marks, too light for small
+    /// text in light mode.
+    pub gold: Color32,
+    /// What PhotoSort suggests, as text.
+    pub suggest: Color32,
+    /// Selected toggles and rows: a neutral, never a muddy tint.
+    pub selected: Color32,
+    /// The raised pill of a segmented switch.
+    pub pill: Color32,
+    /// The rail of a slider.
+    pub rail: Color32,
+    /// The track of a switch that is off, and a star that is not given.
+    pub track: Color32,
+    pub red: Color32,
+    pub green: Color32,
+    /// Text and icons drawn on a red or green fill.
+    pub on_mark: Color32,
+    pub warn: Color32,
+    /// How far a similarity group's hue is drawn towards the ink.
+    pub group_ink: f32,
+    /// How dark shadows are, out of 1.
+    shadow: f32,
+}
+const DARK: Colors = Colors {
+    bg: rgb(0x181818),
+    stage: rgb(0x181818),
+    sunken: rgb(0x121212),
+    chrome: rgb(0x1B1B1B),
+    panel: rgb(0x1E1E1E),
+    sidebar: rgb(0x242424),
+    elevated: rgb(0x282828),
+    card: rgb(0x2A2A2A),
+    card_hover: rgb(0x343434),
+    control_edge: Color32::TRANSPARENT,
+    field: rgb(0x181818),
+    well: rgb(0x323232),
+    line: rgb(0x2D2D2D),
+    edge: Color32::from_rgba_premultiplied(13, 13, 13, 13),
+    ink: rgb(0xEAEAEA),
+    muted: rgb(0xA8A8A8),
+    faint: rgb(0x8C8C8C),
+    accent: rgb(0x69B3FF),
+    accent_soft: Color32::from_rgba_premultiplied(12, 37, 62, 64),
+    focus: rgb(0x2E93F5),
+    gold: rgb(0xFFD047),
+    suggest: SUGGEST_FILL,
+    selected: rgb(0x3A3A3A),
+    pill: rgb(0x3A3A3A),
+    rail: rgb(0x4A4A4A),
+    track: rgb(0x747474),
+    red: rgb(0xE5554F),
+    green: rgb(0x5DBE7E),
+    on_mark: Color32::BLACK,
+    warn: rgb(0xE6B450),
+    group_ink: 0.0,
+    shadow: 1.0,
+};
+const LIGHT: Colors = Colors {
+    bg: rgb(0xE4E4E4),
+    stage: rgb(0xCACACA),
+    sunken: rgb(0xD2D2D2),
+    chrome: rgb(0xEEEEEE),
+    panel: rgb(0xF4F4F4),
+    sidebar: rgb(0xE9E9E9),
+    elevated: rgb(0xFBFBFB),
+    card: rgb(0xFFFFFF),
+    card_hover: rgb(0xF0F0F0),
+    control_edge: Color32::from_rgba_premultiplied(0, 0, 0, 40),
+    field: rgb(0xDCDCDC),
+    well: rgb(0xD0D0D0),
+    line: rgb(0xD4D4D4),
+    edge: Color32::from_rgba_premultiplied(0, 0, 0, 30),
+    ink: rgb(0x1A1A1A),
+    muted: rgb(0x484848),
+    faint: rgb(0x575757),
+    accent: rgb(0x0059B0),
+    accent_soft: Color32::from_rgba_premultiplied(4, 28, 52, 64),
+    focus: ACCENT_FILL,
+    gold: rgb(0xC28000),
+    suggest: rgb(0x8F4600),
+    selected: rgb(0xD8D8D8),
+    pill: rgb(0xFFFFFF),
+    rail: rgb(0xB4B4B4),
+    track: rgb(0x808080),
+    red: rgb(0xB81A38),
+    green: rgb(0x1C6B42),
+    on_mark: Color32::WHITE,
+    warn: rgb(0x6B5500),
+    group_ink: 0.35,
+    shadow: 0.3,
+};
+
+thread_local! {
+    /// Whether the frame being drawn on this thread is in light mode.
+    static LIGHT_MODE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+/// The colours of the mode being drawn.
+pub fn colors() -> &'static Colors {
+    if LIGHT_MODE.get() { &LIGHT } else { &DARK }
+}
+/// Draws from here on in the mode of `ui`'s own style, at the start of a frame.
+pub(super) fn follow_mode(ui: &egui::Ui) {
+    LIGHT_MODE.set(!ui.visuals().dark_mode);
+}
+
+/// The accent as a fill: the active page, the primary action per screen.
+pub const ACCENT_FILL: Color32 = rgb(0x0F6FD1);
 /// Text and icons drawn on an accent fill.
-pub const ON_ACCENT: Color32 = rgb(0x17120E);
-/// Selected toggles and rows: a lifted neutral, never a muddy tint.
-pub const SELECTED: Color32 = rgb(0x3B3936);
-/// Translucent accent for text selection.
-pub const ACCENT_SOFT: Color32 = Color32::from_rgba_premultiplied(58, 34, 15, 64);
-pub const RED: Color32 = rgb(0xE5554F);
-pub const GREEN: Color32 = rgb(0x5DBE7E);
+pub const ON_ACCENT: Color32 = Color32::WHITE;
+/// What PhotoSort suggests, and nothing else: the button that accepts it.
+pub const SUGGEST_FILL: Color32 = rgb(0xFF9D33);
+/// Text and icons drawn on a suggestion fill.
+pub const ON_SUGGEST: Color32 = rgb(0x1A0D00);
+/// The backing of coloured marks over a photo: dark enough to read them when
+/// they reach past it onto a white tile.
+pub const PHOTO_BACKING: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 225);
+/// Text and marks over a photo. They sit on a dark backing of their own, so
+/// they are the same in both modes.
+pub const PHOTO_INK: Color32 = DARK.ink;
+pub const PHOTO_MUTED: Color32 = DARK.muted;
+pub const PHOTO_RED: Color32 = DARK.red;
+pub const PHOTO_ACCENT: Color32 = DARK.accent;
+pub const PHOTO_GOLD: Color32 = DARK.gold;
+pub const PHOTO_SUGGEST: Color32 = SUGGEST_FILL;
+/// A shadow `alpha` dark in dark mode, and lighter on light surfaces.
+pub(super) fn shadow(alpha: u8) -> Color32 {
+    Color32::from_black_alpha((f32::from(alpha) * colors().shadow) as u8)
+}
 /// The red edge around a photo marked for Trash. The photo itself stays at
 /// full brightness, so it can still be judged against the keeper.
 pub const TRASH_EDGE: f32 = 3.0;
@@ -84,22 +221,35 @@ pub(super) fn button_row_height(ui: &egui::Ui) -> f32 {
     (text + 2.0 * ui.spacing().button_padding.y).max(ui.spacing().interact_size.y)
 }
 
-/// The screen's main action: accent fill, dark text.
+/// The screen's main action: accent fill, white text.
 pub(super) fn primary(text: impl Into<String>) -> egui::Button<'static> {
     egui::Button::new(
         egui::RichText::new(text.into())
             .font(medium(12.0))
             .color(ON_ACCENT),
     )
-    .fill(ACCENT)
+    .fill(ACCENT_FILL)
     .stroke(Stroke::NONE)
     .corner_radius(R_CONTROL)
+}
+/// Grey sliders in `ui`, whose rail shows on any surface, so they read as
+/// sliders rather than a lone circle.
+pub(super) fn quiet_slider(ui: &mut egui::Ui) {
+    let visuals = ui.visuals_mut();
+    for state in [
+        &mut visuals.widgets.inactive,
+        &mut visuals.widgets.hovered,
+        &mut visuals.widgets.active,
+    ] {
+        state.bg_fill = colors().rail;
+    }
+    visuals.selection.bg_fill = colors().faint;
 }
 /// A small uppercase panel caption, as used over panel sections.
 pub(super) fn caption(text: &str) -> egui::RichText {
     egui::RichText::new(text.to_uppercase())
         .font(semibold(10.0))
-        .color(MUTED)
+        .color(colors().muted)
 }
 /// A frameless icon button. Its tooltip is also its accessible name, so
 /// assistive technology never reads the icon font's private-use glyph.
@@ -161,15 +311,15 @@ pub(super) fn modal(id: egui::Id) -> egui::Modal {
         .backdrop_color(Color32::from_black_alpha(140))
         .frame(
             egui::Frame::new()
-                .fill(PANEL)
-                .stroke(Stroke::new(1.0, EDGE))
+                .fill(colors().panel)
+                .stroke(Stroke::new(1.0, colors().edge))
                 .corner_radius(R_SURFACE + 2)
                 .inner_margin(egui::Margin::same(20))
                 .shadow(egui::Shadow {
                     offset: [0, 12],
                     blur: 40,
                     spread: 0,
-                    color: Color32::from_black_alpha(110),
+                    color: shadow(110),
                 }),
         )
 }
@@ -239,15 +389,15 @@ pub(super) fn floating_bar<R>(
     ui.horizontal(|ui| {
         ui.add_space(inset);
         let output = egui::Frame::new()
-            .fill(ELEVATED)
-            .stroke(Stroke::new(1.0, EDGE))
+            .fill(colors().elevated)
+            .stroke(Stroke::new(1.0, colors().edge))
             .corner_radius(R_SURFACE + 4)
             .inner_margin(egui::Margin::symmetric(MARGIN as i8, (S1 + 1.0) as i8))
             .shadow(egui::epaint::Shadow {
                 offset: [0, 8],
                 blur: 28,
                 spread: 0,
-                color: Color32::from_black_alpha(120),
+                color: shadow(120),
             })
             .show(ui, |ui| {
                 let inner = available - 2.0 * MARGIN - 2.0;
@@ -298,7 +448,7 @@ impl egui::Widget for Switch<'_> {
         } else {
             String::new()
         };
-        let galley = ui.painter().layout_no_wrap(shown, font, INK);
+        let galley = ui.painter().layout_no_wrap(shown, font, colors().ink);
         let gap = if self.show_label { S2 } else { 0.0 };
         let height = track
             .y
@@ -321,8 +471,12 @@ impl egui::Widget for Switch<'_> {
                 egui::pos2(rect.left(), rect.center().y - track.y / 2.0),
                 track,
             );
-            let off_fill = if response.hovered() { CARD_HOVER } else { LINE };
-            let fill = lerp_color(off_fill, ACCENT, t);
+            let off_fill = if response.hovered() {
+                colors().faint
+            } else {
+                colors().track
+            };
+            let fill = lerp_color(off_fill, ACCENT_FILL, t);
             let fill = if enabled {
                 fill
             } else {
@@ -338,9 +492,17 @@ impl egui::Widget for Switch<'_> {
             painter.circle_filled(
                 egui::pos2(x, track_rect.center().y),
                 radius,
-                if enabled { Color32::WHITE } else { MUTED },
+                if enabled {
+                    Color32::WHITE
+                } else {
+                    colors().muted
+                },
             );
-            let text = if enabled { INK } else { FAINT };
+            let text = if enabled {
+                colors().ink
+            } else {
+                colors().faint
+            };
             painter.galley(
                 egui::pos2(
                     track_rect.right() + gap,
@@ -378,7 +540,7 @@ pub(super) fn segmented(
     selected: Option<usize>,
     height: f32,
 ) -> Option<usize> {
-    segmented_on(ui, id, segments, selected, height, BG)
+    segmented_on(ui, id, segments, selected, height, colors().field)
 }
 /// `segmented` with its track in `track`, a step below what it sits on: the
 /// canvas on a bar, `SUNKEN` on the canvas.
@@ -396,7 +558,7 @@ pub(super) fn segmented_on(
         .iter()
         .map(|s| {
             ui.painter()
-                .layout_no_wrap(s.shown.clone(), medium(font.size), INK)
+                .layout_no_wrap(s.shown.clone(), medium(font.size), colors().ink)
                 .size()
                 .x
                 + 2.0 * S3
@@ -428,12 +590,8 @@ pub(super) fn segmented_on(
         let pill = egui::Rect::from_x_y_ranges(left..=right, target.y_range());
         let radius = CornerRadius::same((pill.height() / 2.0) as u8);
         // A one-pixel drop shadow lifts the pill off its track.
-        painter.rect_filled(
-            pill.translate(egui::vec2(0.0, 1.0)),
-            radius,
-            Color32::from_black_alpha(60),
-        );
-        painter.rect_filled(pill, radius, SELECTED);
+        painter.rect_filled(pill.translate(egui::vec2(0.0, 1.0)), radius, shadow(60));
+        painter.rect_filled(pill, radius, colors().pill);
     }
     let mut clicked = None;
     for (index, (segment, rect)) in segments.iter().zip(&rects).enumerate() {
@@ -448,9 +606,9 @@ pub(super) fn segmented_on(
             None => response,
         };
         let color = if is_selected || response.hovered() {
-            INK
+            colors().ink
         } else {
-            MUTED
+            colors().muted
         };
         let galley = painter.layout_no_wrap(
             segment.shown.clone(),
@@ -506,14 +664,27 @@ pub(super) fn round_corners(
 /// A thin vertical rule between groups of controls in one toolbar row.
 pub(super) fn divider(ui: &mut egui::Ui) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(11.0, 16.0), egui::Sense::hover());
-    ui.painter()
-        .vline(rect.center().x, rect.y_range(), Stroke::new(1.0, LINE));
+    ui.painter().vline(
+        rect.center().x,
+        rect.y_range(),
+        Stroke::new(1.0, colors().line),
+    );
+}
+
+/// Switches the app, and its window's own frame, to `theme`.
+pub(super) fn set_theme(ctx: &egui::Context, theme: crate::core::preferences::Theme) {
+    use crate::core::preferences::Theme;
+    ctx.set_theme(match theme {
+        Theme::System => egui::ThemePreference::System,
+        Theme::Light => egui::ThemePreference::Light,
+        Theme::Dark => egui::ThemePreference::Dark,
+    });
 }
 
 /// Seconds for interface animations; zero when motion is reduced.
 pub const MOTION: f32 = 0.16;
 pub(super) fn set_reduce_motion(ctx: &egui::Context, reduce: bool) {
-    ctx.global_style_mut(|style| style.animation_time = if reduce { 0.0 } else { MOTION });
+    ctx.all_styles_mut(|style| style.animation_time = if reduce { 0.0 } else { MOTION });
 }
 
 pub fn install(ctx: &egui::Context) {
@@ -659,65 +830,70 @@ mod system_font_tests {
     }
 }
 
+/// Both modes' styles; egui shows the one for the theme it follows.
 fn install_style(ctx: &egui::Context) {
-    let mut style = (*ctx.global_style()).clone();
-    let mut visuals = egui::Visuals::dark();
-    visuals.panel_fill = PANEL;
-    visuals.window_stroke = Stroke::new(1.0, EDGE);
-    visuals.window_fill = ELEVATED;
+    for (theme, colors) in [(egui::Theme::Dark, &DARK), (egui::Theme::Light, &LIGHT)] {
+        ctx.set_style_of(theme, mode_style((*ctx.style_of(theme)).clone(), colors));
+    }
+}
+
+fn mode_style(mut style: egui::Style, c: &Colors) -> egui::Style {
+    let shadow = |alpha: u8| Color32::from_black_alpha((f32::from(alpha) * c.shadow) as u8);
+    let mut visuals = style.visuals;
+    visuals.panel_fill = c.panel;
+    visuals.window_stroke = Stroke::new(1.0, c.edge);
+    visuals.window_fill = c.elevated;
     visuals.window_corner_radius = CornerRadius::same(R_SURFACE + 2);
     visuals.menu_corner_radius = CornerRadius::same(R_SURFACE);
-    let shadow = egui::Shadow {
+    visuals.window_shadow = egui::Shadow {
         offset: [0, 8],
         blur: 28,
         spread: 0,
-        color: Color32::from_black_alpha(150),
+        color: shadow(150),
     };
-    visuals.window_shadow = shadow;
     visuals.popup_shadow = egui::Shadow {
         offset: [0, 6],
         blur: 18,
         spread: 0,
-        color: Color32::from_black_alpha(130),
+        color: shadow(130),
     };
     // Text fields sit inset: darker than the controls around them.
-    visuals.extreme_bg_color = BG;
-    visuals.faint_bg_color = CARD;
-    visuals.code.bg_color = CARD;
-    visuals.override_text_color = Some(INK);
-    visuals.hyperlink_color = ACCENT;
-    visuals.selection.bg_fill = ACCENT_SOFT;
-    visuals.selection.stroke = Stroke::new(1.0, ACCENT);
-    visuals.warn_fg_color = rgb(0xE6B450);
-    visuals.error_fg_color = RED;
+    visuals.extreme_bg_color = c.field;
+    visuals.faint_bg_color = c.card;
+    visuals.code.bg_color = c.card;
+    visuals.override_text_color = Some(c.ink);
+    visuals.hyperlink_color = c.accent;
+    visuals.selection.bg_fill = c.accent_soft;
+    visuals.selection.stroke = Stroke::new(1.0, c.accent);
+    visuals.warn_fg_color = c.warn;
+    visuals.error_fg_color = c.red;
     visuals.handle_shape = egui::style::HandleShape::Circle;
     visuals.slider_trailing_fill = true;
     visuals.grid.striped = false;
     let radius = CornerRadius::same(R_CONTROL);
     let w = &mut visuals.widgets;
-    w.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
-    w.noninteractive.fg_stroke = Stroke::new(1.0, INK);
+    w.noninteractive.bg_stroke = Stroke::new(1.0, c.line);
+    w.noninteractive.fg_stroke = Stroke::new(1.0, c.ink);
     w.noninteractive.corner_radius = radius;
     for (state, fill) in [
-        (&mut w.inactive, CARD),
-        (&mut w.hovered, CARD_HOVER),
-        (&mut w.active, SELECTED),
-        (&mut w.open, CARD_HOVER),
+        (&mut w.inactive, c.card),
+        (&mut w.hovered, c.card_hover),
+        (&mut w.active, c.selected),
+        (&mut w.open, c.card_hover),
     ] {
         state.bg_fill = fill;
         state.weak_bg_fill = fill;
-        state.bg_stroke = Stroke::NONE;
+        state.bg_stroke = Stroke::new(1.0, c.control_edge);
         state.corner_radius = radius;
         state.expansion = 0.0;
     }
-    w.inactive.fg_stroke = Stroke::new(1.0, INK);
-    w.hovered.fg_stroke = Stroke::new(1.0, INK);
-    w.active.fg_stroke = Stroke::new(1.0, INK);
-    w.open.fg_stroke = Stroke::new(1.0, INK);
-    w.hovered.bg_stroke = Stroke::NONE;
+    w.inactive.fg_stroke = Stroke::new(1.0, c.ink);
+    w.hovered.fg_stroke = Stroke::new(1.0, c.ink);
+    w.active.fg_stroke = Stroke::new(1.0, c.ink);
+    w.open.fg_stroke = Stroke::new(1.0, c.ink);
     // Selected toggles reuse the selection colours: a lifted neutral.
-    visuals.selection.bg_fill = SELECTED;
-    visuals.selection.stroke = Stroke::new(1.0, INK);
+    visuals.selection.bg_fill = c.selected;
+    visuals.selection.stroke = Stroke::new(1.0, c.ink);
     style.visuals = visuals;
     style.spacing.item_spacing = egui::vec2(6.0, 6.0);
     style.spacing.button_padding = egui::vec2(10.0, 4.0);
@@ -741,7 +917,7 @@ fn install_style(ctx: &egui::Context) {
     ] {
         style.text_styles.insert(text, font);
     }
-    ctx.set_global_style(style);
+    style
 }
 
 #[cfg(test)]
@@ -749,6 +925,30 @@ mod tests {
     use super::*;
     use crate::ui::test_frame::TestFrame;
 
+    #[test]
+    fn text_reads_on_every_surface_in_both_modes() {
+        let light = |c: Color32| {
+            let linear = |v: u8| egui::ecolor::linear_f32_from_gamma_u8(v);
+            0.2126 * linear(c.r()) + 0.7152 * linear(c.g()) + 0.0722 * linear(c.b())
+        };
+        let contrast = |a: Color32, b: Color32| {
+            let (a, b) = (light(a) + 0.05, light(b) + 0.05);
+            a.max(b) / a.min(b)
+        };
+        for c in [&DARK, &LIGHT] {
+            let surfaces = [c.bg, c.chrome, c.panel, c.sidebar, c.elevated, c.card];
+            for surface in surfaces {
+                for text in [c.ink, c.muted, c.accent, c.suggest, c.green, c.warn] {
+                    assert!(contrast(text, surface) >= 4.5, "{text:?} on {surface:?}");
+                }
+            }
+            for mark in [c.red, c.green] {
+                assert!(contrast(c.on_mark, mark) >= 4.5, "{mark:?}");
+            }
+        }
+        assert!(contrast(ON_ACCENT, ACCENT_FILL) >= 4.5);
+        assert!(contrast(ON_SUGGEST, SUGGEST_FILL) >= 4.5);
+    }
     #[test]
     fn virtual_button_rows_match_themed_widgets_and_reach_last_item() {
         for padding in [2.0, 9.0] {

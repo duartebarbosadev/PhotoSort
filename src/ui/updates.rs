@@ -77,7 +77,7 @@ impl PhotoSortApp {
                             ui.label(format!("Up to date. The latest release is {latest}."));
                         }
                         State::Failed(error) => {
-                            ui.colored_label(RED, "Could not check for updates.");
+                            ui.colored_label(colors().red, "Could not check for updates.");
                             ui.label(error);
                         }
                         State::Unavailable(reason) => {

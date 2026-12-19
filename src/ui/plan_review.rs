@@ -1445,7 +1445,7 @@ impl PhotoSortApp {
                 sw: if placed.card_bottom { r } else { 0 },
                 se: if placed.card_bottom { r } else { 0 },
             };
-            ui.painter().rect_filled(card, corners, CARD);
+            ui.painter().rect_filled(card, corners, colors().card);
         }
         let inner = card.shrink2(egui::vec2(S3, 0.0));
         match placed.block {
@@ -1453,11 +1453,11 @@ impl PhotoSortApp {
                 // The counts are in the sentence at the top.
                 let trash = format!("Going to the {TRASH}");
                 let (glyph, title, color) = match section {
-                    Section::Moving => (icon::FOLDER_SIMPLE, "Moving", ACCENT),
-                    Section::Folders => (icon::PENCIL_SIMPLE, "Renaming folders", INK),
-                    Section::Trash => (icon::TRASH, trash.as_str(), RED),
-                    Section::Rotate => (icon::ARROW_CLOCKWISE, "Rotating", INK),
-                    Section::Rate => (icon::STAR, "Rating", INK),
+                    Section::Moving => (icon::FOLDER_SIMPLE, "Moving", colors().accent),
+                    Section::Folders => (icon::PENCIL_SIMPLE, "Renaming folders", colors().ink),
+                    Section::Trash => (icon::TRASH, trash.as_str(), colors().red),
+                    Section::Rotate => (icon::ARROW_CLOCKWISE, "Rotating", colors().green),
+                    Section::Rate => (icon::STAR, "Rating", colors().warn),
                 };
                 // On the Review step, folder changes are edited in Organize.
                 let organize =
@@ -1531,7 +1531,7 @@ impl PhotoSortApp {
                     egui::UiBuilder::new()
                         .max_rect(inner)
                         .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                    |ui| line_label(ui, RichText::new(text).small().color(MUTED)),
+                    |ui| line_label(ui, RichText::new(text).small().color(colors().muted)),
                 );
             }
             Block::Thumbs(list, start) => {
@@ -1556,7 +1556,7 @@ impl PhotoSortApp {
                         egui::UiBuilder::new()
                             .max_rect(inner)
                             .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                        |ui| line_label(ui, RichText::new(text).color(INK)),
+                        |ui| line_label(ui, RichText::new(text).color(colors().ink)),
                     );
                 }
             }
@@ -1571,13 +1571,17 @@ impl PhotoSortApp {
                         .max_rect(row)
                         .layout(egui::Layout::left_to_right(egui::Align::Center)),
                     |ui| {
-                        ui.label(RichText::new(icon::BROOM).color(MUTED));
-                        ui.label(RichText::new("Tidying up").font(medium(13.0)).color(MUTED));
+                        ui.label(RichText::new(icon::BROOM).color(colors().muted));
+                        ui.label(
+                            RichText::new("Tidying up")
+                                .font(medium(13.0))
+                                .color(colors().muted),
+                        );
                         line_label(
                             ui,
                             RichText::new(cleanup_text(plan, rows, root, 3, false))
                                 .small()
-                                .color(MUTED),
+                                .color(colors().muted),
                         )
                         .on_hover_text(cleanup_text(plan, rows, root, 40, true));
                     },
@@ -1648,7 +1652,7 @@ impl PhotoSortApp {
             0.0,
             TextFormat {
                 font_id: semibold(14.0),
-                color: INK,
+                color: colors().ink,
                 ..Default::default()
             },
         );
@@ -1658,7 +1662,7 @@ impl PhotoSortApp {
                 S2,
                 TextFormat {
                     font_id: egui::TextStyle::Small.resolve(ui.style()),
-                    color: GREEN,
+                    color: colors().green,
                     valign: Align::Center,
                     ..Default::default()
                 },
@@ -1670,7 +1674,7 @@ impl PhotoSortApp {
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
             |ui| {
                 if folder.new {
-                    ui.label(RichText::new(icon::FOLDER_PLUS).color(GREEN));
+                    ui.label(RichText::new(icon::FOLDER_PLUS).color(colors().green));
                 }
                 let spoken = if folder.new {
                     format!("{sentence}, new folder")
@@ -1722,7 +1726,7 @@ impl PhotoSortApp {
         undo: Option<&str>,
     ) -> bool {
         let painter = ui.painter().clone();
-        self.paint_tile(ui, thumb.id, thumb.folder, tile, 0, CARD);
+        self.paint_tile(ui, thumb.id, thumb.folder, tile, 0, colors().card);
         if thumb.turns != 0 {
             let after = tile.translate(egui::vec2(TILE.x + ARROW, 0.0));
             painter.text(
@@ -1730,22 +1734,29 @@ impl PhotoSortApp {
                 Align2::CENTER_CENTER,
                 icon::ARROW_RIGHT,
                 FontId::proportional(16.0),
-                MUTED,
+                colors().muted,
             );
-            self.paint_tile(ui, thumb.id, thumb.folder, after, thumb.turns, CARD);
+            self.paint_tile(
+                ui,
+                thumb.id,
+                thumb.folder,
+                after,
+                thumb.turns,
+                colors().card,
+            );
         }
         if !thumb.extras.is_empty() {
             let galley = painter.layout_no_wrap(
                 thumb.extras.clone(),
                 egui::TextStyle::Small.resolve(ui.style()),
-                INK,
+                PHOTO_INK,
             );
             let pill = egui::Rect::from_min_size(
                 tile.right_bottom() - galley.size() - egui::vec2(S2 + 4.0, S1 + 4.0),
                 galley.size() + egui::vec2(S2, 4.0),
             );
-            painter.rect_filled(pill, 6.0, Color32::from_black_alpha(170));
-            painter.galley(pill.min + egui::vec2(S1, 2.0), galley, INK);
+            painter.rect_filled(pill, 6.0, PHOTO_BACKING);
+            painter.galley(pill.min + egui::vec2(S1, 2.0), galley, PHOTO_INK);
         }
         if !thumb.first.is_empty() {
             // Top left, beside Undo: where the photo goes before the Trash.
@@ -1753,7 +1764,7 @@ impl PhotoSortApp {
                 format!("{} {}", icon::ARROW_RIGHT, thumb.first),
                 TextFormat {
                     font_id: egui::TextStyle::Small.resolve(ui.style()),
-                    color: INK,
+                    color: PHOTO_INK,
                     ..Default::default()
                 },
             );
@@ -1763,8 +1774,8 @@ impl PhotoSortApp {
                 tile.left_top() + egui::vec2(S1, S1 + 2.0),
                 galley.size() + egui::vec2(S2, 4.0),
             );
-            painter.rect_filled(pill, 6.0, Color32::from_black_alpha(170));
-            painter.galley(pill.min + egui::vec2(S1, 2.0), galley, INK);
+            painter.rect_filled(pill, 6.0, PHOTO_BACKING);
+            painter.galley(pill.min + egui::vec2(S1, 2.0), galley, PHOTO_INK);
         }
         // A photo that is rotated or rated also says which file it is:
         // look-alikes cannot be told apart by eye. What gets cut first on a
@@ -1782,14 +1793,18 @@ impl PhotoSortApp {
             shown,
             TextFormat {
                 font_id: egui::TextStyle::Small.resolve(ui.style()),
-                color: MUTED,
+                color: colors().muted,
                 ..Default::default()
             },
         );
         job.wrap = egui::text::TextWrapping::truncate_at_width(slot);
         let galley = painter.layout_job(job);
         let below = tile.bottom() + 4.0 + galley.size().y + 2.0;
-        painter.galley(egui::pos2(tile.left(), tile.bottom() + 4.0), galley, MUTED);
+        painter.galley(
+            egui::pos2(tile.left(), tile.bottom() + 4.0),
+            galley,
+            colors().muted,
+        );
         // Every file that goes to the Trash with it, by name; what two
         // lines cannot hold is in the hover.
         let with = (!thumb.with.is_empty()).then(|| format!("+ {}", thumb.with.join(", ")));
@@ -1799,7 +1814,7 @@ impl PhotoSortApp {
                 with.clone(),
                 TextFormat {
                     font_id: egui::TextStyle::Small.resolve(ui.style()),
-                    color: MUTED,
+                    color: colors().muted,
                     ..Default::default()
                 },
             );
@@ -1812,7 +1827,7 @@ impl PhotoSortApp {
             painter.galley(
                 egui::pos2(tile.left(), below),
                 painter.layout_job(job),
-                MUTED,
+                colors().muted,
             );
             height += NAMED;
         }
@@ -1847,13 +1862,17 @@ impl PhotoSortApp {
         painter.circle(
             button.center(),
             size / 2.0,
-            Color32::from_black_alpha(if hovered { 230 } else { 170 }),
+            if hovered {
+                Color32::BLACK
+            } else {
+                PHOTO_BACKING
+            },
             Stroke::new(
                 1.0,
                 if hovered {
-                    INK.gamma_multiply(0.5)
+                    PHOTO_INK.gamma_multiply(0.5)
                 } else {
-                    LINE
+                    Color32::from_white_alpha(30)
                 },
             ),
         );
@@ -1863,9 +1882,9 @@ impl PhotoSortApp {
             icon::ARROW_COUNTER_CLOCKWISE,
             FontId::proportional(13.0),
             if hovered {
-                INK
+                PHOTO_INK
             } else {
-                lerp_color(MUTED, INK, 0.5)
+                lerp_color(PHOTO_MUTED, PHOTO_INK, 0.5)
             },
         );
         response
@@ -1886,12 +1905,12 @@ impl PhotoSortApp {
     ) {
         let painter = ui.painter().clone();
         let radius = R_CONTROL as f32;
-        painter.rect_filled(tile, radius, BG);
+        painter.rect_filled(tile, radius, colors().stage);
         let texture = (!folder).then(|| self.texture(id, false)).flatten();
         if let Some(texture) = texture {
             let drawn =
                 paint_image_tinted(ui, &texture, tile, 1.0, Vec2::ZERO, turns, Color32::WHITE);
-            round_corners(&painter, drawn, radius, BG);
+            round_corners(&painter, drawn, radius, colors().stage);
             round_corners(&painter, tile, radius, behind);
         } else if self.requested.contains(&(id, false)) {
             shimmer(ui, tile);
@@ -1908,7 +1927,7 @@ impl PhotoSortApp {
                 Align2::CENTER_CENTER,
                 glyph,
                 FontId::proportional(22.0),
-                FAINT,
+                colors().faint,
             );
         }
     }
@@ -1949,7 +1968,7 @@ fn path_label(ui: &mut egui::Ui, prefix: &str, path: &Path, root: Option<&Path>)
         if to { "→  " } else { "" },
         path,
         root,
-        if to { MUTED } else { INK },
+        if to { colors().muted } else { colors().ink },
     );
 }
 /// The first line of a row: what happens, then the file it happens to.
@@ -1964,11 +1983,11 @@ fn source_line(
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = S2;
         ui.label(RichText::new(kind).small().color(color));
-        path_line(ui, prefix, "", path, root, INK);
+        path_line(ui, prefix, "", path, root, colors().ink);
     });
 }
 fn note_line(ui: &mut egui::Ui, text: &str) {
-    ui.add(egui::Label::new(RichText::new(text).color(MUTED)).extend());
+    ui.add(egui::Label::new(RichText::new(text).color(colors().muted)).extend());
 }
 
 fn row_ui(
@@ -1991,11 +2010,11 @@ fn row_ui(
             } else {
                 "Move and rename"
             };
-            source_line(ui, kind, ACCENT, "From  ", &source.path, root);
+            source_line(ui, kind, colors().accent, "From  ", &source.path, root);
             path_label(ui, "To    ", to, output.or(root));
         }
         Action::Trash { files } if !files.is_empty() => {
-            source_line(ui, "Trash", RED, "From  ", &files[file].path, root);
+            source_line(ui, "Trash", colors().red, "From  ", &files[file].path, root);
             note_line(ui, &format!("→  {SYSTEM_TRASH}"));
         }
         Action::TrashDirectory(folder) => {
@@ -2007,7 +2026,7 @@ fn row_ui(
                         folder.inventory.files.len(),
                         folder.inventory.directory_count().saturating_sub(1)
                     ),
-                    RED,
+                    colors().red,
                     "From  ",
                     &folder.path,
                     root,
@@ -2016,7 +2035,7 @@ fn row_ui(
                 source_line(
                     ui,
                     &format!("In folder · {} of {}", file, folder.inventory.files.len()),
-                    RED,
+                    colors().red,
                     "File  ",
                     &folder.inventory.files[file - 1].path,
                     root,
@@ -2025,15 +2044,22 @@ fn row_ui(
             note_line(ui, &format!("→  {SYSTEM_TRASH}, with the whole folder"));
         }
         Action::RenameFile { source, to } => {
-            source_line(ui, "Rename", INK, "From  ", &source.path, root);
+            source_line(ui, "Rename", colors().ink, "From  ", &source.path, root);
             path_label(ui, "To    ", to, output.or(root));
         }
         Action::RenameDirectory(rename) => {
-            source_line(ui, "Rename folder", INK, "From  ", &rename.from, root);
+            source_line(
+                ui,
+                "Rename folder",
+                colors().ink,
+                "From  ",
+                &rename.from,
+                root,
+            );
             path_label(ui, "To    ", &rename.to, root);
         }
         Action::Metadata { source, .. } => {
-            source_line(ui, "Metadata", INK, "File  ", &source.path, root);
+            source_line(ui, "Metadata", colors().ink, "File  ", &source.path, root);
             note_line(ui, &action.label());
         }
         Action::CreateDirectory { path } | Action::RemoveEmptyDirectory { path, .. } => {
@@ -2045,7 +2071,11 @@ fn row_ui(
                 } else {
                     "Remove folder if empty"
                 },
-                if create { GREEN } else { MUTED },
+                if create {
+                    colors().green
+                } else {
+                    colors().muted
+                },
                 "Folder  ",
                 path,
                 output.or(root),
@@ -2386,25 +2416,25 @@ impl PhotoSortApp {
             let retry = self.retry_plan.is_some();
             ui.heading(if retry { "Unfinished file operations" } else { "Review changes" });
             ui.add_space(S1);
-            ui.add(egui::Label::new(RichText::new(self.review_sentence(&plan, &rows)).font(medium(15.0)).color(INK)).wrap());
+            ui.add(egui::Label::new(RichText::new(self.review_sentence(&plan, &rows)).font(medium(15.0)).color(colors().ink)).wrap());
             if retry {
-                ui.label(RichText::new("Changes that finished are already applied. These are the ones left.").color(MUTED));
+                ui.label(RichText::new("Changes that finished are already applied. These are the ones left.").color(colors().muted));
                 for line in self.waiting_lines() {
-                    ui.add(egui::Label::new(RichText::new(line).color(MUTED)).wrap());
+                    ui.add(egui::Label::new(RichText::new(line).color(colors().muted)).wrap());
                 }
             }
             if let Some(output) = &plan.output_root && self.root.as_ref() != Some(output) {
-                ui.add(egui::Label::new(RichText::new(format!("Photos go to {}", folder_text(output, Some(output)))).color(MUTED)).truncate())
+                ui.add(egui::Label::new(RichText::new(format!("Photos go to {}", folder_text(output, Some(output)))).color(colors().muted)).truncate())
                     .on_hover_text(crate::core::text::shown(output));
             }
-            if retry && self.error.is_some() { ui.colored_label(RED, "Some operations need attention. See Operation details."); }
+            if retry && self.error.is_some() { ui.colored_label(colors().red, "Some operations need attention. See Operation details."); }
             // Details swap the plain view for every file operation, so the
             // list keeps one height budget. Retries start there.
             let details = egui::CollapsingHeader::new("Operation details").id_salt(("plan_details", retry)).default_open(retry).show(ui, |ui| {
                 egui::ScrollArea::vertical().id_salt("plan_explanation").max_height(70.0).show(ui, |ui| {
                     ui.label(&plan.description);
                     if retry {
-                        if let Some(error) = &self.error { ui.colored_label(RED, error); }
+                        if let Some(error) = &self.error { ui.colored_label(colors().red, error); }
                     } else if !self.rotation_plan {
                         ui.label("Moves never overwrite existing files.");
                     }
@@ -2593,7 +2623,7 @@ impl PhotoSortApp {
                 }
             });
             if let Some(error) = &edit.error {
-                egui::ScrollArea::vertical().id_salt("destination_edit_error").max_height(55.).show(ui, |ui| { ui.colored_label(RED, error); });
+                egui::ScrollArea::vertical().id_salt("destination_edit_error").max_height(55.).show(ui, |ui| { ui.colored_label(colors().red, error); });
             }
             ui.small("Saving updates the plan only. Existing files stay untouched until you review and retry.");
             if edit.saving { ui.label("Checking sources and saving…"); }

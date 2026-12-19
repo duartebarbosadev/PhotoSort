@@ -12,12 +12,14 @@ const SIDEBAR_WIDTH: f32 = 240.;
 const SIDEBAR_WIDTHS: std::ops::RangeInclusive<f32> = 180.0..=380.0;
 /// The sidebar's grey and margins, as Organize's folders.
 fn sidebar_frame() -> egui::Frame {
-    egui::Frame::new().fill(SIDEBAR).inner_margin(egui::Margin {
-        left: S2 as i8,
-        right: S2 as i8,
-        top: S3 as i8,
-        bottom: S2 as i8,
-    })
+    egui::Frame::new()
+        .fill(colors().sidebar)
+        .inner_margin(egui::Margin {
+            left: S2 as i8,
+            right: S2 as i8,
+            top: S3 as i8,
+            bottom: S2 as i8,
+        })
 }
 
 /// Where Cull's photos are, for the navigator, like Organize's folder
@@ -365,7 +367,7 @@ impl PhotoSortApp {
                 .open_bool(&mut open)
                 .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                 .width(width)
-                .frame(egui::Frame::popup(ui.style()).fill(SIDEBAR))
+                .frame(egui::Frame::popup(ui.style()).fill(colors().sidebar))
                 .show(|ui| {
                     ui.set_width(width);
                     self.navigator_contents(ui, height);
@@ -394,7 +396,11 @@ impl PhotoSortApp {
             ui.spacing_mut().item_spacing.x = S3;
             for choice in [Mode::Folders, Mode::Dates] {
                 let current = mode == choice;
-                let text = caption(choice.title()).color(if current { INK } else { FAINT });
+                let text = caption(choice.title()).color(if current {
+                    colors().ink
+                } else {
+                    colors().faint
+                });
                 let response = ui.add(egui::Button::new(text).frame(false));
                 let response = named(response, egui::Role::Button, choice.title());
                 if response.clicked() {

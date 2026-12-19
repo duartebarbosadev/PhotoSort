@@ -14,9 +14,13 @@ const TABS_X = CX - TAB_W.reduce((a, b) => a + b, 0) / 2;
 const TAB = k => ({ x: TABS_X + TAB_W.slice(0, k).reduce((a, b) => a + b, 0) + TAB_W[k] / 2, y: FOOT + 29 });
 
 // The app's own colours (src/ui/theme.rs).
-const BG = '#181818', PANEL = '#1F1E1D', CARD = '#2B2A28', LINE = '#3A3835';
-const INK = '#E9E7E3', MUTED = '#A8A49E', FAINT = '#6E6A65';
-const ACCENT = '#E8873A', ON_ACCENT = '#17120E', RED = '#E5554F', GREEN = '#5DBE7E';
+const BG = '#181818', PANEL = '#1E1E1E', CARD = '#2A2A2A', LINE = '#393939';
+const INK = '#EAEAEA', MUTED = '#A8A8A8', FAINT = '#8C8C8C';
+// Blue marks what is selected and what can be pressed: lighter as text, deeper as
+// a fill. Orange is only for what PhotoSort suggests, gold for stars and folders.
+const ACCENT = '#69B3FF', ACCENT_FILL = '#0F6FD1', ON_ACCENT = '#FFFFFF', FOCUS = '#2E93F5';
+const SUGGEST = '#FF9D33', ON_SUGGEST = '#1A0D00', GOLD = '#FFD047';
+const RED = '#E5554F', GREEN = '#5DBE7E', ON_MARK = '#000000';
 const FONT = 'Inter, sans-serif';
 
 // A "photo" is a sky, a sun and two hills in one of these moods.
@@ -161,9 +165,9 @@ function badge(x, y, r, color, kind, grow = 1) {
   c.save(); c.translate(x, y); c.scale(grow, grow);
   c.shadowColor = 'rgba(0,0,0,0.35)'; c.shadowBlur = 14; c.shadowOffsetY = 4;
   c.fillStyle = color; c.beginPath(); c.arc(0, 0, r, 0, 7); c.fill(); c.shadowColor = 'transparent';
-  if (kind === 'check') check(0, 0, r * 1.25, ON_ACCENT);
-  else if (kind === 'cross') cross(0, 0, r * 1.25, ON_ACCENT);
-  else star(0, 1, r * 0.58, ON_ACCENT);
+  if (kind === 'check') check(0, 0, r * 1.25, ON_MARK);
+  else if (kind === 'cross') cross(0, 0, r * 1.25, ON_MARK);
+  else star(0, 1, r * 0.58, ON_SUGGEST);
   c.restore();
 }
 
@@ -203,7 +207,7 @@ function backdrop(t) {
   c.fillStyle = BG; c.fillRect(0, 0, W, H);
   const gx = CX + Math.sin(t * 0.23) * 90, gy = CY + 40 + Math.cos(t * 0.19) * 50;
   const glow = c.createRadialGradient(gx, gy, 0, gx, gy, 1000);
-  glow.addColorStop(0, 'rgba(232,135,58,0.15)'); glow.addColorStop(0.45, 'rgba(232,135,58,0.05)'); glow.addColorStop(1, 'rgba(232,135,58,0)');
+  glow.addColorStop(0, 'rgba(46,147,245,0.15)'); glow.addColorStop(0.45, 'rgba(46,147,245,0.05)'); glow.addColorStop(1, 'rgba(46,147,245,0)');
   c.fillStyle = glow; c.fillRect(0, 0, W, H);
 }
 function vignette() {
@@ -213,7 +217,7 @@ function vignette() {
 }
 
 // ---- the window -------------------------------------------------------------
-const wire = a => `rgba(233,231,227,${a})`;
+const wire = a => `rgba(234,234,234,${a})`;
 // A rounded outline drawn on from its top-left corner: `p` 0 is none of it, 1 all.
 function trace(x, y, w, h, r, p, color = wire(0.3), lw = 2) {
   if (p <= 0.004) return;
@@ -224,13 +228,13 @@ function trace(x, y, w, h, r, p, color = wire(0.3), lw = 2) {
 }
 // The window: its outline, traced on as `drawn` goes 0 to 1, and inside it, as
 // `fit` does, the top bar's line and the step tabs. `pos` is the lit tab (null
-// for none), filled orange, and `press` how far it is pressed; `rise(k)` is 0
+// for none), filled blue, and `press` how far it is pressed; `rise(k)` is 0
 // once tab k's name is in place.
 function appFrame(drawn, fit, pos, press, rise) {
   if (drawn <= 0.004) return;
   if (fit > 0) {
     c.save(); rr(WX, WY, WW, WH, 22); c.clip();
-    c.fillStyle = `rgba(22,21,20,${0.8 * fit})`; c.fillRect(WX, WY, WW, WH);
+    c.fillStyle = `rgba(22,22,22,${0.8 * fit})`; c.fillRect(WX, WY, WW, WH);
     // The title bar and the step tabs open out from the middle.
     c.fillStyle = wire(0.14); c.fillRect(CX - WW / 2 * fit, TOP, WW * fit, 2); c.fillRect(CX - WW / 2 * fit, FOOT, WW * fit, 2);
     const all = TAB_W.reduce((a, b) => a + b, 0), grow = eoc(fit);
@@ -239,7 +243,7 @@ function appFrame(drawn, fit, pos, press, rise) {
     if (pos !== null) {
       // The lit tab's fill slides from one tab to the next.
       const a = Math.floor(pos), b = Math.min(5, a + 1), f = pos - a, x = lerp(TAB(a).x, TAB(b).x, f), w = lerp(TAB_W[a], TAB_W[b], f);
-      c.fillStyle = ACCENT; c.globalAlpha *= 1 - 0.25 * press; rr(x - w / 2 + 3, FOOT + 13, w - 6, 32, 9); c.fill(); c.globalAlpha /= 1 - 0.25 * press;
+      c.fillStyle = ACCENT_FILL; c.globalAlpha *= 1 - 0.25 * press; rr(x - w / 2 + 3, FOOT + 13, w - 6, 32, 9); c.fill(); c.globalAlpha /= 1 - 0.25 * press;
     }
     TABS.forEach((name, k) => {
       font(17, pos !== null && Math.abs(pos - k) < 0.5 ? 600 : 500, -0.1);
@@ -256,7 +260,7 @@ function appFrame(drawn, fit, pos, press, rise) {
     c.lineDashOffset = half - around; c.stroke();
     // A bright tip leads each end while it is still drawing.
     const tip = Math.min(70, half), glow = Math.sin(Math.PI * drawn);
-    c.strokeStyle = `rgba(232,135,58,${glow})`; c.lineWidth = 4;
+    c.strokeStyle = `rgba(46,147,245,${glow})`; c.lineWidth = 4;
     c.setLineDash([tip, around - tip]); c.lineDashOffset = tip - half; c.stroke();
     c.lineDashOffset = half - around; c.stroke();
     c.setLineDash([]); c.lineDashOffset = 0;
@@ -280,8 +284,8 @@ function chip(label, x, y, color, grow, outline = false) {
   const w = c.measureText(label).width + 32;
   c.save(); c.translate(x - w / 2, y); c.scale(grow, grow);
   rr(-w / 2, -19, w, 38, 19);
-  if (outline) { c.fillStyle = '#1B1A19'; c.fill(); c.strokeStyle = color; c.lineWidth = 2; c.stroke(); } else { c.fillStyle = color; c.fill(); }
-  text(label, 0, 7, outline ? color : ON_ACCENT, 'center');
+  if (outline) { c.fillStyle = '#1A1A1A'; c.fill(); c.strokeStyle = color; c.lineWidth = 2; c.stroke(); } else { c.fillStyle = color; c.fill(); }
+  text(label, 0, 7, outline ? color : ON_MARK, 'center');
   c.restore();
 }
 const pressAt = (s, at) => Math.sin(Math.PI * seg(s, at, at + 0.4));
@@ -298,13 +302,13 @@ function drawPointer(stops, t, show) {
   stops.forEach(stop => {
     const ring = seg(t, stop.t, stop.t + 0.5);
     if (!stop.click || ring <= 0 || ring >= 1) return;
-    c.strokeStyle = `rgba(232,135,58,${1 - ring})`; c.lineWidth = 4 * (1 - ring) + 1; c.beginPath(); c.arc(stop.x, stop.y - 4, 12 + 44 * eoc(ring), 0, 7); c.stroke();
+    c.strokeStyle = `rgba(46,147,245,${1 - ring})`; c.lineWidth = 4 * (1 - ring) + 1; c.beginPath(); c.arc(stop.x, stop.y - 4, 12 + 44 * eoc(ring), 0, 7); c.stroke();
   });
   const press = Math.max(from.hold && t >= from.t ? 0.8 : 0, ...stops.map(stop => (stop.click ? Math.sin(Math.PI * seg(t, stop.t - 0.08, stop.t + 0.22)) : 0)));
   c.save(); c.translate(x, y); c.scale(show * (1.25 - 0.2 * press), show * (1.25 - 0.2 * press));
   c.shadowColor = 'rgba(0,0,0,0.5)'; c.shadowBlur = 12; c.shadowOffsetY = 4;
   c.beginPath(); c.moveTo(0, 0); c.lineTo(0, 26); c.lineTo(7, 20); c.lineTo(12, 31); c.lineTo(16.5, 29); c.lineTo(11.5, 18.5); c.lineTo(20, 18.5); c.closePath();
-  c.fillStyle = '#F4F1EC'; c.fill(); c.shadowColor = 'transparent';
+  c.fillStyle = '#F4F4F4'; c.fill(); c.shadowColor = 'transparent';
   c.strokeStyle = '#141414'; c.lineWidth = 2.2; c.lineJoin = 'round'; c.stroke();
   c.restore();
 }
@@ -398,17 +402,17 @@ function segmented(x, y, labels, selected, size = 15, hover = -1) {
 function sizeSlider(x, y, at = 0.12) {
   symbol('image', x + 8, y, 0.62, wire(0.6));
   c.fillStyle = wire(0.16); rr(x + 22, y - 2, 96, 4, 2); c.fill();
-  c.strokeStyle = wire(0.75); c.lineWidth = 2; c.fillStyle = '#1F1E1D'; c.beginPath(); c.arc(x + 26 + 88 * at, y, 7, 0, 7); c.fill(); c.stroke();
+  c.strokeStyle = wire(0.75); c.lineWidth = 2; c.fillStyle = '#1E1E1E'; c.beginPath(); c.arc(x + 26 + 88 * at, y, 7, 0, 7); c.fill(); c.stroke();
   symbol('image', x + 134, y, 0.9, wire(0.6));
   return x + 146;
 }
-// Accept all suggestions, centred on (x, y): grey and waiting, filled orange as
+// Accept all suggestions, centred on (x, y): grey and waiting, filled blue as
 // it is pressed (`press`), then "Undo Accept all" once it has done its work (`done`).
 function acceptAll(x, y, press, done, size = 15) {
   font(size, 500, 0);
   const undo = done > 0.5, label = undo ? 'Undo Accept all' : 'Accept all suggestions', w = c.measureText(label).width + (undo ? 46 : 28), h = size * 2.05;
   c.save(); c.translate(x - w / 2, y); c.scale(1 - 0.06 * press, 1 - 0.06 * press);
-  c.fillStyle = press > 0.05 ? `rgba(232,135,58,${press})` : wire(0.09); rr(-w / 2, -h / 2, w, h, 9); c.fill();
+  c.fillStyle = press > 0.05 ? `rgba(15,111,209,${press})` : wire(0.09); rr(-w / 2, -h / 2, w, h, 9); c.fill();
   const ink = press > 0.4 ? ON_ACCENT : wire(0.85);
   if (undo) { symbol('undo', -w / 2 + 19, 0, 0.82, ink); text(label, -w / 2 + 34, size * 0.36, ink); } else text(label, 0, size * 0.36, ink, 'center');
   c.restore();
@@ -420,11 +424,11 @@ function acceptSuggestion(right, y, alpha = 1, size = 14) {
   font(size, 600, 0);
   const w = c.measureText('Accept suggestion').width + 38;
   c.save(); c.globalAlpha *= alpha;
-  c.fillStyle = ACCENT; rr(right - w, y - 12.5, w, 25, 8); c.fill();
-  symbol('check', right - w + 15, y, 0.62, ON_ACCENT); text('Accept suggestion', right - w + 26, y + 5, ON_ACCENT);
+  c.fillStyle = SUGGEST; rr(right - w, y - 12.5, w, 25, 8); c.fill();
+  symbol('check', right - w + 15, y, 0.62, ON_SUGGEST); text('Accept suggestion', right - w + 26, y + 5, ON_SUGGEST);
   c.restore();
 }
-// "Undo" (or `label`) with its arrow, in orange, with its right edge at x, sliding in.
+// "Undo" (or `label`) with its arrow, in blue, with its right edge at x, sliding in.
 function undoLink(right, y, enter, size = 14, label = 'Undo') {
   if (enter <= 0.01) return;
   font(size, 500, 0);
@@ -440,7 +444,7 @@ function trashPill(right, y, grow, size = 14) {
   const w = c.measureText('Trash').width + 36;
   c.save(); c.translate(right - w / 2, y + 13); c.scale(grow, grow);
   c.fillStyle = RED; rr(-w / 2, -13, w, 26, 8); c.fill();
-  glyph('trash', -w / 2 + 14, 0, 0.58, ON_ACCENT); text('Trash', -w / 2 + 25, 5, ON_ACCENT);
+  glyph('trash', -w / 2 + 14, 0, 0.58, ON_MARK); text('Trash', -w / 2 + 25, 5, ON_MARK);
   c.restore();
   return w;
 }
@@ -449,8 +453,8 @@ function trashPill(right, y, grow, size = 14) {
 function keeperStar(right, y, grow) {
   if (grow <= 0.01) return;
   c.save(); c.translate(right - 13, y + 13); c.scale(grow, grow);
-  c.fillStyle = 'rgba(20,19,18,0.8)'; rr(-13, -13, 26, 26, 7); c.fill();
-  symbol('star', 0, 0, 1, ACCENT);
+  c.fillStyle = 'rgba(18,18,18,0.8)'; rr(-13, -13, 26, 26, 7); c.fill();
+  symbol('star', 0, 0, 1, SUGGEST);
   c.restore();
 }
 // The panel beside a card grid, `box` {x, y, w, h}, sliding in from the right
@@ -471,7 +475,7 @@ function comparePanel(box, open, shots, { decided = 0, pressed = -1, press = 0, 
   if (open <= 0.004) return;
   const n = shots.length, big = (box.w - 16 * (n + 1)) / n, bigY = box.y + 64 + big * 0.375, bigX = i => box.x + 16 + big / 2 + i * (big + 16);
   c.save(); c.translate(lerp(WX + WW + 20, box.x, open) - box.x, 0);
-  c.save(); c.shadowColor = 'rgba(0,0,0,0.5)'; c.shadowBlur = 40; c.fillStyle = '#1D1C1B'; rr(box.x, box.y, box.w, box.h, 14); c.fill(); c.restore();
+  c.save(); c.shadowColor = 'rgba(0,0,0,0.5)'; c.shadowBlur = 40; c.fillStyle = '#1C1C1C'; rr(box.x, box.y, box.w, box.h, 14); c.fill(); c.restore();
   c.strokeStyle = wire(0.08); c.lineWidth = 1.5; rr(box.x, box.y, box.w, box.h, 14); c.stroke();
   cross(box.x + box.w - 26, box.y + 26, 18, wire(0.7 + 0.3 * closing), 0.1);
   shots.forEach((shot, i) => {
@@ -491,7 +495,7 @@ function comparePanel(box, open, shots, { decided = 0, pressed = -1, press = 0, 
   });
   // The bar: arrows, a switch per photo, Focus, then the view.
   const bar = panelBar(n), y = box.y + box.h - 44, left = box.x + box.w / 2 - bar.width / 2;
-  c.fillStyle = '#2A2927'; rr(left, y - 24, bar.width, 48, 24); c.fill();
+  c.fillStyle = '#282828'; rr(left, y - 24, bar.width, 48, 24); c.fill();
   glyph('left', left + 30, y, 0.85, wire(0.75)); glyph('right', left + 60, y, 0.85, wire(0.75));
   c.fillStyle = wire(0.1); [left + 84, left + bar.focus - 14, left + bar.fit - 18].forEach(x => c.fillRect(x, y - 14, 1.5, 28));
   shots.forEach((shot, i) => {
@@ -505,7 +509,7 @@ function comparePanel(box, open, shots, { decided = 0, pressed = -1, press = 0, 
   font(15, 500, 0); text('Focus', left + bar.focus, y + 5, wire(0.8));
   text('Fit', left + bar.fit, y + 5, wire(0.7)); text('1:1', left + bar.fit + 30, y + 5, wire(0.7));
   c.fillStyle = wire(0.16); rr(left + bar.fit + 62, y - 2, 46, 4, 2); c.fill();
-  c.strokeStyle = wire(0.75); c.lineWidth = 2; c.fillStyle = '#2A2927'; c.beginPath(); c.arc(left + bar.fit + 66, y, 6, 0, 7); c.fill(); c.stroke();
+  c.strokeStyle = wire(0.75); c.lineWidth = 2; c.fillStyle = '#282828'; c.beginPath(); c.arc(left + bar.fit + 66, y, 6, 0, 7); c.fill(); c.stroke();
   font(13, 500, 0); text('100%', left + bar.fit + 116, y + 5, wire(0.7));
   c.restore();
 }
@@ -522,12 +526,12 @@ function barNote(t, at, length, title, line, x0, y) {
   const x = clamp(x0 - 50, WX + 20, WX + WW - 20 - w);
   c.save(); c.globalAlpha *= g; c.translate(0, 10 * (1 - g));
   c.save(); c.shadowColor = 'rgba(0,0,0,0.55)'; c.shadowBlur = 30; c.shadowOffsetY = 8;
-  c.fillStyle = '#26241F'; rr(x, y, w, h, 14); c.fill(); c.restore();
-  c.strokeStyle = 'rgba(232,135,58,0.85)'; c.lineWidth = 2; rr(x, y, w, h, 14); c.stroke();
+  c.fillStyle = '#282828'; rr(x, y, w, h, 14); c.fill(); c.restore();
+  c.strokeStyle = 'rgba(46,147,245,0.85)'; c.lineWidth = 2; rr(x, y, w, h, 14); c.stroke();
   // A small point up at the control it is about.
   const px = clamp(x0, x + 24, x + w - 24);
-  c.fillStyle = '#26241F'; c.beginPath(); c.moveTo(px - 10, y + 1); c.lineTo(px, y - 10); c.lineTo(px + 10, y + 1); c.fill();
-  c.strokeStyle = 'rgba(232,135,58,0.85)'; c.beginPath(); c.moveTo(px - 10, y); c.lineTo(px, y - 10); c.lineTo(px + 10, y); c.stroke();
+  c.fillStyle = '#282828'; c.beginPath(); c.moveTo(px - 10, y + 1); c.lineTo(px, y - 10); c.lineTo(px + 10, y + 1); c.fill();
+  c.strokeStyle = 'rgba(46,147,245,0.85)'; c.beginPath(); c.moveTo(px - 10, y); c.lineTo(px, y - 10); c.lineTo(px + 10, y); c.stroke();
   font(26, 600, -0.4); text(title, x + 22, y + 38, INK);
   font(19, 400, 0); text(line, x + 22, y + 70, wire(0.8));
   c.restore();
@@ -540,7 +544,7 @@ function keyCap(label, x, y, lit) {
   font(16, 600, 0);
   const w = Math.max(34, c.measureText(label).width + 20);
   c.fillStyle = 'rgba(0,0,0,0.45)'; rr(x, y + 3, w, 34, 8); c.fill();
-  c.fillStyle = lit > 0.05 ? `rgba(232,135,58,${0.35 + 0.65 * lit})` : '#3A3833'; rr(x, y + 2 * lit, w, 34, 8); c.fill();
+  c.fillStyle = lit > 0.05 ? `rgba(15,111,209,${0.35 + 0.65 * lit})` : '#383838'; rr(x, y + 2 * lit, w, 34, 8); c.fill();
   text(label, x + w / 2, y + 23 + 2 * lit, lit > 0.5 ? ON_ACCENT : INK, 'center');
   return w;
 }
@@ -556,7 +560,7 @@ function keysCard(t, at, length, rows, x, y, presses = []) {
   const w = keysW + 14 + Math.max(...rows.map(([, label]) => c.measureText(label).width)) + 40, h = 46 + 46 * rows.length;
   c.save(); c.globalAlpha *= g; c.translate(0, 10 * (1 - g));
   c.save(); c.shadowColor = 'rgba(0,0,0,0.55)'; c.shadowBlur = 30; c.shadowOffsetY = 8;
-  c.fillStyle = '#26241F'; rr(x, y, w, h, 14); c.fill(); c.restore();
+  c.fillStyle = '#282828'; rr(x, y, w, h, 14); c.fill(); c.restore();
   c.strokeStyle = wire(0.14); c.lineWidth = 1.5; rr(x, y, w, h, 14); c.stroke();
   font(13, 600, 1.4); text('KEYBOARD', x + 20, y + 28, wire(0.5));
   rows.forEach(([keys, label], i) => {
@@ -623,11 +627,11 @@ function stepFrame(t, step, tabAt, end, opts = {}) {
   if (!sidebar) { c.fillStyle = wire(0.12); c.fillRect(compact ? x + 42 : x + 78, y - 12, 1.5, 24); }
   // `changes` may say null: the Review step itself, whose top bar has none of these.
   if (changes && changes(t) !== null) {
-    // At the right: Analyze again, Details and Review, orange once anything waits for it.
+    // At the right: Analyze again, Details and Review, blue once anything waits for it.
     const n = changes(t), label = compact ? (n ? `Review ${n}` : 'Review') : n ? `Review ${n} ${n === 1 ? 'change' : 'changes'}` : 'Review changes';
     font(15, 600, 0);
     const w = c.measureText(label).width + 26, rx = WX + WW - 16 - w;
-    c.fillStyle = n ? ACCENT : wire(0.08); rr(rx, y - 15, w, 30, 9); c.fill();
+    c.fillStyle = n ? ACCENT_FILL : wire(0.08); rr(rx, y - 15, w, 30, 9); c.fill();
     text(label, rx + w / 2, y + 5.5, n ? ON_ACCENT : wire(0.5), 'center');
     font(15, 500, 0);
     // Details: its icon and name, or the icon alone when short of room.
@@ -660,7 +664,7 @@ function undoOnPhoto(right, bottom, enter, size = 14) {
   font(size, 500, 0);
   const w = c.measureText('Undo').width + 34;
   c.save(); c.globalAlpha *= eoc(enter);
-  c.fillStyle = 'rgba(20,19,18,0.82)'; rr(right - w, bottom - 28, w, 26, 8); c.fill();
+  c.fillStyle = 'rgba(18,18,18,0.82)'; rr(right - w, bottom - 28, w, 26, 8); c.fill();
   symbol('undo', right - w + 13, bottom - 16, 0.72, ACCENT); text('Undo', right - w + 25, bottom - 10, ACCENT);
   c.restore();
 }
@@ -691,8 +695,8 @@ function reviewList(t, tabAt, end, kind, label, total, lines) {
   const g = eoc(seg(s, 1.7, 2.1)) * (1 - out);
   if (g <= 0.004) return;
   c.save(); c.translate(CX, APPLY_Y); c.scale(g, g);
-  c.shadowColor = `rgba(232,135,58,${0.3 + 0.2 * Math.sin(t * 3)})`; c.shadowBlur = 40;
-  c.fillStyle = ACCENT; rr(-120, -38, 240, 76, 38); c.fill(); c.shadowColor = 'transparent';
+  c.shadowColor = `rgba(46,147,245,${0.3 + 0.2 * Math.sin(t * 3)})`; c.shadowBlur = 40;
+  c.fillStyle = ACCENT_FILL; rr(-120, -38, 240, 76, 38); c.fill(); c.shadowColor = 'transparent';
   font(30, 600, -0.2); text('Apply', 0, 10.5, ON_ACCENT, 'center');
   c.restore();
 }

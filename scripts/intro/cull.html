@@ -125,7 +125,7 @@ function under(t) {
       text(shot.file, lerp(at.x, stripX(shot.x, t), v), lerp(at.y + GTW * 0.375 + 20, THUMB_Y + TW * 0.375 + 15, v), wire(0.65), 'center'); c.restore();
     });
     // The similar shots are joined by a line under them in the strip.
-    c.save(); c.globalAlpha *= v; c.fillStyle = 'rgba(232,135,58,0.5)'; rr(stripX(SHOTS[6].x, t) - TW / 2, THUMB_Y + TW * 0.375 + 22, SHOTS[8].x - SHOTS[6].x + TW, 3, 1.5); c.fill(); c.restore();
+    c.save(); c.globalAlpha *= v; c.fillStyle = 'rgba(46,147,245,0.5)'; rr(stripX(SHOTS[6].x, t) - TW / 2, THUMB_Y + TW * 0.375 + 22, SHOTS[8].x - SHOTS[6].x + TW, 3, 1.5); c.fill(); c.restore();
     c.save(); c.globalAlpha *= v; c.translate(NAV_W * 0.5 * nav, 0); pill(t); c.restore();
     c.restore();
     navigator(t);
@@ -138,7 +138,7 @@ function navigator(t) {
   const open = navAt(t);
   if (open <= 0.004) return;
   c.save(); c.beginPath(); c.rect(WX, TOP, NAV_W * open, FOOT - TOP); c.clip(); c.translate(-NAV_W * (1 - open), 0);
-  c.fillStyle = '#1D1C1B'; c.fillRect(WX, TOP, NAV_W, FOOT - TOP); c.fillStyle = wire(0.1); c.fillRect(WX + NAV_W - 1.5, TOP, 1.5, FOOT - TOP);
+  c.fillStyle = '#1C1C1C'; c.fillRect(WX, TOP, NAV_W, FOOT - TOP); c.fillStyle = wire(0.1); c.fillRect(WX + NAV_W - 1.5, TOP, 1.5, FOOT - TOP);
   font(13, 600, 1.2); text('FOLDERS', WX + 20, TOP + 34, wire(0.45)); text('DATES', WX + 100, TOP + 34, INK);
   DATES.forEach(([name, n, depth], i) => {
     const y = TOP + 72 + 38 * i, picked = i === 3;
@@ -192,13 +192,13 @@ function pill(t) {
   const press = Math.max(pressAt(t, AT.bin), pressAt(t, AT.bin2)), bw = 182;
   c.fillStyle = marked > 0.02 ? `rgba(229,85,79,${0.9 * marked})` : wire(0.07 + 0.15 * press); rr(BIN.x - bw / 2, PILL_Y - 17, bw, 34, 10); c.fill();
   font(16, 500, 0);
-  const label = marked > 0.5 ? 'Marked for Trash' : 'Trash', lw = c.measureText(label).width, ink = marked > 0.5 ? ON_ACCENT : wire(0.9);
+  const label = marked > 0.5 ? 'Marked for Trash' : 'Trash', lw = c.measureText(label).width, ink = marked > 0.5 ? ON_MARK : wire(0.9);
   glyph('trash', BIN.x - lw / 2 - 6, PILL_Y, 0.66, ink); text(label, BIN.x - lw / 2 + 12, PILL_Y + 6, ink);
   // The stars of the photo on show.
   c.save(); c.globalAlpha *= 1 - comparing;
   for (let i = 0; i < 5; i++) {
     const lit = clamp(starsAt(k, t) - i), pop = i === STARS - 1 ? 1 + 0.25 * pressAt(t, AT.star) : 1;
-    star(STAR_X(i), PILL_Y, 11 * pop, lit > 0.5 ? ACCENT : wire(0.28));
+    star(STAR_X(i), PILL_Y, 11 * pop, lit > 0.5 ? GOLD : wire(0.28));
   }
   c.restore();
   c.save(); c.globalAlpha *= comparing; text('End comparison', CX + 34, PILL_Y + 6, wire(0.9), 'center'); c.restore();
@@ -222,13 +222,13 @@ function over(t) {
       // The photo on show is outlined in the strip, and so are those compared with it.
       const picked = t >= AT.sel ? COMPARED.indexOf(P.k) : -1, on = picked >= 0 && t >= [AT.sel, AT.sel2, AT.sel3][picked], v = viewer(t), x = stripX(P.x, t);
       if (v < 0.99) return; // marks are drawn once the strip is in place
-      if (P.k === current && shown > 0.01) { c.strokeStyle = ACCENT; c.lineWidth = 3 * shown; rr(x - TW / 2 - 4, THUMB_Y - h / 2 - 4, TW + 8, h + 8, 12); c.stroke(); }
+      if (P.k === current && shown > 0.01) { c.strokeStyle = FOCUS; c.lineWidth = 3 * shown; rr(x - TW / 2 - 4, THUMB_Y - h / 2 - 4, TW + 8, h + 8, 12); c.stroke(); }
       else if (on) { c.strokeStyle = wire(0.6); c.lineWidth = 2.5; rr(x - TW / 2 - 4, THUMB_Y - h / 2 - 4, TW + 8, h + 8, 12); c.stroke(); }
       if (binned > 0.01) {
         c.strokeStyle = RED; c.lineWidth = 3 * binned; rr(x - TW / 2, THUMB_Y - h / 2, TW, h, h * 0.11); c.stroke();
         // Its Trash mark, small, at its top-left.
         c.save(); c.translate(x - TW / 2 + 28, THUMB_Y - h / 2 + 12); c.scale(binned, binned);
-        c.fillStyle = 'rgba(20,19,18,0.82)'; rr(-24, -9, 48, 18, 5); c.fill();
+        c.fillStyle = 'rgba(18,18,18,0.82)'; rr(-24, -9, 48, 18, 5); c.fill();
         glyph('trash', -15, 0, 0.42, RED); font(10.5, 600, 0); text('Trash', -8, 4, RED);
         c.restore();
       }
@@ -236,15 +236,15 @@ function over(t) {
       const rated = eoc(seg(t, AT.star + 0.2, AT.star + 0.55));
       if (P.k === RATED && rated > 0.01) {
         c.save(); c.translate(x, THUMB_Y - h / 2 + 13); c.scale(rated, rated);
-        c.fillStyle = 'rgba(20,19,18,0.82)'; rr(-32, -10, 64, 20, 10); c.fill();
-        for (let i = 0; i < STARS; i++) star(-21 + 14 * i, 0, 6, ACCENT);
+        c.fillStyle = 'rgba(18,18,18,0.82)'; rr(-32, -10, 64, 20, 10); c.fill();
+        for (let i = 0; i < STARS; i++) star(-21 + 14 * i, 0, 6, GOLD);
         c.restore();
       }
       // The best of the similar shots says so.
       if (P.k === COMPARED[0]) {
         c.save(); c.translate(x, THUMB_Y + h / 2 - 12);
-        c.fillStyle = 'rgba(20,19,18,0.82)'; rr(-34, -9, 68, 18, 9); c.fill();
-        symbol('star', -24, 0, 0.55, ACCENT); font(10.5, 600, 0); text('Best of 3', -16, 4, ACCENT);
+        c.fillStyle = 'rgba(18,18,18,0.82)'; rr(-34, -9, 68, 18, 9); c.fill();
+        symbol('star', -24, 0, 0.55, SUGGEST); font(10.5, 600, 0); text('Best of 3', -16, 4, SUGGEST);
         c.restore();
       }
       return;
@@ -257,11 +257,11 @@ function over(t) {
     const side = two(t);
     if (side > 0.01) {
       c.save(); c.globalAlpha *= side;
-      c.fillStyle = 'rgba(20,19,18,0.82)'; rr(at.x - at.w / 2 + 10, BIG_Y + h / 2 - 40, 124, 30, 9); c.fill();
+      c.fillStyle = 'rgba(18,18,18,0.82)'; rr(at.x - at.w / 2 + 10, BIG_Y + h / 2 - 40, 124, 30, 9); c.fill();
       for (let i = 0; i < 5; i++) star(at.x - at.w / 2 + 28 + 22 * i, BIG_Y + h / 2 - 25, 8, wire(0.35));
       c.restore();
       const active = P.n === CHOSEN ? eoc(seg(t, AT.choose, AT.choose + 0.3)) : P.n === 0 ? 1 - eoc(seg(t, AT.choose, AT.choose + 0.3)) : 0;
-      if (active > 0.01 && !(P.n === CHOSEN && binned > 0.5)) trace(at.x - at.w / 2 - 8, BIG_Y - h / 2 - 8, at.w + 16, h + 16, h * 0.11 + 6, 1, `rgba(232,135,58,${active * side})`, 3);
+      if (active > 0.01 && !(P.n === CHOSEN && binned > 0.5)) trace(at.x - at.w / 2 - 8, BIG_Y - h / 2 - 8, at.w + 16, h + 16, h * 0.11 + 6, 1, `rgba(46,147,245,${active * side})`, 3);
     }
   });
   c.restore();
