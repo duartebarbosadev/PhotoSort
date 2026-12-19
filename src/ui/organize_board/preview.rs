@@ -87,14 +87,10 @@ impl PhotoSortApp {
         let name = if open { "Hide preview" } else { "Show preview" };
         let response = named(
             ui.add(
-                egui::Button::new(RichText::new(icon::SIDEBAR_SIMPLE).color(if open {
-                    ACCENT
-                } else {
-                    INK
-                }))
-                .frame(open)
-                .selected(open)
-                .min_size(egui::vec2(28.0, 0.0)),
+                egui::Button::new(RichText::new(icon::SIDEBAR_SIMPLE).color(INK))
+                    .frame(open)
+                    .selected(open)
+                    .min_size(egui::vec2(28.0, 0.0)),
             ),
             egui::Role::Button,
             name,
@@ -424,8 +420,8 @@ impl PhotoSortApp {
             );
         }
         let outline = match focus {
-            Some(focus) => (focus == id).then_some(Stroke::new(3.0, ACCENT)),
-            None => Some(Stroke::new(1.5, ACCENT.gamma_multiply(0.85))),
+            Some(focus) => (focus == id).then_some(Stroke::new(3.0, FOCUS)),
+            None => Some(Stroke::new(1.5, FOCUS.gamma_multiply(0.85))),
         };
         if let Some(stroke) = outline {
             painter.rect_stroke(rect, R_CONTROL, stroke, StrokeKind::Inside);

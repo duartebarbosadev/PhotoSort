@@ -1355,7 +1355,12 @@ fn swipe_compare_lights_what_d_marks_and_shows_trash_on_each_slice() {
         out
     }
     // The numbered labels lit, and the slices edged in red, left to right.
-    let lit = |output: &egui::FullOutput| rects(output).iter().filter(|r| r.fill == ACCENT).count();
+    let lit = |output: &egui::FullOutput| {
+        rects(output)
+            .iter()
+            .filter(|r| r.fill == ACCENT_FILL)
+            .count()
+    };
     let edged = |output: &egui::FullOutput| -> Vec<f32> {
         rects(output)
             .iter()

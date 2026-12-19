@@ -465,7 +465,7 @@ pub(super) fn progress_track(ui: &mut egui::Ui, fraction: f32, size: egui::Vec2)
     if fraction > 0.0 {
         let mut fill = rect;
         fill.set_width((rect.width() * fraction).max(size.y));
-        painter.rect_filled(fill, radius, ACCENT);
+        painter.rect_filled(fill, radius, ACCENT_FILL);
     }
     response
 }
@@ -486,7 +486,7 @@ fn preparing_lines(ui: &mut egui::Ui, note: &PrepNote) {
     if let Some(step) = &note.step {
         ui.add(
             egui::Label::new(RichText::new(step).small().color(if note.slow {
-                ACCENT
+                WARN
             } else {
                 MUTED
             }))
@@ -554,7 +554,7 @@ fn progress_state(ui: &mut egui::Ui, glyph: &str, activity: &Activity) -> bool {
             };
             ui.add(
                 egui::Label::new(RichText::new(line).small().color(if note.slow {
-                    ACCENT
+                    WARN
                 } else {
                     FAINT
                 }))

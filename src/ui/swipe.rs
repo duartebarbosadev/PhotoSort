@@ -385,7 +385,7 @@ impl PhotoSortApp {
                 Sense::click(),
             );
             let fill = if on {
-                ACCENT
+                ACCENT_FILL
             } else if response.hovered() {
                 CARD_HOVER
             } else {
@@ -626,7 +626,7 @@ impl PhotoSortApp {
                     "Original detail"
                 },
                 FontId::proportional(10.0),
-                ACCENT,
+                MUTED,
             );
         }
         // Going to Trash: edged in red with the Trash pill, once the photo's

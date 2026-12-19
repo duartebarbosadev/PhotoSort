@@ -30,7 +30,7 @@ impl PhotoSortApp {
             ui.label(
                 RichText::new(format!("{:.0} / 100", analysis.score))
                     .size(24.0)
-                    .color(ACCENT),
+                    .color(GOLD),
             );
             // Two measures share the word. Easy Delete judges softness by
             // the sharpest area, Pick Best compares the whole photo: each
@@ -60,7 +60,7 @@ impl PhotoSortApp {
             ui.label(self.shown_name(&self.media[index]));
         }
         if let Some(other) = self.near_duplicates.get(&id).copied() {
-            ui.label(RichText::new("Similar frame").color(ACCENT));
+            ui.label(RichText::new("Similar frame").color(SUGGEST));
             if ui.button("Compare before marking").clicked() {
                 self.compare_with(other);
                 self.review = true;

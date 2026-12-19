@@ -580,7 +580,7 @@ impl PhotoSortApp {
             if named(
                 ui.add(
                     egui::Button::new(RichText::new("★").size(16.0).color(if rating >= star {
-                        ACCENT
+                        GOLD
                     } else {
                         FAINT
                     }))
@@ -1178,10 +1178,10 @@ impl PhotoSortApp {
         // outlined until one is clicked, which then stands out alone. Easy
         // Delete outlines nothing: an outline could be read as Keep or Trash.
         // Fix Rotation shows one photo twice: nothing to pick.
-        let faint = Stroke::new(1.5, ACCENT.gamma_multiply(0.85));
+        let faint = Stroke::new(1.5, FOCUS.gamma_multiply(0.85));
         let outline = if count > 1 && self.selection_compared() {
             match self.focused_comparison_photo() {
-                Some(focus) => (focus == id).then_some(Stroke::new(3.0, ACCENT)),
+                Some(focus) => (focus == id).then_some(Stroke::new(3.0, FOCUS)),
                 None => Some(faint),
             }
         } else {
@@ -1448,7 +1448,7 @@ impl PhotoSortApp {
                     "Original detail"
                 },
                 FontId::proportional(10.0),
-                ACCENT,
+                MUTED,
             );
         }
         if self.index.contains_key(&id) {
@@ -2214,7 +2214,7 @@ fn suggested_badge(painter: &egui::Painter, pill: egui::Rect) -> egui::Rect {
     let galley = painter.layout_no_wrap(
         egui_phosphor::regular::STAR.to_owned(),
         medium(12.0),
-        ACCENT,
+        SUGGEST,
     );
     let size = galley.size() + egui::vec2(16.0, 8.0);
     let rect = Align2::RIGHT_TOP.anchor_size(pill.left_top() - egui::vec2(S1 + 2.0, 0.0), size);
@@ -2222,10 +2222,10 @@ fn suggested_badge(painter: &egui::Painter, pill: egui::Rect) -> egui::Rect {
     painter.rect_stroke(
         rect,
         R_CONTROL,
-        Stroke::new(1.0, ACCENT.gamma_multiply(0.6)),
+        Stroke::new(1.0, SUGGEST.gamma_multiply(0.6)),
         StrokeKind::Inside,
     );
-    painter.galley(rect.min + egui::vec2(8.0, 4.0), galley, ACCENT);
+    painter.galley(rect.min + egui::vec2(8.0, 4.0), galley, SUGGEST);
     rect
 }
 
@@ -2263,7 +2263,7 @@ impl PhotoSortApp {
                 "★",
                 FontId::proportional(16.0),
                 if star <= shown {
-                    ACCENT
+                    GOLD
                 } else {
                     Color32::from_gray(150)
                 },

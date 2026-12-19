@@ -58,7 +58,7 @@ pub(in crate::ui::workspace) fn folder_row(
                 Align2::LEFT_CENTER,
                 glyph,
                 FontId::proportional(14.0),
-                if selected { ACCENT } else { MUTED },
+                GOLD,
             );
         }
     }
@@ -689,7 +689,7 @@ impl PhotoSortApp {
         self.board.folders_open = open;
     }
     /// Organize's folder sidebar, flush with the window's left edge from the
-    /// top of the window to the page bar, on its own warm grey like a desktop app's
+    /// top of the window to the page bar, on its own grey like a desktop app's
     /// sidebar. Drawn before the middle of the window; the board draws it
     /// itself when it was not. `room` is the width for the sidebar, board and
     /// preview together: when the sidebar does not fit beside a usable board,
