@@ -152,7 +152,7 @@ leave the photos they read unchanged.
 | `fold_model` | Pre-applies ONNX Runtime's basic graph optimizations to a model and checks the output is bit-identical. |
 | `generate_heif_fixtures` | Writes tiny HEIF test fixtures to a new directory (Windows and Linux; needs an HEVC encoder). |
 | `perf_budget` | Measures time to first thumbnail on a real folder and frame time while scrolling a 10,000-photo grid. |
-| `ui_gallery` | Renders headless screenshots of the real UI from a temporary copy of a folder. |
+| `ui_gallery` | Renders headless screenshots of the real UI from a temporary copy of a folder. With `--readme`, retakes the README's screenshots. |
 | `verify_media` | Decodes the given files, checks detail-view crops, and prints dimensions and load times. |
 | `video_probe` | Exercises AVFoundation playback on `tests/fixtures/video` (macOS only). |
 
@@ -169,7 +169,7 @@ examples/             developer audits and benchmarks
 tests/                integration tests
 tests/fixtures/       small generated fixtures
 tests/samples/        seven camera samples for the reference tests
-assets/screenshots/   README screenshots, rendered with the ui_gallery example
+assets/screenshots/   README screenshots; retake with ui_gallery --readme
 ```
 
 ## Commit style

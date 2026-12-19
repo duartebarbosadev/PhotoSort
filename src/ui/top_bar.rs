@@ -222,7 +222,8 @@ impl PhotoSortApp {
                 let beside = whole.left() > ui.ctx().content_rect().left() + 0.5;
                 // macOS: the window's buttons sit at the bar's left.
                 self.window_buttons =
-                    crate::ui::platform::place_window_buttons(HEADER_HEIGHT, BUTTONS_INSET);
+                    crate::ui::platform::place_window_buttons(HEADER_HEIGHT, BUTTONS_INSET)
+                        || self.gallery_buttons;
                 if self.window_buttons && !beside {
                     bar.min.x += BUTTONS_ROOM - S3;
                 }
