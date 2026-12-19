@@ -47,9 +47,9 @@ impl PhotoSortApp {
         {
             return None;
         }
-        Some(if state.running && state.mutating {
+        Some(if state.holds_back(self.analysis_models()) {
             "Downloading AI models…"
-        } else if state.running {
+        } else if state.running && !state.mutating {
             "Checking AI models…"
         } else if self.model_retry_ready(state) {
             "AI models ready · retry the analysis in AI models"
@@ -59,11 +59,12 @@ impl PhotoSortApp {
             "AI models needed · open AI models"
         })
     }
-    /// Model files are being downloaded or changed: the analysis asked for
-    /// now waits and starts when that finishes, instead of doing nothing.
-    /// True when it waits.
+    /// Something the analysis asked for now needs is being downloaded or
+    /// changed: it waits and starts when that finishes, instead of doing
+    /// nothing. Any other download (NVIDIA GPU support, another step's
+    /// model) goes on beside it. True when it waits.
     pub(super) fn wait_for_model_work(&mut self, state: &model_assets::State) -> bool {
-        if !(state.running && state.mutating) {
+        if !state.holds_back(self.analysis_models()) {
             return false;
         }
         // Seen running, so its end is followed even when it ends before the
@@ -136,10 +137,10 @@ impl PhotoSortApp {
         }
         let Some(wait) = wait.filter(|_| !state.cancelled) else {
             if !self.model_dialog && self.model_recovery_status(state).is_none() {
-                self.set_status(if state.cancelled {
-                    state.message.clone()
-                } else {
+                self.set_status(if state.message.is_empty() {
                     "AI models updated".into()
+                } else {
+                    state.message.clone()
                 });
             }
             return;
@@ -247,7 +248,8 @@ impl PhotoSortApp {
             && (self.step != Step::Organize || self.group_mode == retry.mode)
     }
     fn model_retry_ready(&self, state: &model_assets::State) -> bool {
-        if state.running || !self.model_retry_valid() {
+        let busy = state.running && !state.mutating || state.holds_back(self.analysis_models());
+        if busy || !self.model_retry_valid() {
             return false;
         }
         let Some(snapshot) = state.snapshot.as_ref() else {
@@ -453,8 +455,7 @@ impl PhotoSortApp {
             self.model_dialog = false;
             self.model_removal = None;
             // A paused analysis continues once the download it waits for ends.
-            if state.running
-                && state.mutating
+            if state.holds_back(self.analysis_models())
                 && self.model_retry_valid()
                 && !self.analysis_waits_for_models()
             {

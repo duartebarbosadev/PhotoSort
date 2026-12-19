@@ -31,6 +31,36 @@ impl Work {
             Work::Inspect | Work::InstallRuntime(_) | Work::RemoveRuntime(_) | Work::All(_) => None,
         }
     }
+    /// What an analysis would find missing or half changed meanwhile.
+    fn changes(&self) -> Changes {
+        match self {
+            Work::Inspect => Changes::default(),
+            Work::All(steps) => {
+                steps
+                    .iter()
+                    .map(Work::changes)
+                    .fold(Changes::default(), |mut all, step| {
+                        all.models.extend(step.models);
+                        all.runtime |= step.runtime;
+                        all
+                    })
+            }
+            // GPU support lands beside the runtime in use, which stays the one
+            // this process loaded; without any runtime, it brings the first.
+            Work::InstallRuntime(runtime::Package::Cuda) => Changes {
+                models: Vec::new(),
+                runtime: runtime_file().is_none(),
+            },
+            Work::InstallRuntime(runtime::Package::Cpu) | Work::RemoveRuntime(_) => Changes {
+                models: Vec::new(),
+                runtime: true,
+            },
+            Work::Import(..) | Work::Restore(_) | Work::Download(_) | Work::Remove(_) => Changes {
+                models: self.id().into_iter().collect(),
+                runtime: false,
+            },
+        }
+    }
     fn package(&self) -> Option<runtime::Package> {
         match self {
             Work::InstallRuntime(package) => Some(*package),
@@ -81,16 +111,33 @@ pub struct Progress {
     /// For Download all: which of its downloads this is, and of how many.
     pub step: Option<(usize, usize)>,
 }
+/// The models the running work brings, replaces or removes, and whether it
+/// does that to the runtime an analysis loads.
+#[derive(Clone, Default)]
+pub struct Changes {
+    pub models: Vec<Id>,
+    pub runtime: bool,
+}
 #[derive(Clone, Default)]
 pub struct State {
     pub snapshot: Option<Arc<Snapshot>>,
     pub progress: Option<Progress>,
     pub running: bool,
     pub mutating: bool,
+    pub changes: Changes,
     pub error: Option<String>,
     /// The last operation was cancelled before it changed anything.
     pub cancelled: bool,
     pub message: String,
+}
+impl State {
+    /// The running work changes something an analysis with these models
+    /// needs, so that analysis has to wait for it.
+    pub fn holds_back(&self, models: &[Id]) -> bool {
+        self.running
+            && !models.is_empty()
+            && (self.changes.runtime || models.iter().any(|id| self.changes.models.contains(id)))
+    }
 }
 /// How far Download all got before it stopped: "1 of 3 finished and stays
 /// installed", "2 of 3 finished and stay installed".
@@ -99,6 +146,21 @@ pub(super) fn finished_text(finished: usize, count: usize) -> String {
         "{finished} of {count} finished and {} installed",
         if finished == 1 { "stays" } else { "stay" }
     )
+}
+/// What only a restart finishes, each with the folder it is about: every
+/// later check says it again for as long as that folder is there.
+#[derive(Default)]
+struct Restart(Vec<(PathBuf, String)>);
+impl Restart {
+    fn needed(&mut self, folder: PathBuf, text: String) -> String {
+        self.0.push((folder, text.clone()));
+        text
+    }
+    /// The latest one still to come.
+    fn reminder(&mut self) -> Option<String> {
+        self.0.retain(|(folder, _)| folder.exists());
+        self.0.last().map(|(_, text)| text.clone())
+    }
 }
 struct Request {
     work: Work,
@@ -149,13 +211,14 @@ impl Worker {
                 .name("photosort-model-setup".into())
                 .spawn(move || {
                     let mut inspector = Inspector::default();
+                    let mut restart = Restart::default();
                     while !stop.load(Ordering::Acquire) {
                         let Ok(request) = rx.recv_timeout(Duration::from_millis(100)) else { continue; };
                         let stopped = || stop.load(Ordering::Acquire);
                         let cancelled = || stopped() || request.cancelled.load(Ordering::Acquire);
                         let last = Mutex::new(Instant::now() - Duration::from_secs(1));
                         // One step: an operation, or one download of Download all.
-                        let perform = |inspector: &mut Inspector, work: Work, step: Option<(usize, usize)>| -> Result<Option<String>> {
+                        let mut perform = |inspector: &mut Inspector, work: Work, step: Option<(usize, usize)>| -> Result<Option<String>> {
                             let root = roots.first().context("No managed model directory")?;
                             let (id, package) = (work.id(), work.package());
                             let report = |bytes, total| {
@@ -192,10 +255,10 @@ impl Worker {
                                     None
                                 }
                                 Work::InstallRuntime(package) => {
-                                    runtime::install(root, package, &cancelled, &report)?;
+                                    let installed = runtime::install(root, package, &cancelled, &report)?;
                                     Some(match package {
                                         runtime::Package::Cpu => "ONNX Runtime installed".into(),
-                                        runtime::Package::Cuda => "NVIDIA GPU support installed · restart PhotoSort to use it".into(),
+                                        runtime::Package::Cuda => restart.needed(installed, "NVIDIA GPU support installed · restart PhotoSort to use it".into()),
                                     })
                                 }
                                 Work::RemoveRuntime(package) => {
@@ -206,7 +269,7 @@ impl Worker {
                                     // Still loaded: Windows deletes the files only once PhotoSort quits.
                                     Some(match runtime::remove(root, package)? {
                                         runtime::Discarded::Gone => format!("Removed {name}"),
-                                        runtime::Discarded::SetAside => format!("Restart PhotoSort to finish removing {name}"),
+                                        runtime::Discarded::SetAside(aside) => restart.needed(aside, format!("Restart PhotoSort to finish removing {name}")),
                                     })
                                 }
                                 Work::Download(id) => {
@@ -282,7 +345,13 @@ impl Worker {
                             Ok(snapshot) => {
                                 current.snapshot = Some(Arc::new(snapshot));
                                 current.error = None;
-                                current.message = completion;
+                                // What was just done says its own result; with none
+                                // to say, what still waits for a restart.
+                                current.message = if completion.is_empty() {
+                                    restart.reminder().unwrap_or_default()
+                                } else {
+                                    completion
+                                };
                             }
                             Err(_) if cancelled() && !done => {
                                 current.error = None;
@@ -312,6 +381,7 @@ impl Worker {
             let mut state = self.state.lock().unwrap();
             state.running = true;
             state.mutating = !matches!(work, Work::Inspect);
+            state.changes = work.changes();
             state.error = None;
             state.cancelled = false;
             if matches!(work, Work::Remove(_)) {

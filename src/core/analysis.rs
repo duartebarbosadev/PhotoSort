@@ -44,9 +44,10 @@ pub struct Shake {
 /// Scales a weakest-direction variance to the Laplacian's: the median ratio
 /// on even detail is 2.6 to 3.0 across 2,265 real photos.
 const SHAKE_SCALE: f64 = 2.8;
-/// Shaken photos measured below 0.035; sharp photos of stairs, stripes and
-/// panned cars from 0.011 up, so `sharpness` decides between those.
-const SHAKE_BALANCE: f64 = 0.05;
+/// Shaken photos measured below 0.035, short smears up to about 0.08, and a
+/// sharp cup in front of a soft view 0.11. Sharp photos of stairs, stripes and
+/// panned cars start at 0.011, so `sharpness` decides between those.
+const SHAKE_BALANCE: f64 = 0.08;
 /// Of the blur threshold: shaken photos measured 10 to 15, the sharpest
 /// panned car 42, at the default of 100.
 const SHAKE_SHARPNESS: f64 = 0.35;
