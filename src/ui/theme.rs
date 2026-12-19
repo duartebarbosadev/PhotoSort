@@ -1,9 +1,10 @@
 //! Visual system ("Grade"). Quiet, low-contrast surfaces in the spirit of a
 //! calm desktop app: a neutral near-black canvas keeps colour judgement
 //! honest behind the photographs, the folder sidebar sits on a slightly
-//! lighter warm grey, and panels are soft cards one small step above the
-//! canvas with a barely-there edge. Secondary text is a muted warm grey. One
-//! warm orange marks focus, the active page and the primary action.
+//! lighter grey, and panels are soft cards one small step above the canvas
+//! with a barely-there edge. The greys carry no tint. The two colours come from
+//! the app icon: blue marks where you are, what is selected and what you can
+//! click, and orange only what PhotoSort suggests. Ratings and folders are gold.
 //! Selection is a lifted neutral. Type is Inter (compact); icons are Phosphor.
 use eframe::egui::{self, Color32, CornerRadius, FontFamily, FontId, Stroke, TextStyle};
 
@@ -16,33 +17,46 @@ pub const BG: Color32 = rgb(0x181818);
 /// A segmented switch's track on the canvas: a step below it, as the
 /// canvas is below the bars where the other switches sit.
 pub const SUNKEN: Color32 = rgb(0x121212);
-/// The title and page bars that frame the window: the canvas with a hint of
-/// warmth.
-pub const CHROME: Color32 = rgb(0x1C1B1A);
+/// The title and page bars that frame the window: a hair above the
+/// canvas.
+pub const CHROME: Color32 = rgb(0x1B1B1B);
 /// Panels and cards: one quiet step above the canvas.
-pub const PANEL: Color32 = rgb(0x1F1E1D);
-/// The folder sidebar: a slightly lighter warm grey than the panels beside it.
-pub const SIDEBAR: Color32 = rgb(0x262523);
+pub const PANEL: Color32 = rgb(0x1E1E1E);
+/// The folder sidebar: a slightly lighter grey than the panels beside it.
+pub const SIDEBAR: Color32 = rgb(0x242424);
 /// Floating bars and popovers, one step above the panels.
-pub const ELEVATED: Color32 = rgb(0x292826);
+pub const ELEVATED: Color32 = rgb(0x282828);
 /// Raised controls and tiles.
-pub const CARD: Color32 = rgb(0x2B2A28);
-pub const CARD_HOVER: Color32 = rgb(0x353432);
+pub const CARD: Color32 = rgb(0x2A2A2A);
+pub const CARD_HOVER: Color32 = rgb(0x343434);
 /// Hairlines inside menus and lists; panels are separated by tone instead.
-pub const LINE: Color32 = rgb(0x2D2C2A);
+pub const LINE: Color32 = rgb(0x2D2D2D);
 /// A barely-there edge that catches light on cards and raised surfaces.
 pub const EDGE: Color32 = Color32::from_rgba_premultiplied(13, 13, 13, 13);
-pub const INK: Color32 = rgb(0xE9E7E3);
-pub const MUTED: Color32 = rgb(0xA8A49E);
-pub const FAINT: Color32 = rgb(0x6E6A65);
-/// The one accent: focus, the active page, the primary action per screen.
-pub const ACCENT: Color32 = rgb(0xE8873A);
+pub const INK: Color32 = rgb(0xEAEAEA);
+pub const MUTED: Color32 = rgb(0xA8A8A8);
+pub const FAINT: Color32 = rgb(0x8C8C8C);
+/// The accent as text, icons and thin marks: light enough to read small.
+pub const ACCENT: Color32 = rgb(0x69B3FF);
+/// The accent as a fill: the active page, the primary action per screen.
+pub const ACCENT_FILL: Color32 = rgb(0x0F6FD1);
 /// Text and icons drawn on an accent fill.
-pub const ON_ACCENT: Color32 = rgb(0x17120E);
+pub const ON_ACCENT: Color32 = Color32::WHITE;
+/// The frame around the active photo.
+pub const FOCUS: Color32 = rgb(0x2E93F5);
+/// Stars, the photo score and folder icons.
+pub const GOLD: Color32 = rgb(0xFFD047);
+/// Something that needs a look, but is not an error.
+pub const WARN: Color32 = rgb(0xE6B450);
+/// What PhotoSort suggests, and nothing else: the button that accepts it and
+/// the marks on the photos it picked.
+pub const SUGGEST: Color32 = rgb(0xFF9D33);
+/// Text and icons drawn on a suggestion fill.
+pub const ON_SUGGEST: Color32 = rgb(0x1A0D00);
 /// Selected toggles and rows: a lifted neutral, never a muddy tint.
-pub const SELECTED: Color32 = rgb(0x3B3936);
+pub const SELECTED: Color32 = rgb(0x3A3A3A);
 /// Translucent accent for text selection.
-pub const ACCENT_SOFT: Color32 = Color32::from_rgba_premultiplied(58, 34, 15, 64);
+pub const ACCENT_SOFT: Color32 = Color32::from_rgba_premultiplied(12, 37, 62, 64);
 pub const RED: Color32 = rgb(0xE5554F);
 pub const GREEN: Color32 = rgb(0x5DBE7E);
 /// The red edge around a photo marked for Trash. The photo itself stays at
@@ -84,14 +98,14 @@ pub(super) fn button_row_height(ui: &egui::Ui) -> f32 {
     (text + 2.0 * ui.spacing().button_padding.y).max(ui.spacing().interact_size.y)
 }
 
-/// The screen's main action: accent fill, dark text.
+/// The screen's main action: accent fill, white text.
 pub(super) fn primary(text: impl Into<String>) -> egui::Button<'static> {
     egui::Button::new(
         egui::RichText::new(text.into())
             .font(medium(12.0))
             .color(ON_ACCENT),
     )
-    .fill(ACCENT)
+    .fill(ACCENT_FILL)
     .stroke(Stroke::NONE)
     .corner_radius(R_CONTROL)
 }
@@ -322,7 +336,7 @@ impl egui::Widget for Switch<'_> {
                 track,
             );
             let off_fill = if response.hovered() { CARD_HOVER } else { LINE };
-            let fill = lerp_color(off_fill, ACCENT, t);
+            let fill = lerp_color(off_fill, ACCENT_FILL, t);
             let fill = if enabled {
                 fill
             } else {
@@ -688,7 +702,7 @@ fn install_style(ctx: &egui::Context) {
     visuals.hyperlink_color = ACCENT;
     visuals.selection.bg_fill = ACCENT_SOFT;
     visuals.selection.stroke = Stroke::new(1.0, ACCENT);
-    visuals.warn_fg_color = rgb(0xE6B450);
+    visuals.warn_fg_color = WARN;
     visuals.error_fg_color = RED;
     visuals.handle_shape = egui::style::HandleShape::Circle;
     visuals.slider_trailing_fill = true;

@@ -222,7 +222,7 @@ fn section_header(
                 .unwrap_or_default(),
         ),
     };
-    let color = if hovered { INK } else { ACCENT };
+    let color = if hovered { INK } else { GOLD };
     match faces {
         // A person's folder shows their face, a little larger than in the sidebar.
         Some(faces) if !faces.is_empty() => {

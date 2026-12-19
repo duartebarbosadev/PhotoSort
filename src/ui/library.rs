@@ -299,12 +299,8 @@ impl PhotoSortApp {
             .dnd_hover_payload::<super::grouping::PhotoDrag>()
             .is_some()
         {
-            ui.painter().rect_stroke(
-                rect,
-                R_CONTROL,
-                Stroke::new(2.0, ACCENT),
-                StrokeKind::Inside,
-            );
+            ui.painter()
+                .rect_stroke(rect, R_CONTROL, Stroke::new(2.0, FOCUS), StrokeKind::Inside);
         }
         if let Some(drag) = response.dnd_release_payload::<super::grouping::PhotoDrag>() {
             self.drop_on_group(&drag, group);
@@ -457,7 +453,7 @@ impl PhotoSortApp {
                 image_rect.left_bottom() + egui::vec2(S1, -S1),
                 Align2::LEFT_BOTTOM,
                 &format!("{} Best of {size}", icon::CROWN_SIMPLE),
-                ACCENT,
+                SUGGEST,
             );
         }
         let rating = self.selected_rating(id);
@@ -467,7 +463,7 @@ impl PhotoSortApp {
                 image_rect.right_top() + egui::vec2(-S1, S1),
                 Align2::RIGHT_TOP,
                 &"★".repeat(rating as usize),
-                ACCENT,
+                GOLD,
             );
         }
         ring(
@@ -501,7 +497,7 @@ impl PhotoSortApp {
             // Organize names each tile's folder in the board's section header;
             // the guided steps have review cards instead.
             let (detail, color) = if rating > 0 {
-                ("★".repeat(rating as usize), ACCENT)
+                ("★".repeat(rating as usize), GOLD)
             } else if let Some(a) = self.analysis.get(&id).filter(|a| !a.issues.is_empty()) {
                 (a.issues.join(" · "), RED)
             } else {
@@ -616,11 +612,11 @@ impl PhotoSortApp {
             add(
                 &mut job,
                 &format!("{} Best of {size}", icon::CROWN_SIMPLE),
-                ACCENT,
+                SUGGEST,
             );
         }
         if rating > 0 {
-            add(&mut job, &"★".repeat(rating as usize), ACCENT);
+            add(&mut job, &"★".repeat(rating as usize), GOLD);
         }
         if job.text.is_empty() {
             add(
@@ -785,7 +781,7 @@ fn badge(painter: &egui::Painter, anchor: egui::Pos2, align: Align2, text: &str,
 
 /// A loading thumbnail's placeholder: a shade lighter than its tile, so a
 /// photo arriving brightens the tile instead of flashing dark first.
-pub(super) const WELL: Color32 = Color32::from_rgb(0x33, 0x32, 0x2F);
+pub(super) const WELL: Color32 = Color32::from_rgb(0x32, 0x32, 0x32);
 /// How bright a photo marked for Trash in another step is drawn in grids
 /// and cards. The large views keep it bright, so it can still be judged.
 const DIMMED: f32 = 0.4;
@@ -876,7 +872,7 @@ pub(super) fn ring(
         ui.painter().rect_stroke(
             rect,
             radius,
-            Stroke::new(2.0, ACCENT.gamma_multiply(strength)),
+            Stroke::new(2.0, FOCUS.gamma_multiply(strength)),
             StrokeKind::Inside,
         );
         // A soft halo outside the tile lifts the active photo off the grid.
@@ -906,7 +902,7 @@ const CHECK_RADIUS: f32 = 9.0;
 fn check_mark(painter: &egui::Painter, center: egui::Pos2, selected: bool) {
     const RADIUS: f32 = CHECK_RADIUS;
     if selected {
-        painter.circle_filled(center, RADIUS, ACCENT);
+        painter.circle_filled(center, RADIUS, ACCENT_FILL);
         painter.text(
             center,
             Align2::CENTER_CENTER,

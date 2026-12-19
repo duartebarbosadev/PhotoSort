@@ -299,7 +299,7 @@ impl PhotoSortApp {
             pointer + egui::vec2(14.0, 10.0),
             galley.size() + egui::vec2(20.0, 10.0),
         );
-        painter.rect_filled(rect, rect.height() / 2.0, ACCENT);
+        painter.rect_filled(rect, rect.height() / 2.0, ACCENT_FILL);
         painter.galley(rect.min + egui::vec2(10.0, 5.0), galley, ON_ACCENT);
     }
     fn move_selected_group(&mut self, target: Option<usize>) {
@@ -472,10 +472,10 @@ pub(super) fn group_color(group: usize) -> Color32 {
     const HUES: [Color32; 6] = [
         Color32::from_rgb(0x5F, 0xA8, 0xA6),
         Color32::from_rgb(0x8F, 0x86, 0xC9),
-        Color32::from_rgb(0x6A, 0x93, 0xD6),
         Color32::from_rgb(0xB0, 0xA8, 0x5E),
         Color32::from_rgb(0xC2, 0x82, 0xA4),
         Color32::from_rgb(0x7F, 0xA8, 0x74),
+        Color32::from_rgb(0xC8, 0x95, 0x6C),
     ];
     HUES[group % HUES.len()]
 }

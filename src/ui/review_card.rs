@@ -1550,7 +1550,7 @@ fn undo_text(
             format!("{icon}  {label}")
         },
         medium(11.0),
-        if filled { ON_ACCENT } else { ACCENT },
+        if filled { ON_SUGGEST } else { ACCENT },
     )
 }
 
@@ -1597,12 +1597,12 @@ fn undo_link(
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     if filled {
         let fill = if response.hovered() {
-            ACCENT.gamma_multiply(0.85)
+            SUGGEST.gamma_multiply(0.85)
         } else {
-            ACCENT
+            SUGGEST
         };
         painter.rect_filled(link, R_CONTROL, fill);
-        painter.galley(link.min + pad, text, ON_ACCENT);
+        painter.galley(link.min + pad, text, ON_SUGGEST);
         return (link, response.clicked());
     }
     if over_photo {
@@ -1691,7 +1691,7 @@ fn suggested_mark(painter: &egui::Painter, slot: egui::Rect, pill: egui::Rect) -
     let galley = painter.layout_no_wrap(
         egui_phosphor::regular::STAR.to_owned(),
         medium(11.0),
-        ACCENT,
+        SUGGEST,
     );
     let size = galley.size() + egui::vec2(14.0, 6.0);
     let mut rect = Align2::RIGHT_TOP.anchor_size(pill.left_top() - egui::vec2(S1, 0.0), size);
@@ -1699,7 +1699,7 @@ fn suggested_mark(painter: &egui::Painter, slot: egui::Rect, pill: egui::Rect) -
         rect = Align2::RIGHT_TOP.anchor_size(pill.right_bottom() + egui::vec2(0.0, S1), size);
     }
     painter.rect_filled(rect, R_CONTROL, Color32::from_black_alpha(170));
-    painter.galley(rect.min + egui::vec2(7.0, 3.0), galley, ACCENT);
+    painter.galley(rect.min + egui::vec2(7.0, 3.0), galley, SUGGEST);
     rect
 }
 

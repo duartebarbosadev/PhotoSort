@@ -135,8 +135,8 @@ impl PhotoSortApp {
             painter.rect(
                 slid,
                 radius,
-                ACCENT,
-                Stroke::new(1.0, lerp_color(ACCENT, Color32::WHITE, 0.3)),
+                ACCENT_FILL,
+                Stroke::new(1.0, lerp_color(ACCENT_FILL, Color32::WHITE, 0.3)),
                 StrokeKind::Inside,
             );
             #[cfg(test)]
@@ -453,7 +453,7 @@ impl PhotoSortApp {
             // once it takes longer than it should.
             let prep = self.prep_note();
             let color = if prep.as_ref().is_some_and(|note| note.slow) {
-                ACCENT
+                WARN
             } else {
                 MUTED
             };

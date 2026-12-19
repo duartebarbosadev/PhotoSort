@@ -1456,8 +1456,8 @@ impl PhotoSortApp {
                     Section::Moving => (icon::FOLDER_SIMPLE, "Moving", ACCENT),
                     Section::Folders => (icon::PENCIL_SIMPLE, "Renaming folders", INK),
                     Section::Trash => (icon::TRASH, trash.as_str(), RED),
-                    Section::Rotate => (icon::ARROW_CLOCKWISE, "Rotating", INK),
-                    Section::Rate => (icon::STAR, "Rating", INK),
+                    Section::Rotate => (icon::ARROW_CLOCKWISE, "Rotating", GREEN),
+                    Section::Rate => (icon::STAR, "Rating", WARN),
                 };
                 // On the Review step, folder changes are edited in Organize.
                 let organize =
