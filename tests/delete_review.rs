@@ -312,6 +312,14 @@ fn a_shaken_photo_is_blurry_even_though_its_streaks_are_sharp() {
     // Edges along the motion keep the Laplacian well above the blur line.
     assert!(shaken.sharpness > 1000.);
     assert_eq!(shaken.issues, vec!["Motion blurred"]);
+    // A shorter smear, of 4 pixels, over softer contrast.
+    let short = |x, y| {
+        let sum: u32 = (0..4).map(|k| u32::from(patches(x + k, y))).sum();
+        (90 + sum * 3 / 40) as u8
+    };
+    let short = analyze_gray(short, Thresholds::default());
+    assert!(short.sharpness > 100.);
+    assert_eq!(short.issues, vec!["Motion blurred"]);
     let rows = delete_review::from_analysis(
         &[media(1)],
         &HashMap::from([(id(1), shaken)]),
