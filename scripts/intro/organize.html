@@ -122,7 +122,7 @@ function sidecar(o) {
   [-0.1, 0.16, -0.2].forEach((knob, i) => {
     const ly = (i - 1) * h * 0.24;
     c.strokeStyle = wire(0.22); c.lineWidth = 5; c.lineCap = 'round'; c.beginPath(); c.moveTo(-w * 0.3, ly); c.lineTo(w * 0.3, ly); c.stroke();
-    c.strokeStyle = ACCENT; c.beginPath(); c.moveTo(-w * 0.3, ly); c.lineTo(w * knob, ly); c.stroke();
+    c.strokeStyle = FOCUS; c.beginPath(); c.moveTo(-w * 0.3, ly); c.lineTo(w * knob, ly); c.stroke();
     c.fillStyle = INK; c.beginPath(); c.arc(w * knob, ly, 10, 0, 7); c.fill();
   });
   c.restore();
@@ -179,7 +179,7 @@ function under(t) {
   // Each folder's name above its row of photos: where it is and how much it holds.
   folders(t, (n, r, name, count, color, enter, leave) => {
     const out = Math.max(leave, away), g = eoc(enter) * (1 - out), y = ROW(r) + 22;
-    if (g > 0.01) glyph('folder', HX + 10, y - 8, 0.95 * g, color || wire(0.6));
+    if (g > 0.01) glyph('folder', HX + 10, y - 8, 0.95 * g, color || GOLD);
     font(21, 600, -0.2); slideLeft(name, HX + 34, y, 21, INK, enter, out);
     let x = HX + 34 + c.measureText(name).width + 14;
     font(15, 400, 0);
@@ -189,7 +189,7 @@ function under(t) {
   // The folder a carried photo is over lights up.
   DRAGS.forEach(d => {
     const on = seg(t, d.to - 0.5, d.to - 0.3) * (1 - seg(t, d.to, d.to + 0.25));
-    if (on > 0.004) { c.strokeStyle = `rgba(232,135,58,${on})`; c.lineWidth = 2.5; rr(HX - 10, ROW(d.row) - 2, 628, 34, 9); c.stroke(); }
+    if (on > 0.004) { c.strokeStyle = `rgba(46,147,245,${on})`; c.lineWidth = 2.5; rr(HX - 10, ROW(d.row) - 2, 628, 34, 9); c.stroke(); }
   });
 }
 // The step's controls in the top bar: how the photos are grouped and where the
@@ -233,7 +233,7 @@ function folderList(t, open) {
   font(14, 600, 1.4); text('FOLDERS', WX + 24, TOP + 42, wire(0.5));
   glyph('folder', WX + LIST_W - 30, TOP + 37, 0.7, wire(0.5)); symbol('plus', WX + LIST_W - 20, TOP + 31, 0.5, wire(0.7));
   c.fillStyle = wire(0.08); rr(WX + 12, SIDE(0) - 21, LIST_W - 26, 42, 10); c.fill();
-  symbol('drive', WX + 36, SIDE(0), 0.85, ACCENT);
+  symbol('drive', WX + 36, SIDE(0), 0.85, GOLD);
   font(19, 500, -0.2); slideLeft(ROOT, WX + 58, SIDE(0) + 6, 19, INK, seg(t, 0.9, 1.3));
   font(17, 500, 0); slideRight(String(CAST.length), WX + LIST_W - 24, SIDE(0) + 6, 17, wire(0.5), seg(t, 0.9, 1.3));
   // The one being renamed has a text field round its name, the old name selected.
@@ -241,16 +241,16 @@ function folderList(t, open) {
   font(19, 500, -0.2);
   const nameW = c.measureText(renamed(t)).width;
   if (field > 0.004) {
-    c.fillStyle = `rgba(27,26,25,${field})`; rr(WX + 64, y3 - 18, 116, 36, 8); c.fill();
+    c.fillStyle = `rgba(27,27,27,${field})`; rr(WX + 64, y3 - 18, 116, 36, 8); c.fill();
     trace(WX + 64, y3 - 18, 116, 36, 8, field, ACCENT, 2.5);
     const picked = eoc(seg(s, 0.3, 0.45));
-    if (s < 0.6 && picked > 0) { c.fillStyle = 'rgba(232,135,58,0.4)'; rr(WX + 69, y3 - 13, (nameW + 6) * picked, 26, 5); c.fill(); }
-    if (s >= 0.6 && s < 2.1 && Math.sin(t * 9) > -0.3) { c.fillStyle = ACCENT; c.fillRect(WX + 74 + nameW, y3 - 12, 2.5, 24); }
+    if (s < 0.6 && picked > 0) { c.fillStyle = 'rgba(46,147,245,0.4)'; rr(WX + 69, y3 - 13, (nameW + 6) * picked, 26, 5); c.fill(); }
+    if (s >= 0.6 && s < 2.1 && Math.sin(t * 9) > -0.3) { c.fillStyle = ACCENT_FILL; c.fillRect(WX + 74 + nameW, y3 - 12, 2.5, 24); }
   }
   folders(t, (n, r, name, count, color, enter, leave, lit) => {
     if (n === 0) return; // the opened folder is the row above
     const y = SIDE(r + 1), g = eoc(enter) * (1 - leave);
-    if (g > 0.01) glyph('folder', WX + 52, y, 0.8 * g, color || wire(0.6));
+    if (g > 0.01) glyph('folder', WX + 52, y, 0.8 * g, color || GOLD);
     font(19, 500, -0.2); slideLeft(name, WX + 72, y + 6, 19, INK, enter, leave);
     font(17, 500, 0); slideRight(String(count), WX + LIST_W - 24, y + 6, 17, lit ? ACCENT : wire(0.5), enter, leave);
   });
@@ -292,10 +292,10 @@ function over(t) {
   // The chosen photo is outlined on the board.
   CHOSEN.forEach(([at, k], n) => {
     const next = CHOSEN[n + 1], on = seg(t, at, at + 0.2) * (1 - (next ? seg(t, next[0], next[0] + 0.2) : 0)), pose = poseAt(k, t);
-    if (on * pose.focus > 0.01) onPhoto(pose, (w, h) => { c.strokeStyle = ACCENT; c.lineWidth = 3.5 * on * pose.focus; rr(-w / 2 - 3, -h / 2 - 3, w + 6, h + 6, h * 0.11 + 3); c.stroke(); });
+    if (on * pose.focus > 0.01) onPhoto(pose, (w, h) => { c.strokeStyle = FOCUS; c.lineWidth = 3.5 * on * pose.focus; rr(-w / 2 - 3, -h / 2 - 3, w + 6, h + 6, h * 0.11 + 3); c.stroke(); });
   });
   // "No GPS" is pointed out as the photos without a place settle into it.
-  trace(HX - 14, ROW(3) - 6, COL(1) + 56 - HX + 28, 138, 14, eio(seg(t, AT.noGps, AT.noGps + 0.5)) * (1 - eio(seg(t, AT.noGps + 0.95, AT.noGps + 1.4))), ACCENT, 3);
+  trace(HX - 14, ROW(3) - 6, COL(1) + 56 - HX + 28, 138, 14, eio(seg(t, AT.noGps, AT.noGps + 0.5)) * (1 - eio(seg(t, AT.noGps + 0.95, AT.noGps + 1.4))), FOCUS, 3);
   // The name of each file of the photo held up.
   const fan = fanned(t);
   if (fan > 0.004) {
@@ -315,11 +315,11 @@ function groupMenu(t) {
     const h = MODES.length * MENU.row + 16, was = choice === 1 ? 0 : 1;
     c.save(); c.beginPath(); c.rect(MENU.x - 30, MENU.y - 4, MENU.w + 60, (h + 40) * open); c.clip();
     c.save(); c.shadowColor = 'rgba(0,0,0,0.55)'; c.shadowBlur = 30; c.shadowOffsetY = 10;
-    c.fillStyle = '#232221'; rr(MENU.x, MENU.y, MENU.w, h, 12); c.fill(); c.restore();
+    c.fillStyle = '#282828'; rr(MENU.x, MENU.y, MENU.w, h, 12); c.fill(); c.restore();
     c.strokeStyle = wire(0.2); c.lineWidth = 2; rr(MENU.x, MENU.y, MENU.w, h, 12); c.stroke();
     MODES.forEach((mode, i) => {
       const y = MENU_ROW(i), hover = i === choice ? seg(t, picks - 0.35, picks - 0.1) : 0, press = i === choice ? pressAt(t, picks) : 0;
-      if (hover > 0) { c.fillStyle = press > 0.05 ? `rgba(232,135,58,${0.25 + 0.6 * press})` : wire(0.1 * hover); rr(MENU.x + 6, y - 16, MENU.w - 12, 32, 8); c.fill(); }
+      if (hover > 0) { c.fillStyle = press > 0.05 ? `rgba(15,111,209,${0.25 + 0.6 * press})` : wire(0.1 * hover); rr(MENU.x + 6, y - 16, MENU.w - 12, 32, 8); c.fill(); }
       font(19, 500, 0); text(mode, MENU.x + 20, y + 7, i === was ? ACCENT : wire(0.88));
       if (i === was) symbol('check', MENU.x + MENU.w - 24, y, 0.9, ACCENT);
     });
