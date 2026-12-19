@@ -48,7 +48,7 @@ impl PhotoSortApp {
                     let text = format!("{} selected", self.selection.len());
                     let width = |text: &str, font: FontId| {
                         ui.painter()
-                            .layout_no_wrap(text.to_owned(), font, ACCENT)
+                            .layout_no_wrap(text.to_owned(), font, colors().accent)
                             .size()
                             .x
                     };
@@ -57,7 +57,7 @@ impl PhotoSortApp {
                         .map_or(0.0, |title| width(title, semibold(13.0)) + 40.0);
                     let small = egui::TextStyle::Small.resolve(ui.style());
                     if width(&text, small) <= ui.available_width() - reserved {
-                        ui.label(RichText::new(text).small().color(ACCENT))
+                        ui.label(RichText::new(text).small().color(colors().accent))
                             .on_hover_text("Drag onto a folder to move");
                         ui.add_space(S3);
                     }
@@ -67,7 +67,7 @@ impl PhotoSortApp {
                 };
                 ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
                     if named(
-                        ui.small_button(icon::ARROW_LEFT),
+                        ui.button(icon::ARROW_LEFT),
                         egui::Role::Button,
                         "Back to all folders",
                     )
@@ -97,7 +97,7 @@ impl PhotoSortApp {
         let focused = ui.memory(|m| m.has_focus(id));
         if room >= 110.0 || focused || self.board.searching || !self.query.is_empty() {
             // The board is on BG; the field stands out like a tile.
-            let field = self.search_box(ui, room.clamp(100.0, 180.0), ELEVATED);
+            let field = self.search_box(ui, room.clamp(100.0, 180.0), colors().elevated);
             if field.lost_focus() && self.query.is_empty() {
                 self.board.searching = false;
             }
@@ -113,10 +113,14 @@ impl PhotoSortApp {
         let on = self.filter != Filter::All;
         let button = ui
             .add(
-                egui::Button::new(RichText::new(icon::FUNNEL).color(if on { ACCENT } else { INK }))
-                    .frame(on)
-                    .selected(on)
-                    .min_size(egui::vec2(28.0, 0.0)),
+                egui::Button::new(RichText::new(icon::FUNNEL).color(if on {
+                    colors().accent
+                } else {
+                    colors().ink
+                }))
+                .frame(on)
+                .selected(on)
+                .min_size(egui::vec2(28.0, 0.0)),
             )
             .on_hover_text(format!("Show: {}", self.filter.title()));
         let button = named(button, egui::Role::Button, "Show");
@@ -137,9 +141,13 @@ impl PhotoSortApp {
         } else {
             format!("{}  Show original", icon::CLOCK_COUNTER_CLOCKWISE)
         };
-        let button = egui::Button::new(RichText::new(text).color(if on { ACCENT } else { INK }))
-            .selected(on)
-            .sense(Sense::drag());
+        let button = egui::Button::new(RichText::new(text).color(if on {
+            colors().accent
+        } else {
+            colors().ink
+        }))
+        .selected(on)
+        .sense(Sense::drag());
         // With nothing planned, the plan is the folders on disk.
         let response = named(
             ui.add_enabled(self.organize_planned(), button),
@@ -223,7 +231,9 @@ impl PhotoSortApp {
                 "Reset planned changes?".into()
             });
             ui.label("Every planned move, rename and new folder is dropped, in every grouping.");
-            ui.label(RichText::new("Trash marks, ratings and rotations stay.").color(MUTED));
+            ui.label(
+                RichText::new("Trash marks, ratings and rotations stay.").color(colors().muted),
+            );
             ui.add_space(S2);
             ui.horizontal_wrapped(|ui| {
                 if ui.button("Keep changes").clicked() {

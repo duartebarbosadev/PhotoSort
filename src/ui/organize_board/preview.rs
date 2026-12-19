@@ -52,14 +52,14 @@ impl PhotoSortApp {
             .fixed_pos(rect.min)
             .show(ctx, |ui| {
                 egui::Frame::new()
-                    .fill(PANEL)
-                    .stroke(Stroke::new(1.0, EDGE))
+                    .fill(colors().panel)
+                    .stroke(Stroke::new(1.0, colors().edge))
                     .corner_radius(R_SURFACE)
                     .shadow(egui::Shadow {
                         offset: [-6, 0],
                         blur: 18,
                         spread: 0,
-                        color: Color32::from_black_alpha(140),
+                        color: shadow(140),
                     })
                     .inner_margin(S2 - 1.0)
                     .show(ui, |ui| {
@@ -87,14 +87,10 @@ impl PhotoSortApp {
         let name = if open { "Hide preview" } else { "Show preview" };
         let response = named(
             ui.add(
-                egui::Button::new(RichText::new(icon::SIDEBAR_SIMPLE).color(if open {
-                    ACCENT
-                } else {
-                    INK
-                }))
-                .frame(open)
-                .selected(open)
-                .min_size(egui::vec2(28.0, 0.0)),
+                egui::Button::new(RichText::new(icon::SIDEBAR_SIMPLE).color(colors().ink))
+                    .frame(open)
+                    .selected(open)
+                    .min_size(egui::vec2(28.0, 0.0)),
             ),
             egui::Role::Button,
             name,
@@ -129,7 +125,7 @@ impl PhotoSortApp {
         let ids = self.comparison_ids();
         let Some(active) = self.active.filter(|id| self.index.contains_key(id)) else {
             ui.centered_and_justified(|ui| {
-                ui.label(RichText::new("Click a photo to preview it here").color(MUTED));
+                ui.label(RichText::new("Click a photo to preview it here").color(colors().muted));
             });
             return;
         };
@@ -158,7 +154,7 @@ impl PhotoSortApp {
                     .id_salt("organize-photo-name")
                     .desired_width((ui.available_width() - 60.0).max(80.0))
                     .show(ui);
-                ui.label(RichText::new(extension).color(MUTED));
+                ui.label(RichText::new(extension).color(colors().muted));
                 if std::mem::take(&mut self.board.rename_focus) {
                     field.response.request_focus();
                     field
@@ -190,17 +186,13 @@ impl PhotoSortApp {
             }
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                 if ids.len() > 1 {
-                    if ui
-                        .small_button("End comparison")
-                        .on_hover_text("Esc")
-                        .clicked()
-                    {
+                    if ui.button("End comparison").on_hover_text("Esc").clicked() {
                         self.end_board_comparison();
                     }
                 } else if self.library_selection_mode() && self.selection.len() > 9 {
                     // The single preview of a large selection: back to all of them.
                     if ui
-                        .small_button(format!("Show all {}", self.selection.len()))
+                        .button(format!("Show all {}", self.selection.len()))
                         .clicked()
                     {
                         self.board.single = None;
@@ -241,8 +233,9 @@ impl PhotoSortApp {
             }),
         };
         if let Some(line) = line {
-            let line =
-                ui.add(egui::Label::new(RichText::new(line).small().color(MUTED)).truncate());
+            let line = ui.add(
+                egui::Label::new(RichText::new(line).small().color(colors().muted)).truncate(),
+            );
             if let Some(reason) = reason {
                 line.on_hover_text(reason);
             }
@@ -339,7 +332,7 @@ impl PhotoSortApp {
         ui.horizontal(|ui| {
             ui.label(RichText::new(format!("{} selected", ids.len())).font(semibold(13.0)));
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                if ui.small_button("Show one").on_hover_text("Esc").clicked() {
+                if ui.button("Show one").on_hover_text("Esc").clicked() {
                     self.board.single = Some(ids.len());
                 }
                 let marked = ids.iter().all(|id| self.decision(*id).rejected);
@@ -400,7 +393,7 @@ impl PhotoSortApp {
         response
             .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, active, &name));
         let painter = ui.painter();
-        painter.rect_filled(rect, R_CONTROL, CARD);
+        painter.rect_filled(rect, R_CONTROL, colors().card);
         if let Some(texture) = self.texture(id, false) {
             // The whole photo, fitted inside the square.
             let image = texture.resolution_vec2();
@@ -414,7 +407,11 @@ impl PhotoSortApp {
             );
         }
         if self.decision(id).rejected {
-            painter.circle_filled(rect.right_top() + egui::vec2(-12.0, 12.0), 9.0, RED);
+            painter.circle_filled(
+                rect.right_top() + egui::vec2(-12.0, 12.0),
+                9.0,
+                colors().red,
+            );
             painter.text(
                 rect.right_top() + egui::vec2(-12.0, 12.0),
                 Align2::CENTER_CENTER,
@@ -424,8 +421,8 @@ impl PhotoSortApp {
             );
         }
         let outline = match focus {
-            Some(focus) => (focus == id).then_some(Stroke::new(3.0, ACCENT)),
-            None => Some(Stroke::new(1.5, ACCENT.gamma_multiply(0.85))),
+            Some(focus) => (focus == id).then_some(Stroke::new(3.0, colors().focus)),
+            None => Some(Stroke::new(1.5, colors().focus.gamma_multiply(0.85))),
         };
         if let Some(stroke) = outline {
             painter.rect_stroke(rect, R_CONTROL, stroke, StrokeKind::Inside);

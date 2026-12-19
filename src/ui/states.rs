@@ -415,12 +415,12 @@ pub(super) fn state_card(
     actions: impl FnOnce(&mut egui::Ui),
 ) {
     state_frame(ui, |ui| {
-        ui.label(RichText::new(glyph).size(40.0).color(FAINT));
+        ui.label(RichText::new(glyph).size(40.0).color(colors().faint));
         ui.add_space(S3);
         ui.label(RichText::new(title).font(semibold(18.0)));
         if !body.is_empty() {
             ui.add_space(S1);
-            ui.add(egui::Label::new(RichText::new(body).color(MUTED)).wrap());
+            ui.add(egui::Label::new(RichText::new(body).color(colors().muted)).wrap());
         }
         ui.add_space(S4);
         ui.spacing_mut().item_spacing.y = S2;
@@ -460,12 +460,12 @@ pub(super) fn progress_track(ui: &mut egui::Ui, fraction: f32, size: egui::Vec2)
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
     let radius = size.y / 2.0;
     let painter = ui.painter();
-    painter.rect_filled(rect, radius, SELECTED);
+    painter.rect_filled(rect, radius, colors().selected);
     let fraction = fraction.clamp(0.0, 1.0);
     if fraction > 0.0 {
         let mut fill = rect;
         fill.set_width((rect.width() * fraction).max(size.y));
-        painter.rect_filled(fill, radius, ACCENT);
+        painter.rect_filled(fill, radius, ACCENT_FILL);
     }
     response
 }
@@ -478,7 +478,7 @@ fn preparing_lines(ui: &mut egui::Ui, note: &PrepNote) {
         egui::Label::new(
             RichText::new(format!("{}  {}", icon::GEAR, note.headline))
                 .small()
-                .color(ACCENT),
+                .color(colors().accent),
         )
         .wrap(),
     )
@@ -486,15 +486,15 @@ fn preparing_lines(ui: &mut egui::Ui, note: &PrepNote) {
     if let Some(step) = &note.step {
         ui.add(
             egui::Label::new(RichText::new(step).small().color(if note.slow {
-                ACCENT
+                colors().warn
             } else {
-                MUTED
+                colors().muted
             }))
             .wrap(),
         );
     }
     if let Some(advice) = note.advice {
-        ui.add(egui::Label::new(RichText::new(advice).small().color(MUTED)).wrap());
+        ui.add(egui::Label::new(RichText::new(advice).small().color(colors().muted)).wrap());
     }
 }
 
@@ -506,12 +506,12 @@ fn preparing_lines(ui: &mut egui::Ui, note: &PrepNote) {
 fn progress_state(ui: &mut egui::Ui, glyph: &str, activity: &Activity) -> bool {
     let mut cancel = false;
     state_frame(ui, |ui| {
-        ui.label(RichText::new(glyph).size(40.0).color(FAINT));
+        ui.label(RichText::new(glyph).size(40.0).color(colors().faint));
         ui.add_space(S3);
         ui.label(RichText::new(&activity.title).font(semibold(18.0)));
         if !activity.detail.is_empty() {
             ui.add_space(S1);
-            ui.add(egui::Label::new(RichText::new(&activity.detail).color(MUTED)).wrap());
+            ui.add(egui::Label::new(RichText::new(&activity.detail).color(colors().muted)).wrap());
         }
         ui.add_space(S4);
         let hover = activity
@@ -541,7 +541,7 @@ fn progress_state(ui: &mut egui::Ui, glyph: &str, activity: &Activity) -> bool {
             activity.phase.map(str::to_owned)
         };
         if let Some(line) = line {
-            let label = ui.label(RichText::new(line).color(MUTED));
+            let label = ui.label(RichText::new(line).color(colors().muted));
             if !hover.is_empty() {
                 label.on_hover_text(&hover);
             }
@@ -554,9 +554,9 @@ fn progress_state(ui: &mut egui::Ui, glyph: &str, activity: &Activity) -> bool {
             };
             ui.add(
                 egui::Label::new(RichText::new(line).small().color(if note.slow {
-                    ACCENT
+                    colors().warn
                 } else {
-                    FAINT
+                    colors().faint
                 }))
                 .wrap(),
             )
@@ -582,8 +582,8 @@ fn progress_banner(ui: &mut egui::Ui, activity: &Activity) -> bool {
         .collect::<Vec<_>>()
         .join("\n");
     egui::Frame::new()
-        .fill(ELEVATED)
-        .stroke(Stroke::new(1.0, LINE))
+        .fill(colors().elevated)
+        .stroke(Stroke::new(1.0, colors().line))
         .corner_radius(R_SURFACE)
         .inner_margin(egui::Margin::symmetric(S4 as i8, S3 as i8))
         .show(ui, |ui| {
@@ -598,7 +598,7 @@ fn progress_banner(ui: &mut egui::Ui, activity: &Activity) -> bool {
                         .on_hover_text("Cancel analysis · completed results are kept")
                         .clicked();
                     if let Some(timing) = &activity.timing {
-                        ui.label(RichText::new(timing).small().color(FAINT));
+                        ui.label(RichText::new(timing).small().color(colors().faint));
                     }
                     ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
                         let title = ui.add(
@@ -609,7 +609,7 @@ fn progress_banner(ui: &mut egui::Ui, activity: &Activity) -> bool {
                             title.on_hover_text(&hover);
                         }
                         if let Some(line) = activity.count_line() {
-                            ui.label(RichText::new(line).small().color(MUTED));
+                            ui.label(RichText::new(line).small().color(colors().muted));
                         }
                     });
                 });
@@ -623,8 +623,8 @@ fn progress_banner(ui: &mut egui::Ui, activity: &Activity) -> bool {
                 );
             } else if let Some(phase) = activity.phase {
                 ui.horizontal(|ui| {
-                    ui.add(egui::Spinner::new().size(12.0).color(ACCENT));
-                    ui.label(RichText::new(phase).small().color(MUTED));
+                    ui.add(egui::Spinner::new().size(12.0).color(colors().accent));
+                    ui.label(RichText::new(phase).small().color(colors().muted));
                 });
             }
             if let Some(note) = &activity.preparing {
@@ -654,7 +654,7 @@ pub(super) fn notice_card(
 ) -> bool {
     let mut clicked = false;
     egui::Frame::new()
-        .fill(ELEVATED)
+        .fill(colors().elevated)
         .corner_radius(R_SURFACE)
         .inner_margin(S3)
         .show(ui, |ui| {
@@ -667,14 +667,14 @@ pub(super) fn notice_card(
                         clicked = ui.add_enabled(enabled, egui::Button::new(label)).clicked();
                     }
                     ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
-                        ui.label(RichText::new(glyph).size(16.0).color(MUTED));
+                        ui.label(RichText::new(glyph).size(16.0).color(colors().muted));
                         ui.add(
                             egui::Label::new(RichText::new(title).font(semibold(14.0))).truncate(),
                         );
                     });
                 });
             });
-            ui.add(egui::Label::new(RichText::new(body).small().color(MUTED)).wrap());
+            ui.add(egui::Label::new(RichText::new(body).small().color(colors().muted)).wrap());
         });
     clicked
 }

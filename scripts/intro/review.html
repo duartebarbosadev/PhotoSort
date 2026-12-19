@@ -55,9 +55,9 @@ const SECTIONS = [
     { heading: '2 photos from Import move to Azores', photos: [[1, 46, 'IMG_2202.jpg'], [1, 48, 'IMG_2208.jpg']] }] },
   { kind: 'trash', color: RED, name: 'Going to the Trash', link: 'Undo all', cards: [
     { photos: [[2, 50, 'IMG_3102.jpg'], [1, 63, 'IMG_4104.jpg'], [0, 59, 'IMG_4108.jpg']] }] },
-  { kind: 'rotate', color: INK, name: 'Rotating', link: 'Undo all', cards: [
+  { kind: 'rotate', color: GREEN, name: 'Rotating', link: 'Undo all', cards: [
     { photos: [[2, 53, 'IMG_2041.jpg · Rotate right', -QUARTER], [1, 65, 'IMG_2058.jpg · Rotate left', QUARTER]] }] },
-  { kind: 'star', color: INK, name: 'Rating', link: 'Undo all', cards: [
+  { kind: 'star', color: GOLD, name: 'Rating', link: 'Undo all', cards: [
     { photos: [[2, 61, 'IMG_4103.jpg', 4], [0, 67, 'IMG_4110.jpg', 5]] }] },
 ];
 // Where each section and card starts in the list, before any scroll.
@@ -139,8 +139,8 @@ function under(t) {
     font(28, 600, -0.4); text('Review', COL_X, TOP + 48, INK);
     const press = pressAt(t, AT.press);
     c.save(); c.translate(APPLY.x, APPLY.y); c.scale(1 - 0.06 * press, 1 - 0.06 * press);
-    c.shadowColor = `rgba(232,135,58,${0.25 + 0.15 * Math.sin(t * 3)})`; c.shadowBlur = 24;
-    c.fillStyle = ACCENT; rr(-APPLY.w / 2, -19, APPLY.w, 38, 10); c.fill(); c.shadowColor = 'transparent';
+    c.shadowColor = `rgba(46,147,245,${0.25 + 0.15 * Math.sin(t * 3)})`; c.shadowBlur = 24;
+    c.fillStyle = ACCENT_FILL; rr(-APPLY.w / 2, -19, APPLY.w, 38, 10); c.fill(); c.shadowColor = 'transparent';
     font(17, 600, 0); text('Apply all changes', 0, 6, ON_ACCENT, 'center');
     c.restore();
     font(15.5, 500, 0); text(`You're about to move 5 photos into 2 folders, send ${many(trashed, 'photo')} to the Trash, rotate 2 photos and rate 2 photos.`, COL_X, TOP + 88, INK);
@@ -192,7 +192,7 @@ function outcome(t) {
     c.save(); c.globalAlpha *= working;
     font(26, 600, -0.2); text('Applying your changes', CX, CY - 8, INK, 'center');
     c.fillStyle = wire(0.14); rr(CX - 180, CY + 22, 360, 6, 3); c.fill();
-    c.fillStyle = ACCENT; rr(CX - 180, CY + 22, 360 * seg(t, AT.press + 0.5, AT.done - 0.25), 6, 3); c.fill();
+    c.fillStyle = ACCENT_FILL; rr(CX - 180, CY + 22, 360 * seg(t, AT.press + 0.5, AT.done - 0.25), 6, 3); c.fill();
     c.restore();
   }
   const done = eoc(seg(t, AT.done, AT.done + 0.4)) * (1 - out);
@@ -208,7 +208,7 @@ function outcome(t) {
   const button = eoc(seg(t, AT.done + 0.8, AT.done + 1.15)) * (1 - out);
   if (button > 0.01) {
     c.save(); c.translate(CX, CY + 92); c.scale(button, button);
-    c.fillStyle = ACCENT; rr(-84, -21, 168, 42, 12); c.fill();
+    c.fillStyle = ACCENT_FILL; rr(-84, -21, 168, 42, 12); c.fill();
     font(18, 600, 0); text('Back to Cull', 0, 6.5, ON_ACCENT, 'center');
     c.restore();
   }
@@ -231,11 +231,11 @@ function marks(t) {
     const g = gridAt(P), m = markedAt(P.s, t), h = P.rot ? 150 : 112.5;
     if (m <= 0.01) return;
     c.save(); c.translate(g.x + 60, g.y - h / 2 + 18); c.scale(m, m);
-    const [label, color] = [[P.n ? 'Azores' : 'Porto', ACCENT], ['Trash', RED], ['Will turn', GREEN], ['★★★★', ACCENT]][P.s];
+    const [label, color] = [[P.n ? 'Azores' : 'Porto', ACCENT_FILL], ['Trash', RED], ['Will turn', GREEN], ['★★★★', GOLD]][P.s];
     font(13, 600, 0);
     const w = c.measureText(label).width + 18;
-    c.fillStyle = P.s === 3 ? 'rgba(20,19,18,0.85)' : color; rr(-w / 2 - 20, -12, w, 24, 8); c.fill();
-    text(label, -20, 5, P.s === 3 ? color : ON_ACCENT, 'center');
+    c.fillStyle = P.s === 3 ? 'rgba(18,18,18,0.85)' : color; rr(-w / 2 - 20, -12, w, 24, 8); c.fill();
+    text(label, -20, 5, P.s === 3 ? color : P.s === 0 ? ON_ACCENT : ON_MARK, 'center');
     c.restore();
   });
   c.restore();
@@ -250,8 +250,8 @@ function over(t) {
     if (grow <= 0.01) return;
     const at = undoAt(P, t), press = P === TAKEN ? pressAt(t, AT.remove) : 0, hover = P === TAKEN ? eoc(seg(t, AT.hover - 0.1, AT.hover + 0.2)) : 0;
     c.save(); c.translate(at.x, at.y); c.scale(grow * (1 - 0.15 * press), grow * (1 - 0.15 * press));
-    c.fillStyle = `rgba(20,19,18,${0.8 + 0.15 * hover})`; c.beginPath(); c.arc(0, 0, 12, 0, 7); c.fill();
-    if (hover > 0.01) { c.strokeStyle = `rgba(232,135,58,${hover})`; c.lineWidth = 1.5; c.stroke(); }
+    c.fillStyle = `rgba(18,18,18,${0.8 + 0.15 * hover})`; c.beginPath(); c.arc(0, 0, 12, 0, 7); c.fill();
+    if (hover > 0.01) { c.strokeStyle = `rgba(46,147,245,${hover})`; c.lineWidth = 1.5; c.stroke(); }
     glyph('rotate', 0, 0, 0.58, hover > 0.5 ? ACCENT : wire(0.85));
     c.restore();
   });

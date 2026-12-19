@@ -3,7 +3,7 @@
 //! PhotoSort suggests for each, and a few icon actions in its header. The
 //! steps describe cards; this module draws them and reports what was
 //! clicked, so every grid looks and behaves alike.
-use super::library::{WELL, photo_tint, reveal, shimmer};
+use super::library::{photo_tint, reveal, shimmer};
 use super::*;
 
 /// One photo on a card.
@@ -1006,14 +1006,14 @@ impl PhotoSortApp {
         let shown = ui
             .ctx()
             .animate_bool_responsive(response.id.with("shown"), card.shown);
-        let fill = lerp_color(CARD, CARD_HOVER, hover.max(shown));
+        let fill = lerp_color(colors().card, colors().card_hover, hover.max(shown));
         let painter = ui.painter_at(rect.expand(4.0));
         painter.rect_filled(rect, R_TILE, fill);
         if shown > 0.0 {
             painter.rect_stroke(
                 rect,
                 R_TILE,
-                Stroke::new(1.5, INK.gamma_multiply(0.35 * shown)),
+                Stroke::new(1.5, colors().ink.gamma_multiply(0.35 * shown)),
                 egui::StrokeKind::Inside,
             );
         }
@@ -1041,7 +1041,11 @@ impl PhotoSortApp {
             let buttons = card.buttons.len().max(1) as f32;
             let widest = (header.width() + 2.0) / buttons - 2.0;
             for (index, button) in card.buttons.iter().enumerate().rev() {
-                let ink = if button.enabled { MUTED } else { FAINT };
+                let ink = if button.enabled {
+                    colors().muted
+                } else {
+                    colors().faint
+                };
                 let glyph =
                     painter.layout_no_wrap(button.text.clone(), FontId::proportional(15.0), ink);
                 let rect = Align2::RIGHT_CENTER.anchor_size(
@@ -1055,7 +1059,7 @@ impl PhotoSortApp {
                     egui::WidgetInfo::labeled(egui::Role::Button, button.enabled, &button.hover)
                 });
                 if button.enabled && response.hovered() {
-                    painter.rect_filled(rect, R_CONTROL, ACCENT_SOFT);
+                    painter.rect_filled(rect, R_CONTROL, colors().accent_soft);
                 }
                 painter.galley(rect.center() - glyph.size() / 2.0, glyph, ink);
                 if button.enabled && response.clicked() {
@@ -1072,7 +1076,7 @@ impl PhotoSortApp {
                 0.0
             } else {
                 painter
-                    .layout_no_wrap(card.title.clone(), semibold(13.0), INK)
+                    .layout_no_wrap(card.title.clone(), semibold(13.0), colors().ink)
                     .size()
                     .x
                     + S3
@@ -1093,7 +1097,7 @@ impl PhotoSortApp {
                     0.0
                 } else {
                     painter
-                        .layout_no_wrap(short.to_owned(), medium(11.0), MUTED)
+                        .layout_no_wrap(short.to_owned(), medium(11.0), colors().muted)
                         .size()
                         .x
                         + S3
@@ -1144,7 +1148,7 @@ impl PhotoSortApp {
             let state = [full, short]
                 .into_iter()
                 .filter(|text| !text.is_empty())
-                .map(|text| painter.layout_no_wrap(text.to_owned(), medium(11.0), MUTED))
+                .map(|text| painter.layout_no_wrap(text.to_owned(), medium(11.0), colors().muted))
                 .find(|state| needs + state.size().x <= room);
             let whole = state.as_ref().is_some_and(|s| s.text() == full) || full.is_empty();
             let mut taken = 0.0;
@@ -1156,18 +1160,21 @@ impl PhotoSortApp {
                         header.center().y - state.size().y / 2.0,
                     ),
                     state,
-                    MUTED,
+                    colors().muted,
                 );
             }
-            let mut title =
-                egui::text::LayoutJob::simple_singleline(card.title.clone(), semibold(13.0), INK);
+            let mut title = egui::text::LayoutJob::simple_singleline(
+                card.title.clone(),
+                semibold(13.0),
+                colors().ink,
+            );
             title.wrap = egui::text::TextWrapping::truncate_at_width((room - taken).max(0.0));
             let title = painter.layout_job(title);
             let title_rect = egui::Rect::from_min_size(
                 header.left_center() - egui::vec2(0.0, title.size().y / 2.0),
                 title.size(),
             );
-            painter.galley(title_rect.min, title, INK);
+            painter.galley(title_rect.min, title, colors().ink);
             let hover = match (&card.title_hover, whole) {
                 (Some(hover), true) => Some(hover.clone()),
                 (Some(hover), false) => Some(format!("{hover}\n{full}")),
@@ -1283,16 +1290,16 @@ impl PhotoSortApp {
                         job.append(
                             " · ",
                             0.0,
-                            egui::TextFormat::simple(FontId::proportional(11.0), FAINT),
+                            egui::TextFormat::simple(FontId::proportional(11.0), colors().faint),
                         );
                     }
                     job.append(
                         &fact.text,
                         0.0,
                         if fact.better {
-                            egui::TextFormat::simple(medium(11.0), GREEN)
+                            egui::TextFormat::simple(medium(11.0), colors().green)
                         } else {
-                            egui::TextFormat::simple(FontId::proportional(11.0), MUTED)
+                            egui::TextFormat::simple(FontId::proportional(11.0), colors().muted)
                         },
                     );
                 }
@@ -1303,7 +1310,7 @@ impl PhotoSortApp {
                     top + (FACTS - galley.size().y) / 2.0,
                 );
                 let rect = egui::Rect::from_min_size(at, galley.size());
-                painter.galley(at, galley, MUTED);
+                painter.galley(at, galley, colors().muted);
                 let full = photo
                     .facts
                     .iter()
@@ -1317,7 +1324,7 @@ impl PhotoSortApp {
                 let mut job = egui::text::LayoutJob::simple_singleline(
                     photo.caption.clone(),
                     FontId::proportional(11.0),
-                    MUTED,
+                    colors().muted,
                 );
                 // A lone photo's name may use the card's width.
                 job.wrap = egui::text::TextWrapping::truncate_at_width(if card.photos.len() == 1 {
@@ -1332,7 +1339,7 @@ impl PhotoSortApp {
                         slot.bottom() + (CAPTION - galley.size().y) / 2.0,
                     ),
                     galley,
-                    MUTED,
+                    colors().muted,
                 );
             }
         }
@@ -1394,9 +1401,9 @@ impl PhotoSortApp {
             self.texture(id, false)
         };
         let shown = reveal(ui, id, texture.is_some());
-        painter.rect_filled(slot, RADIUS, BG);
+        painter.rect_filled(slot, RADIUS, colors().stage);
         if texture.is_none() || shown < 1.0 {
-            painter.rect_filled(slot, RADIUS, WELL);
+            painter.rect_filled(slot, RADIUS, colors().well);
         }
         let trash = ui
             .ctx()
@@ -1411,7 +1418,7 @@ impl PhotoSortApp {
                 photo.turns,
                 photo_tint(shown, photo.dimmed),
             );
-            round_corners(painter, drawn, RADIUS, BG);
+            round_corners(painter, drawn, RADIUS, colors().stage);
             round_corners(painter, slot, RADIUS, fill);
         } else if self.requested.contains(&(id, false)) {
             shimmer(ui, slot);
@@ -1425,14 +1432,14 @@ impl PhotoSortApp {
                     icon::IMAGE
                 },
                 FontId::proportional(22.0),
-                FAINT,
+                colors().faint,
             );
         }
         if trash > 0.0 {
             painter.rect_stroke(
                 slot,
                 RADIUS,
-                Stroke::new(TRASH_EDGE, RED.gamma_multiply(trash)),
+                Stroke::new(TRASH_EDGE, colors().red.gamma_multiply(trash)),
                 egui::StrokeKind::Inside,
             );
         }
@@ -1446,7 +1453,7 @@ impl PhotoSortApp {
             painter.rect_stroke(
                 slot,
                 RADIUS,
-                Stroke::new(2.0, GREEN.gamma_multiply(turn)),
+                Stroke::new(2.0, colors().green.gamma_multiply(turn)),
                 egui::StrokeKind::Inside,
             );
         }
@@ -1473,9 +1480,7 @@ fn paint_inset(painter: &egui::Painter, slot: egui::Rect, inset: &Inset) {
     } else {
         icon::EYE
     };
-    let layout = |text: String| {
-        painter.layout_no_wrap(text, FontId::proportional(10.5), INK.gamma_multiply(0.9))
-    };
+    let layout = |text: String| painter.layout_no_wrap(text, FontId::proportional(10.5), PHOTO_INK);
     let mut label = layout(format!("{eye}  {}", inset.label));
     // On a photo too narrow for its words, the eye alone.
     if label.size().x > slot.width() - 2.0 * (margin + pad) {
@@ -1509,7 +1514,7 @@ fn paint_inset(painter: &egui::Painter, slot: egui::Rect, inset: &Inset) {
             stack(width) + band + 2.0 * pad,
         ),
     );
-    painter.rect_filled(rect, R_CONTROL, Color32::from_black_alpha(150));
+    painter.rect_filled(rect, R_CONTROL, PHOTO_BACKING);
     let mut top = rect.top() + pad;
     for ((image, _), aspect) in inset.strips.iter().zip(&aspects) {
         let strip = egui::Rect::from_min_size(
@@ -1518,14 +1523,14 @@ fn paint_inset(painter: &egui::Painter, slot: egui::Rect, inset: &Inset) {
         );
         match image {
             Some(face) => painter.image(face.texture, strip, face.uv, Color32::WHITE),
-            None => painter.rect_filled(strip, 2.0, WELL),
+            None => painter.rect_filled(strip, 2.0, colors().well),
         };
         top = strip.bottom() + gap;
     }
     painter.galley(
         egui::pos2(rect.left() + pad, rect.bottom() - pad - label.size().y),
         label,
-        INK,
+        PHOTO_INK,
     );
 }
 
@@ -1551,6 +1556,17 @@ impl LinkStyle {
     }
 }
 
+/// The colour of a link's text: over a photo it sits on a dark backing.
+fn link_ink(style: LinkStyle, filled: bool) -> Color32 {
+    if filled {
+        ON_SUGGEST
+    } else if style.over_photo() {
+        PHOTO_ACCENT
+    } else {
+        colors().accent
+    }
+}
+
 /// A link's text: its icon and label, or the icon alone.
 fn undo_text(
     painter: &egui::Painter,
@@ -1566,7 +1582,7 @@ fn undo_text(
             format!("{icon}  {label}")
         },
         medium(11.0),
-        if filled { ON_ACCENT } else { ACCENT },
+        link_ink(style, filled),
     )
 }
 
@@ -1623,21 +1639,21 @@ fn undo_link(
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     if filled {
         let fill = if response.hovered() {
-            ACCENT.gamma_multiply(0.85)
+            SUGGEST_FILL.gamma_multiply(0.85)
         } else {
-            ACCENT
+            SUGGEST_FILL
         };
         painter.rect_filled(link, R_CONTROL, fill);
-        painter.galley(link.min + pad, text, ON_ACCENT);
+        painter.galley(link.min + pad, text, link_ink(style, filled));
         return (link, response.clicked());
     }
     if style.over_photo() {
-        painter.rect_filled(link, R_CONTROL, Color32::from_black_alpha(170));
+        painter.rect_filled(link, R_CONTROL, PHOTO_BACKING);
     }
     if response.hovered() {
-        painter.rect_filled(link, R_CONTROL, ACCENT_SOFT);
+        painter.rect_filled(link, R_CONTROL, colors().accent_soft);
     }
-    painter.galley(link.min + pad, text, ACCENT);
+    painter.galley(link.min + pad, text, link_ink(style, filled));
     (link, response.clicked())
 }
 
@@ -1647,23 +1663,23 @@ fn badge_pill(painter: &egui::Painter, slot: egui::Rect, badge: &Badge) -> egui:
     let (text, fill, ink) = match badge {
         Badge::Keep(text) => (
             pill_text(painter, slot, icon::CHECK, text),
-            GREEN,
-            Color32::BLACK,
+            colors().green,
+            colors().on_mark,
         ),
         Badge::Trash(text) => (
             pill_text(painter, slot, icon::TRASH, text),
-            RED,
-            Color32::BLACK,
+            colors().red,
+            colors().on_mark,
         ),
         Badge::Note(text) => (
             pill_text(painter, slot, icon::SPARKLE, text),
-            Color32::from_black_alpha(170),
-            INK,
+            PHOTO_BACKING,
+            PHOTO_INK,
         ),
         Badge::Turn(turns) => (
             pill_text(painter, slot, turn_icon(*turns), turn_label(*turns)),
-            GREEN,
-            Color32::BLACK,
+            colors().green,
+            colors().on_mark,
         ),
         // Where the pill would be, so the Suggested mark beside it keeps
         // its place on a photo nobody has decided yet.
@@ -1688,7 +1704,7 @@ fn badge_pill(painter: &egui::Painter, slot: egui::Rect, badge: &Badge) -> egui:
 fn pill_text(painter: &egui::Painter, slot: egui::Rect, icon: &str, text: &str) -> String {
     let full = format!("{icon}  {text}");
     let wide = painter
-        .layout_no_wrap(full.clone(), medium(11.0), INK)
+        .layout_no_wrap(full.clone(), medium(11.0), colors().ink)
         .size()
         .x
         + 16.0;
@@ -1725,15 +1741,15 @@ fn suggested_mark(painter: &egui::Painter, slot: egui::Rect, pill: egui::Rect) -
     let galley = painter.layout_no_wrap(
         egui_phosphor::regular::STAR.to_owned(),
         medium(11.0),
-        ACCENT,
+        PHOTO_SUGGEST,
     );
     let size = galley.size() + egui::vec2(14.0, 6.0);
     let mut rect = Align2::RIGHT_TOP.anchor_size(pill.left_top() - egui::vec2(S1, 0.0), size);
     if rect.left() < slot.left() + S1 {
         rect = Align2::RIGHT_TOP.anchor_size(pill.right_bottom() + egui::vec2(0.0, S1), size);
     }
-    painter.rect_filled(rect, R_CONTROL, Color32::from_black_alpha(170));
-    painter.galley(rect.min + egui::vec2(7.0, 3.0), galley, ACCENT);
+    painter.rect_filled(rect, R_CONTROL, PHOTO_BACKING);
+    painter.galley(rect.min + egui::vec2(7.0, 3.0), galley, PHOTO_SUGGEST);
     rect
 }
 
@@ -1800,8 +1816,9 @@ impl PhotoSortApp {
     /// it in one step changes it in all of them.
     pub(super) fn size_slider(&mut self, ui: &mut egui::Ui) {
         use egui_phosphor::regular as icon;
-        ui.label(RichText::new(icon::IMAGE).size(16.0).color(MUTED));
+        ui.label(RichText::new(icon::IMAGE).size(16.0).color(colors().muted));
         let mut value = self.photo_size();
+        quiet_slider(ui);
         ui.spacing_mut().slider_width = 90.0;
         ui.spacing_mut().interact_size.y = 14.0;
         let response = named(
@@ -1820,7 +1837,7 @@ impl PhotoSortApp {
         if response.drag_stopped() || (response.changed() && !response.dragged()) {
             self.save_preferences();
         }
-        ui.label(RichText::new(icon::IMAGE).size(11.0).color(MUTED));
+        ui.label(RichText::new(icon::IMAGE).size(11.0).color(colors().muted));
     }
 
     /// The width of the preview beside `step`'s grid, as the user left it:
@@ -1929,8 +1946,8 @@ pub(super) fn side_panel(
         |ui| {
             ui.set_clip_rect(area.intersect(ui.clip_rect()));
             egui::Frame::new()
-                .fill(PANEL)
-                .stroke(Stroke::new(1.0, EDGE))
+                .fill(colors().panel)
+                .stroke(Stroke::new(1.0, colors().edge))
                 .corner_radius(R_SURFACE)
                 .inner_margin(S2 - 1.0)
                 .show(ui, |ui| {
@@ -2004,7 +2021,7 @@ pub(super) fn assert_trash_drawn_bright(output: &egui::FullOutput, texture: egui
     assert!(
         shapes.iter().any(|s| matches!(
             s,
-            egui::Shape::Rect(r) if r.stroke.color == RED && r.stroke.width >= TRASH_EDGE
+            egui::Shape::Rect(r) if r.stroke.color == colors().red && r.stroke.width >= TRASH_EDGE
         )),
         "no red edge"
     );

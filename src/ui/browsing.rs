@@ -92,12 +92,12 @@ impl PhotoSortApp {
             return;
         }
         ui.horizontal(|ui| {
-            ui.label(RichText::new(egui_phosphor::regular::FUNNEL).color(ACCENT));
+            ui.label(RichText::new(egui_phosphor::regular::FUNNEL).color(colors().accent));
             let reasons = active.join(" · ");
-            if ui.small_button("Clear filters").clicked() {
+            if ui.button("Clear filters").clicked() {
                 self.clear_browse_filters();
             }
-            ui.add(egui::Label::new(RichText::new(&reasons).color(INK)).truncate())
+            ui.add(egui::Label::new(RichText::new(&reasons).color(colors().ink)).truncate())
                 .on_hover_text(reasons);
         });
     }
@@ -322,7 +322,7 @@ impl PhotoSortApp {
             } else {
                 format!("{count} {noun}")
             };
-            ui.add(egui::Label::new(RichText::new(text).small().color(MUTED)).truncate());
+            ui.add(egui::Label::new(RichText::new(text).small().color(colors().muted)).truncate());
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 ui.add_space(4.0);
@@ -681,19 +681,19 @@ impl PhotoSortApp {
                     } else {
                         format!("{done} / {total}")
                     },
-                    color: MUTED,
+                    color: colors().muted,
                     hover: Some(progress.clone()),
                 });
                 pieces.push(Piece::Glyph {
                     glyph: icon::TAG,
                     name: "Reading metadata".to_owned(),
-                    color: MUTED,
+                    color: colors().muted,
                     hover: Some(progress),
                 });
             } else {
                 pieces.push(Piece::Text {
                     text: progress,
-                    color: MUTED,
+                    color: colors().muted,
                     hover: None,
                 });
             }
@@ -723,13 +723,13 @@ impl PhotoSortApp {
                 Piece::Glyph {
                     glyph: icon::WARNING,
                     name: text,
-                    color: RED,
+                    color: colors().red,
                     hover,
                 }
             } else {
                 Piece::Text {
                     text,
-                    color: RED,
+                    color: colors().red,
                     hover,
                 }
             });
@@ -754,8 +754,11 @@ impl PhotoSortApp {
                 self.start_metadata_index();
             }
             if !self.metadata_failures.is_empty() {
-                ui.colored_label(RED, unavailable_metadata_text(self.metadata_failures.len()))
-                    .on_hover_text("Restore access, then read the remaining metadata.");
+                ui.colored_label(
+                    colors().red,
+                    unavailable_metadata_text(self.metadata_failures.len()),
+                )
+                .on_hover_text("Restore access, then read the remaining metadata.");
             }
         });
     }
@@ -766,11 +769,11 @@ impl PhotoSortApp {
 fn header_toggle(ui: &mut egui::Ui, glyph: &str, on: bool, hover: &str) -> egui::Response {
     let response = ui
         .add(
-            egui::Button::new(
-                RichText::new(glyph)
-                    .size(14.0)
-                    .color(if on { INK } else { MUTED }),
-            )
+            egui::Button::new(RichText::new(glyph).size(14.0).color(if on {
+                colors().ink
+            } else {
+                colors().muted
+            }))
             .frame(on)
             .selected(on)
             .min_size(egui::vec2(24.0, 22.0)),

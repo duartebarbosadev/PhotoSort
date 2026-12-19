@@ -155,7 +155,7 @@ function under(t) {
       if (other) { font(14, 400, 0); text(box.file, box.beforeX - box.x, PAD + HEAD + PH + 19, wire(0.72), 'center'); c.restore(); return; }
       font(14, 500, 0);
       const w = c.measureText('Use suggestion').width;
-      c.save(); c.globalAlpha *= 1 - staged; sparkle(right - w - 12, y, 7, ACCENT); text('Use suggestion', right - w, y + 5, ACCENT); c.restore();
+      c.save(); c.globalAlpha *= 1 - staged; sparkle(right - w - 12, y, 7, SUGGEST); text('Use suggestion', right - w, y + 5, SUGGEST); c.restore();
       undoLink(right, y, staged);
       // Its name, once, under the photo as it is.
       font(14, 400, 0); text(box.file, box.beforeX - box.x, PAD + HEAD + PH + 19, wire(0.72), 'center');
@@ -169,7 +169,7 @@ function under(t) {
 function controls(t, open) {
   c.save(); c.beginPath(); c.rect(WX + 200, WY, WW * open, TOP - WY); c.clip();
   const x = BAR_X, off = eio(seg(t, AT.others, AT.others + 0.25));
-  c.fillStyle = off > 0.5 ? wire(0.18) : ACCENT; rr(x, BAR_Y - 10, 36, 20, 10); c.fill();
+  c.fillStyle = off > 0.5 ? wire(0.18) : ACCENT_FILL; rr(x, BAR_Y - 10, 36, 20, 10); c.fill();
   c.fillStyle = off > 0.5 ? wire(0.85) : ON_ACCENT; c.beginPath(); c.arc(x + 26 - 16 * off, BAR_Y, 7, 0, 7); c.fill();
   font(16, 500, 0); text('Suggestions only', x + 46, BAR_Y + 5.5, INK);
   const search = x + 46 + c.measureText('Suggestions only').width + 18;
@@ -189,14 +189,14 @@ function pills(box, x, y, on, grow) {
   const quiet = c.measureText('Suggested').width + 34, label = TURNS[box.staged || box.suggests], loud = c.measureText(label).width + 36;
   if (grow * (1 - on) > 0.01) {
     c.save(); c.translate(x - quiet / 2, y + 12); c.scale(grow * (1 - on), grow * (1 - on));
-    c.fillStyle = 'rgba(20,19,18,0.78)'; rr(-quiet / 2, -12, quiet, 24, 12); c.fill();
+    c.fillStyle = 'rgba(18,18,18,0.78)'; rr(-quiet / 2, -12, quiet, 24, 12); c.fill();
     sparkle(-quiet / 2 + 15, 0, 6.5, INK); text('Suggested', -quiet / 2 + 25, 4.5, INK);
     c.restore();
   }
   if (grow * on > 0.01) {
     c.save(); c.translate(x - loud / 2, y + 12); c.scale(grow * on, grow * on);
     c.fillStyle = GREEN; rr(-loud / 2, -12, loud, 24, 12); c.fill();
-    turnIcon(-loud / 2 + 16, 0, 0.55, ON_ACCENT, box.staged !== 3); text(label, -loud / 2 + 27, 4.5, ON_ACCENT);
+    turnIcon(-loud / 2 + 16, 0, 0.55, ON_MARK, box.staged !== 3); text(label, -loud / 2 + 27, 4.5, ON_MARK);
     c.restore();
   }
 }
@@ -214,7 +214,7 @@ function over(t) {
     });
   }
   TOUR.forEach(([from, to, box]) => {
-    trace(box.x - 7, box.y - 7, box.w + 14, CARD_H + 14, 19, eio(seg(t, from, from + 0.45)) * (1 - eio(seg(t, to, to + 0.4))), ACCENT, 3);
+    trace(box.x - 7, box.y - 7, box.w + 14, CARD_H + 14, 19, eio(seg(t, from, from + 0.45)) * (1 - eio(seg(t, to, to + 0.4))), FOCUS, 3);
   });
   c.restore();
   barNote(t, AT.others, 2.8, 'Every photo', 'Not only suggestions: turn any one by hand', BAR_X + 18, TOP + 16);

@@ -718,18 +718,18 @@ impl PhotoSortApp {
                         ui.horizontal(|ui| {
                             let (tile, _) =
                                 ui.allocate_exact_size(egui::vec2(TILE, TILE), Sense::hover());
-                            self.paint_tile(ui, file.id, false, tile, file.turns, PANEL);
+                            self.paint_tile(ui, file.id, false, tile, file.turns, colors().panel);
                             ui.vertical(|ui| {
                                 ui.set_min_height(TILE);
                                 ui.spacing_mut().item_spacing.y = 2.0;
                                 ui.add_space(S1);
                                 ui.horizontal(|ui| {
                                     ui.add(egui::Label::new(name_of(&file.raw)).truncate());
-                                    ui.label(RichText::new(file.did()).color(MUTED));
+                                    ui.label(RichText::new(file.did()).color(colors().muted));
                                 });
                                 if let Some(line) = file.sidecar_line() {
                                     ui.add(
-                                        egui::Label::new(RichText::new(line).small().color(MUTED))
+                                        egui::Label::new(RichText::new(line).small().color(colors().muted))
                                             .truncate(),
                                     );
                                 }
@@ -745,13 +745,13 @@ impl PhotoSortApp {
                     "Trash RAWs too lists them under the Trash for you to check before anything changes."
                 })
                 .small()
-                .color(MUTED),
+                .color(colors().muted),
             );
             ui.add_space(S2);
             ui.horizontal(|ui| {
                 ui.checkbox(
                     &mut quiet,
-                    RichText::new("Don't ask again").small().color(MUTED),
+                    RichText::new("Don't ask again").small().color(colors().muted),
                 )
                 .on_hover_text("Remembers your answer. Settings can bring the question back.");
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
@@ -894,7 +894,7 @@ impl PhotoSortApp {
                 "Applying your changes"
             };
             state_frame(ui, |ui| {
-                ui.add(egui::Spinner::new().size(28.0).color(ACCENT));
+                ui.add(egui::Spinner::new().size(28.0).color(colors().accent));
                 ui.add_space(S3);
                 ui.label(RichText::new(title).font(semibold(18.0)));
                 ui.add_space(S1);
@@ -905,7 +905,7 @@ impl PhotoSortApp {
                     ),
                     None => "Reading the folder again.".into(),
                 };
-                ui.add(egui::Label::new(RichText::new(detail).color(MUTED)).wrap());
+                ui.add(egui::Label::new(RichText::new(detail).color(colors().muted)).wrap());
             });
             return;
         }
@@ -914,7 +914,7 @@ impl PhotoSortApp {
         let detail = self.review_tidy || self.review_targets;
         if self.review_stale || (self.busy && !detail) {
             state_frame(ui, |ui| {
-                ui.add(egui::Spinner::new().size(28.0).color(ACCENT));
+                ui.add(egui::Spinner::new().size(28.0).color(colors().accent));
                 ui.add_space(S3);
                 ui.label(RichText::new("Listing your changes").font(semibold(18.0)));
                 if let Some((done, total)) = self.metadata_progress
@@ -923,7 +923,7 @@ impl PhotoSortApp {
                     ui.add_space(S1);
                     ui.label(
                         RichText::new(format!("Reading photo metadata · {done} / {total}"))
-                            .color(MUTED),
+                            .color(colors().muted),
                     );
                 }
             });
@@ -975,7 +975,11 @@ impl PhotoSortApp {
         let mut apply = false;
         ui.add_space(S2);
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Review").font(semibold(22.0)).color(INK));
+            ui.label(
+                RichText::new("Review")
+                    .font(semibold(22.0))
+                    .color(colors().ink),
+            );
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                 apply = ui
                     .add_enabled(
@@ -989,22 +993,24 @@ impl PhotoSortApp {
         ui.add_space(S1);
         // An Apply just finished, and this folder had choices of its own.
         if let Some(outcome) = self.review_outcome.as_ref().filter(|o| o.done) {
-            ui.add(egui::Label::new(RichText::new(outcome.sentence()).color(GREEN)).wrap());
+            ui.add(
+                egui::Label::new(RichText::new(outcome.sentence()).color(colors().green)).wrap(),
+            );
             if let Some(text) = left_behind_text(outcome) {
-                ui.add(egui::Label::new(RichText::new(text).color(MUTED)).wrap());
+                ui.add(egui::Label::new(RichText::new(text).color(colors().muted)).wrap());
             }
             ui.add_space(S1);
         }
         // What the RAW answer just changed on the list.
         if let Some(notice) = &self.review_notice {
-            ui.add(egui::Label::new(RichText::new(notice).color(ACCENT)).wrap());
+            ui.add(egui::Label::new(RichText::new(notice).color(colors().accent)).wrap());
             ui.add_space(S1);
         }
         ui.add(
             egui::Label::new(
                 RichText::new(self.review_sentence(&plan, &rows))
                     .font(medium(15.0))
-                    .color(INK),
+                    .color(colors().ink),
             )
             .wrap(),
         );
@@ -1038,7 +1044,11 @@ impl PhotoSortApp {
                 let sentence = outcome.sentence();
                 let left = left_behind_text(outcome);
                 state_frame(ui, |ui| {
-                    ui.label(RichText::new(icon::CHECK_CIRCLE).size(40.0).color(GREEN));
+                    ui.label(
+                        RichText::new(icon::CHECK_CIRCLE)
+                            .size(40.0)
+                            .color(colors().green),
+                    );
                     ui.add_space(S3);
                     let title = if left.is_some() {
                         "Changes applied"
@@ -1047,9 +1057,9 @@ impl PhotoSortApp {
                     };
                     ui.label(RichText::new(title).font(semibold(18.0)));
                     ui.add_space(S1);
-                    ui.add(egui::Label::new(RichText::new(sentence).color(INK)).wrap());
+                    ui.add(egui::Label::new(RichText::new(sentence).color(colors().ink)).wrap());
                     if let Some(left) = left {
-                        ui.add(egui::Label::new(RichText::new(left).color(MUTED)).wrap());
+                        ui.add(egui::Label::new(RichText::new(left).color(colors().muted)).wrap());
                     }
                     ui.add_space(S4);
                     if ui

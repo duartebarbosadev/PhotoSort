@@ -407,9 +407,9 @@ fn a_single_comparison_row_fits_the_short_canvas_without_clipping() {
         .shapes
         .iter()
         .filter_map(|shape| {
-            // Compared photos sit on CHROME cards.
+            // Compared photos sit on soft cards.
             if let egui::Shape::Rect(rect) = &shape.shape
-                && rect.fill == CHROME
+                && rect.fill == colors().stage
                 && rect.rect.width() > 200.0
                 && rect.rect.width() < 400.0
             {
@@ -1355,11 +1355,16 @@ fn swipe_compare_lights_what_d_marks_and_shows_trash_on_each_slice() {
         out
     }
     // The numbered labels lit, and the slices edged in red, left to right.
-    let lit = |output: &egui::FullOutput| rects(output).iter().filter(|r| r.fill == ACCENT).count();
+    let lit = |output: &egui::FullOutput| {
+        rects(output)
+            .iter()
+            .filter(|r| r.fill == ACCENT_FILL)
+            .count()
+    };
     let edged = |output: &egui::FullOutput| -> Vec<f32> {
         rects(output)
             .iter()
-            .filter(|r| r.stroke.color == RED && r.stroke.width >= TRASH_EDGE)
+            .filter(|r| r.stroke.color == colors().red && r.stroke.width >= TRASH_EDGE)
             .map(|r| r.rect.center().x)
             .collect()
     };

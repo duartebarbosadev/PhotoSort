@@ -119,9 +119,9 @@ impl PhotoSortApp {
             ));
         }
         let (icon, color) = if toast.error {
-            (egui_phosphor::regular::WARNING_CIRCLE, RED)
+            (egui_phosphor::regular::WARNING_CIRCLE, colors().red)
         } else {
-            (egui_phosphor::regular::COPY, GREEN)
+            (egui_phosphor::regular::COPY, colors().green)
         };
         let text = toast.text.clone();
         egui::Area::new(egui::Id::unique("toast"))
@@ -134,21 +134,24 @@ impl PhotoSortApp {
             .show(ctx, |ui| {
                 ui.multiply_opacity(opacity);
                 egui::Frame::new()
-                    .fill(ELEVATED)
-                    .stroke(egui::Stroke::new(1.0, LINE))
+                    .fill(colors().elevated)
+                    .stroke(egui::Stroke::new(1.0, colors().line))
                     .corner_radius(R_SURFACE)
                     .inner_margin(egui::Margin::symmetric(S4 as i8, S2 as i8 + 2))
                     .shadow(egui::Shadow {
                         offset: [0, 4],
                         blur: 16,
                         spread: 0,
-                        color: Color32::from_black_alpha(90),
+                        color: shadow(90),
                     })
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = S2;
                             ui.label(egui::RichText::new(icon).color(color).size(16.0));
-                            ui.add(egui::Label::new(egui::RichText::new(text).color(INK)).extend());
+                            ui.add(
+                                egui::Label::new(egui::RichText::new(text).color(colors().ink))
+                                    .extend(),
+                            );
                         });
                     });
             });

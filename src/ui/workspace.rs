@@ -327,6 +327,9 @@ pub struct PhotoSortApp {
     bar_needs: top_bar::BarNeeds,
     /// macOS: the window's own buttons sat in the top bar last frame.
     window_buttons: bool,
+    /// The README's screenshots leave room for macOS's buttons, which a
+    /// headless window does not have.
+    gallery_buttons: bool,
     /// Windows: the window has no native frame. The top bar is its title
     /// bar, and PhotoSort draws its buttons and resize edges. Off in unit
     /// tests, which keep the bar as other systems show it.
@@ -553,6 +556,7 @@ impl PhotoSortApp {
         app.runtime.raw_look.set(app.preferences.raw_look);
         app.runtime.raw_look.set_detail(app.preferences.raw_detail);
         set_reduce_motion(&cc.egui_ctx, app.preferences.reduce_motion);
+        set_theme(&cc.egui_ctx, app.preferences.theme);
         app.runtime.cache.request(false);
         if let Some(folder) = folder {
             app.open(folder);
@@ -706,6 +710,7 @@ impl PhotoSortApp {
             bar_fit: Default::default(),
             bar_needs: Default::default(),
             window_buttons: false,
+            gallery_buttons: false,
             window_frame: false,
             companions: true,
             group_mode: GroupMode::Current,
@@ -2104,6 +2109,8 @@ impl PhotoSortApp {
         if let Some(reduce) = self.reduce_motion_pending.take() {
             set_reduce_motion(ctx, reduce);
         }
+        set_theme(ctx, self.preferences.theme);
+        follow_mode(root);
         self.check_updates_at_startup();
         if std::mem::take(&mut self.forget_scroll) {
             ctx.data_mut(|d| d.remove_by_type::<egui::scroll_area::State>());
@@ -2184,7 +2191,11 @@ impl PhotoSortApp {
             .drag_to_open(false)
             .default_size(300.0)
             .size_range(260.0..=560.0)
-            .frame(egui::Frame::new().fill(PANEL).inner_margin(S4 as i8))
+            .frame(
+                egui::Frame::new()
+                    .fill(colors().panel)
+                    .inner_margin(S4 as i8),
+            )
             .show_collapsible(root, &mut expanded, |ui| {
                 // While sliding out after the folder closed or the window
                 // narrowed (the drawer then shows Details), the panel stays empty.
@@ -2197,7 +2208,7 @@ impl PhotoSortApp {
             self.inspector = false;
         }
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(BG))
+            .frame(egui::Frame::new().fill(colors().bg))
             .show(root, |ui| {
                 if self.root.is_none() {
                     egui::Frame::new()
@@ -2356,14 +2367,15 @@ impl PhotoSortApp {
     }
     /// Seeds Easy Delete, Fix Rotation and Pick Best with synthetic
     /// suggestions from the scanned photos, so screenshots need no models.
-    pub fn gallery_seed_reviews(&mut self) {
+    /// `accepted` stages them all, or else each waits to be accepted.
+    pub fn gallery_seed_reviews(&mut self, accepted: bool) {
         use crate::core::delete_review::{Category, Entry};
         // Scenes use the demo photos the ui_gallery example derives from
         // tests/samples, so each shows what it claims: a byte copy is the exact
-        // duplicate, a softened copy the near duplicate, a blurred copy the
-        // blurry photo, darkened and brightened copies the badly exposed ones,
-        // a sideways copy needs rotating, and three frames of one scene form
-        // the Pick Best burst.
+        // duplicate, softened and smaller copies the near duplicates, a blurred
+        // copy the blurry photo, darkened and brightened copies the badly
+        // exposed ones, a sideways copy needs rotating, and the frames of one
+        // scene form a Pick Best burst.
         // Folders without these files get no scenes.
         let names: HashMap<String, MediaId> = self.media.iter().map(|m| (m.name(), m.id)).collect();
         let id = |name: &str| names.get(name).copied();
@@ -2393,6 +2405,18 @@ impl PhotoSortApp {
                 eyes: Vec::new(),
                 extra: Vec::new(),
                 reason: "No visible subject change detected. PhotoSort suggests keeping the sharper photo.".into(),
+            });
+        }
+        if let (Some(copy), Some(original)) = (id("DSC01231.jpg"), id("jpg_sample.jpg")) {
+            entries.push(Entry {
+                subject: copy,
+                companion: Some(original),
+                category: Category::Near,
+                tag: "Full size kept".into(),
+                keep_why: "It is the full-size photo of the two.".into(),
+                eyes: Vec::new(),
+                extra: Vec::new(),
+                reason: "No visible subject change detected. PhotoSort suggests keeping the full-size photo.".into(),
             });
         }
         if let Some(blurry) = id("GAB02000-2.jpg") {
@@ -2435,8 +2459,10 @@ impl PhotoSortApp {
         }
         if !entries.is_empty() {
             self.delete_review.replace(entries);
-            self.delete_review
-                .stage_new_suggestions(&mut self.decisions);
+            if accepted {
+                self.delete_review
+                    .stage_new_suggestions(&mut self.decisions);
+            }
             self.view_data_ready.insert(Step::EasyDelete);
             self.delete_categories = Category::ALL.into_iter().collect();
         }
@@ -2451,30 +2477,46 @@ impl PhotoSortApp {
                 },
             );
             self.finish_rotation_detection();
-            self.rotation_review
-                .stage_new_suggestions(&mut self.decisions);
+            if accepted {
+                self.rotation_review
+                    .stage_new_suggestions(&mut self.decisions);
+            }
         }
-        // DSC01231 is the sharp frame, suggested over the slightly soft
-        // DSC01232 and DSC01233.
-        let burst: Vec<(MediaId, f64)> = [
-            ("DSC01232.jpg", 6.1),
-            ("DSC01231.jpg", 8.4),
-            ("DSC01233.jpg", 5.2),
-        ]
-        .into_iter()
-        .filter_map(|(name, score)| id(name).map(|id| (id, score)))
-        .collect();
-        if burst.len() >= 2 {
-            let cluster = crate::core::pick_review::Cluster::new(
-                1,
-                burst.iter().map(|(id, _)| *id).collect(),
-                burst.into_iter().collect(),
-            );
-            // A burst: Similar's kind of group.
+        // Bursts, Similar's kind of group: the street, where the original is
+        // sharpest, then the island and the desert with their softer copies.
+        let bursts: [&[(&str, f64)]; 3] = [
+            &[
+                ("jpg_sample.jpg", 8.9),
+                ("DSC01231.jpg", 8.4),
+                ("DSC01232.jpg", 6.1),
+                ("DSC01233.jpg", 5.2),
+            ],
+            &[("GAB00915.jpg", 8.1), ("GAB00915 (2).jpg", 6.3)],
+            &[("GAB02000-min.png", 7.8), ("GAB02000-2.jpg", 4.6)],
+        ];
+        let clusters: Vec<_> = (1..)
+            .zip(bursts)
+            .filter_map(|(number, burst)| {
+                let found: Vec<(MediaId, f64)> = burst
+                    .iter()
+                    .filter_map(|(name, score)| id(name).map(|id| (id, *score)))
+                    .collect();
+                (found.len() >= 2).then(|| {
+                    crate::core::pick_review::Cluster::new(
+                        number,
+                        found.iter().map(|(id, _)| *id).collect(),
+                        found.into_iter().collect(),
+                    )
+                })
+            })
+            .collect();
+        if !clusters.is_empty() {
             self.pick_modes.mode = pick_review::PickMode::Similar;
-            self.pick_modes.similar = vec![cluster];
+            self.pick_modes.similar = clusters;
             self.show_pick_groups();
-            self.pick_review.stage_new_suggestions(&mut self.decisions);
+            if accepted {
+                self.pick_review.stage_new_suggestions(&mut self.decisions);
+            }
             self.view_data_ready.insert(Step::PickBest);
         }
         // Cull's similarity groups, as an analysis would find them: the
@@ -2486,6 +2528,7 @@ impl PhotoSortApp {
             (1, "20230428_035435_IMG_4666 copy.JPG", 70.1),
             (2, "GAB00915.jpg", 81.0),
             (2, "GAB00915 (2).jpg", 63.4),
+            (3, "jpg_sample.jpg", 89.0),
             (3, "DSC01231.jpg", 84.0),
             (3, "DSC01232.jpg", 61.0),
             (3, "DSC01233.jpg", 52.0),
@@ -2511,6 +2554,10 @@ impl PhotoSortApp {
             self.publish_groups(Arc::new(cull_groups));
         }
         self.filter_dirty = true;
+    }
+    /// Leaves room in the top bar for the buttons macOS draws on a window.
+    pub fn gallery_window_buttons(&mut self) {
+        self.gallery_buttons = true;
     }
     /// Reviews the best photo of the first similarity group shown.
     pub fn gallery_review_group_best(&mut self) {
@@ -2563,6 +2610,10 @@ impl PhotoSortApp {
     /// Opens Cull's library navigator beside the photos.
     pub fn gallery_navigator(&mut self) {
         self.set_navigator(true);
+    }
+    /// Sets the height of the photos in every step's grid (preference, not saved).
+    pub fn gallery_photo_size(&mut self, size: f32) {
+        self.preferences.photo_size = size;
     }
     /// Shows or hides file names under thumbnails (preference, not saved).
     pub fn gallery_show_filenames(&mut self, show: bool) {
@@ -2759,6 +2810,17 @@ impl PhotoSortApp {
             self.set_active(first);
         }
         self.review = true;
+    }
+    /// Compares the photos with these names, in this order.
+    pub fn gallery_compare_named(&mut self, names: &[&str]) {
+        self.comparison = names
+            .iter()
+            .filter_map(|name| self.media.iter().find(|m| m.name() == *name))
+            .map(|m| m.id)
+            .collect();
+        if let Some(first) = self.comparison.first().copied() {
+            self.set_active(first);
+        }
     }
     /// Opens or closes Details.
     pub fn gallery_details(&mut self, open: bool) {

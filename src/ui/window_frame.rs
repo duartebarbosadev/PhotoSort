@@ -105,12 +105,16 @@ fn paint_button(
 ) {
     let pressed = response.is_pointer_button_down_on();
     let hovered = response.hovered() || pressed;
-    let glyph = if focused { INK } else { MUTED };
+    let glyph = if focused {
+        colors().ink
+    } else {
+        colors().muted
+    };
     let (fill, glyph) = match button {
         Button::Close if pressed => (CLOSE_RED.gamma_multiply(0.85), Color32::WHITE),
         Button::Close if hovered => (CLOSE_RED, Color32::WHITE),
-        _ if pressed => (INK.gamma_multiply(0.06), glyph),
-        _ if hovered => (INK.gamma_multiply(0.1), glyph),
+        _ if pressed => (colors().ink.gamma_multiply(0.06), glyph),
+        _ if hovered => (colors().ink.gamma_multiply(0.1), glyph),
         _ => (Color32::TRANSPARENT, glyph),
     };
     let painter = ui.painter();
