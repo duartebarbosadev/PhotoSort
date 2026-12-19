@@ -252,7 +252,7 @@ function over(t) {
   });
   TOUR.forEach(stop => {
     const [from, to] = stop, box = tourBox(stop);
-    trace(box.x - 7, box.y - 7 + sectionY(stop[2], t) - sectionY(stop[2], from), box.w + 14, box.h + 14, 17, eio(seg(t, from, from + 0.45)) * (1 - eio(seg(t, to, to + 0.4))), ACCENT, 3);
+    trace(box.x - 7, box.y - 7 + sectionY(stop[2], t) - sectionY(stop[2], from), box.w + 14, box.h + 14, 17, eio(seg(t, from, from + 0.45)) * (1 - eio(seg(t, to, to + 0.4))), FOCUS, 3);
   });
   c.restore();
   panel(t);
