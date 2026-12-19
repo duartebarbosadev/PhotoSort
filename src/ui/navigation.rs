@@ -469,8 +469,14 @@ impl PhotoSortApp {
                 Some(details) if !details.is_empty() => format!("{status}\n{details}"),
                 _ => status.clone(),
             };
-            ui.add(egui::Label::new(RichText::new(&status).small().color(color)).truncate())
-                .on_hover_text(hover);
+            // A cut-off label shows its whole text on hover by itself, which
+            // put the status there twice.
+            ui.add(
+                egui::Label::new(RichText::new(&status).small().color(color))
+                    .truncate()
+                    .show_tooltip_when_elided(false),
+            )
+            .on_hover_text(hover);
         }
         if shortcuts {
             self.shortcuts_button(ui, labelled);
@@ -1322,6 +1328,53 @@ mod step_bar_tests {
     fn indicator(ctx: &egui::Context) -> egui::Rect {
         ctx.data(|d| d.get_temp(egui::Id::unique("step-indicator")))
             .expect("the step bar paints its indicator")
+    }
+    #[test]
+    fn a_cut_off_status_says_its_whole_text_once_on_hover() {
+        let (_temp, mut app, _) = app();
+        let ctx = egui::Context::default();
+        theme_install(&ctx);
+        ctx.enable_accesskit();
+        let status = "Waiting for the AI model download · the analysis starts when it finishes";
+        app.set_status(status.into());
+        let mut shown = 0;
+        for n in 0..12 {
+            let out = ctx.run_test(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 300.0),
+                    )),
+                    time: Some(f64::from(n)),
+                    events: if n == 2 {
+                        vec![egui::Event::PointerMoved(egui::pos2(60.0, 10.0))]
+                    } else {
+                        Vec::new()
+                    },
+                    ..Default::default()
+                },
+                |ui| {
+                    let room = egui::Rect::from_min_size(ui.min_rect().min, egui::vec2(160., 24.));
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| {
+                        ui.horizontal(|ui| app.footer_status(ui));
+                    });
+                },
+            );
+            shown = out
+                .platform_output
+                .accesskit_update
+                .unwrap()
+                .nodes
+                .iter()
+                .filter(|(_, node)| node.role() == egui::accesskit::Role::Label)
+                .filter(|(_, node)| {
+                    node.value()
+                        .or_else(|| node.label())
+                        .is_some_and(|s| s.starts_with(status))
+                })
+                .count();
+        }
+        assert_eq!(shown, 2, "the footer and one tooltip");
     }
     #[test]
     fn step_buttons_switch_steps_but_wait_while_busy() {
