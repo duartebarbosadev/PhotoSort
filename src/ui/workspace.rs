@@ -1562,6 +1562,27 @@ impl PhotoSortApp {
             self.analyze();
         }
     }
+    /// What the step's analysis looks for; Fix Rotation has its own.
+    fn analysis_profile(&self) -> crate::core::jobs::AnalysisProfile {
+        use crate::core::jobs::AnalysisProfile;
+        match (self.step, self.group_mode) {
+            (Step::PickBest, _) => AnalysisProfile::Quality,
+            (Step::EasyDelete, _) => AnalysisProfile::Duplicates,
+            (Step::Cull, _) => AnalysisProfile::Subjects,
+            (Step::Organize, GroupMode::Faces) => AnalysisProfile::Faces,
+            (Step::Organize, GroupMode::Mixed) => AnalysisProfile::Mixed,
+            (Step::Organize, GroupMode::Visual) => AnalysisProfile::Visual,
+            _ => AnalysisProfile::Technical,
+        }
+    }
+    /// The models the step's analysis needs.
+    pub(super) fn analysis_models(&self) -> &'static [crate::core::model_assets::Id] {
+        if self.step == Step::Rotation {
+            &[crate::core::model_assets::Id::Rotation]
+        } else {
+            crate::core::model_assets::required(self.analysis_profile())
+        }
+    }
     fn analyze(&mut self) {
         if !self.can_start_analysis()
             || self.wait_for_model_work(&self.runtime.model_assets.state())
@@ -1571,21 +1592,7 @@ impl PhotoSortApp {
         self.resume_suspended = false;
         match self.runtime.analyze_with_scene_groups(
             Arc::new(self.media.clone()),
-            match self.step {
-                Step::PickBest => crate::core::jobs::AnalysisProfile::Quality,
-                Step::EasyDelete => crate::core::jobs::AnalysisProfile::Duplicates,
-                Step::Cull => crate::core::jobs::AnalysisProfile::Subjects,
-                Step::Organize if self.group_mode == GroupMode::Faces => {
-                    crate::core::jobs::AnalysisProfile::Faces
-                }
-                Step::Organize if self.group_mode == GroupMode::Mixed => {
-                    crate::core::jobs::AnalysisProfile::Mixed
-                }
-                Step::Organize if self.group_mode == GroupMode::Visual => {
-                    crate::core::jobs::AnalysisProfile::Visual
-                }
-                _ => crate::core::jobs::AnalysisProfile::Technical,
-            },
+            self.analysis_profile(),
             if self.step == Step::EasyDelete {
                 self.preferences.easy_delete
             } else {
