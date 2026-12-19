@@ -553,6 +553,7 @@ impl PhotoSortApp {
         app.runtime.raw_look.set(app.preferences.raw_look);
         app.runtime.raw_look.set_detail(app.preferences.raw_detail);
         set_reduce_motion(&cc.egui_ctx, app.preferences.reduce_motion);
+        set_theme(&cc.egui_ctx, app.preferences.theme);
         app.runtime.cache.request(false);
         if let Some(folder) = folder {
             app.open(folder);
@@ -2104,6 +2105,8 @@ impl PhotoSortApp {
         if let Some(reduce) = self.reduce_motion_pending.take() {
             set_reduce_motion(ctx, reduce);
         }
+        set_theme(ctx, self.preferences.theme);
+        follow_mode(root);
         self.check_updates_at_startup();
         if std::mem::take(&mut self.forget_scroll) {
             ctx.data_mut(|d| d.remove_by_type::<egui::scroll_area::State>());
@@ -2184,7 +2187,11 @@ impl PhotoSortApp {
             .drag_to_open(false)
             .default_size(300.0)
             .size_range(260.0..=560.0)
-            .frame(egui::Frame::new().fill(PANEL).inner_margin(S4 as i8))
+            .frame(
+                egui::Frame::new()
+                    .fill(colors().panel)
+                    .inner_margin(S4 as i8),
+            )
             .show_collapsible(root, &mut expanded, |ui| {
                 // While sliding out after the folder closed or the window
                 // narrowed (the drawer then shows Details), the panel stays empty.
@@ -2197,7 +2204,7 @@ impl PhotoSortApp {
             self.inspector = false;
         }
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(BG))
+            .frame(egui::Frame::new().fill(colors().bg))
             .show(root, |ui| {
                 if self.root.is_none() {
                     egui::Frame::new()

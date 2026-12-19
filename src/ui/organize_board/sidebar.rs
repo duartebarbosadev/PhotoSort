@@ -33,9 +33,9 @@ pub(in crate::ui::workspace) fn folder_row(
         .animate_bool_responsive(response.id.with("hover"), response.hovered());
     let painter = ui.painter();
     if selected {
-        painter.rect_filled(rect, R_CONTROL, SELECTED);
+        painter.rect_filled(rect, R_CONTROL, colors().selected);
     } else if hover > 0.0 {
-        painter.rect_filled(rect, R_CONTROL, CARD_HOVER.gamma_multiply(hover));
+        painter.rect_filled(rect, R_CONTROL, colors().card_hover.gamma_multiply(hover));
     }
     let x = rect.left() + 8.0 + depth as f32 * 14.0;
     match faces {
@@ -46,9 +46,9 @@ pub(in crate::ui::workspace) fn folder_row(
                 egui::vec2(ROW_SLOT, ROW_FACE),
             );
             let behind = if selected {
-                SELECTED
+                colors().selected
             } else {
-                lerp_color(SIDEBAR, CARD_HOVER, hover)
+                lerp_color(colors().sidebar, colors().card_hover, hover)
             };
             people::paint_faces(painter, slot, faces, behind);
         }
@@ -58,7 +58,7 @@ pub(in crate::ui::workspace) fn folder_row(
                 Align2::LEFT_CENTER,
                 glyph,
                 FontId::proportional(14.0),
-                GOLD,
+                colors().gold,
             );
         }
     }
@@ -67,26 +67,31 @@ pub(in crate::ui::workspace) fn folder_row(
     } else {
         22.0
     };
-    let count_galley = painter.layout_no_wrap(count.to_string(), FontId::proportional(10.5), MUTED);
+    let count_galley = painter.layout_no_wrap(
+        count.to_string(),
+        FontId::proportional(10.5),
+        colors().muted,
+    );
     let mut count_x = rect.right() - 8.0 - count_galley.size().x;
     painter.galley(
         egui::pos2(count_x, rect.center().y - count_galley.size().y / 2.0),
         count_galley,
-        MUTED,
+        colors().muted,
     );
     if let Some(hint) = hint.filter(|_| hover > 0.5) {
-        let galley = painter.layout_no_wrap(hint.to_owned(), FontId::proportional(10.5), ACCENT);
+        let galley =
+            painter.layout_no_wrap(hint.to_owned(), FontId::proportional(10.5), colors().accent);
         let left = count_x - 8.0 - galley.size().x;
         // Only beside a name that still reads in full.
         let title_width = painter
-            .layout_no_wrap(title.to_owned(), FontId::proportional(12.0), INK)
+            .layout_no_wrap(title.to_owned(), FontId::proportional(12.0), colors().ink)
             .size()
             .x;
         if left - 8.0 >= text_x + title_width {
             painter.galley(
                 egui::pos2(left, rect.center().y - galley.size().y / 2.0),
                 galley,
-                ACCENT,
+                colors().accent,
             );
             count_x = left;
         }
@@ -98,14 +103,14 @@ pub(in crate::ui::workspace) fn folder_row(
         } else {
             FontId::proportional(12.0)
         },
-        INK,
+        colors().ink,
     );
     job.wrap = egui::text::TextWrapping::truncate_at_width((count_x - text_x - 8.0).max(10.0));
     let galley = painter.layout_job(job);
     painter.galley(
         egui::pos2(text_x, rect.center().y - galley.size().y / 2.0),
         galley,
-        INK,
+        colors().ink,
     );
     response
 }
@@ -180,7 +185,7 @@ pub(super) fn preview_card(ui: &mut egui::Ui, preview: &FolderPreview) {
                     }
                     // Still loading.
                     None => {
-                        ui.painter().rect_filled(rect, R_CONTROL, CARD);
+                        ui.painter().rect_filled(rect, R_CONTROL, colors().card);
                     }
                 }
             }
@@ -336,11 +341,11 @@ impl PhotoSortApp {
                     (_, false) => response.on_hover_ui(|ui| {
                         let width = people::face_card(ui, &card);
                         ui.set_max_width(width);
-                        ui.label(RichText::new(&tip).small().color(MUTED));
+                        ui.label(RichText::new(&tip).small().color(colors().muted));
                     }),
                     (Some(preview), true) => response.on_hover_ui(|ui| {
                         preview_card(ui, preview);
-                        ui.label(RichText::new(&tip).small().color(MUTED));
+                        ui.label(RichText::new(&tip).small().color(colors().muted));
                     }),
                     (None, true) => response.on_hover_text(tip),
                 };
@@ -366,7 +371,7 @@ impl PhotoSortApp {
                     ui.painter().rect_stroke(
                         response.rect,
                         R_CONTROL,
-                        Stroke::new(1.5, ACCENT),
+                        Stroke::new(1.5, colors().accent),
                         StrokeKind::Inside,
                     );
                 }
@@ -660,7 +665,7 @@ impl PhotoSortApp {
         use egui_phosphor::regular as icon;
         let response = named(
             ui.add(
-                egui::Button::new(RichText::new(icon::FOLDERS).color(INK))
+                egui::Button::new(RichText::new(icon::FOLDERS).color(colors().ink))
                     .selected(self.board.folders_open)
                     .min_size(egui::vec2(28.0, 0.0)),
             ),
@@ -731,12 +736,16 @@ impl PhotoSortApp {
             .show_separator_line(false)
             .default_size(240.0)
             .size_range(180.0..=380.0)
-            .frame(egui::Frame::new().fill(SIDEBAR).inner_margin(egui::Margin {
-                left: S2 as i8,
-                right: S2 as i8,
-                top: S3 as i8,
-                bottom: S2 as i8,
-            }))
+            .frame(
+                egui::Frame::new()
+                    .fill(colors().sidebar)
+                    .inner_margin(egui::Margin {
+                        left: S2 as i8,
+                        right: S2 as i8,
+                        top: S3 as i8,
+                        bottom: S2 as i8,
+                    }),
+            )
             .show(ui, |ui| {
                 self.sidebar_title_band(ui, S3);
                 if self.busy {

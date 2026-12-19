@@ -476,10 +476,10 @@ impl PhotoSortApp {
                             ui.label(
                                 RichText::new(part.heading())
                                     .font(semibold(14.0))
-                                    .color(INK),
+                                    .color(colors().ink),
                             );
                             if part == Part::Unsure {
-                                ui.label(RichText::new(UNSURE_NOTE).small().color(MUTED));
+                                ui.label(RichText::new(UNSURE_NOTE).small().color(colors().muted));
                             }
                         },
                         |app, i| Some(app.rotation_card(ids[i])),

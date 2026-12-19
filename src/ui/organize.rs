@@ -103,7 +103,7 @@ impl PhotoSortApp {
             .find(|(choice, _)| *choice == self.preferences.faceless)
             .unwrap()
             .1;
-        ui.label(RichText::new("Photos without people").color(MUTED));
+        ui.label(RichText::new("Photos without people").color(colors().muted));
         ui.add_enabled_ui(
             !self.modal_active()
                 && !self.scanning
@@ -417,7 +417,7 @@ impl PhotoSortApp {
         // A tight bar drops the label; the tooltip names the menu instead.
         let labelled = fit < top_bar::Fit::Tight;
         if labelled {
-            ui.label(RichText::new("Group by").color(MUTED));
+            ui.label(RichText::new("Group by").color(colors().muted));
         }
         wrap_before(ui, ui.spacing().combo_width + 2.0 * S3);
         let combo = egui::ComboBox::from_id_salt("grouping")
@@ -439,7 +439,7 @@ impl PhotoSortApp {
         }
         if let Some(hint) = self.organize_hint() {
             named(
-                ui.label(RichText::new(icon::INFO).color(MUTED)),
+                ui.label(RichText::new(icon::INFO).color(colors().muted)),
                 egui::Role::Label,
                 hint,
             )
@@ -535,7 +535,7 @@ impl PhotoSortApp {
                 }
                 ui.horizontal(|ui| {
                     let other = ui.radio(!here, "Another folder…");
-                    let change = !here && ui.small_button("Change…").clicked();
+                    let change = !here && ui.button("Change…").clicked();
                     if (other.clicked() || change)
                         && let Some(path) = native_dialog::pick(
                             ui.ctx(),
@@ -557,8 +557,8 @@ impl PhotoSortApp {
                     ui.horizontal_wrapped(|ui| {
                         ui.add_space(S6);
                         ui.spacing_mut().item_spacing.x = 0.0;
-                        ui.label(RichText::new(parent).small().color(MUTED));
-                        ui.label(RichText::new(&name).small().color(INK));
+                        ui.label(RichText::new(parent).small().color(colors().muted));
+                        ui.label(RichText::new(&name).small().color(colors().ink));
                     });
                 }
                 ui.add_space(S2);

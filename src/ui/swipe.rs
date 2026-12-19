@@ -197,7 +197,7 @@ impl PhotoSortApp {
             self.swipe_pick(photo);
         }
         let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
-        ui.painter().rect_filled(rect, R_SURFACE, CHROME);
+        ui.painter().rect_filled(rect, R_SURFACE, colors().stage);
         let content = egui::Rect::from_min_max(
             rect.min + egui::vec2(8.0, 30.0),
             rect.max - egui::vec2(8.0, 8.0),
@@ -354,7 +354,7 @@ impl PhotoSortApp {
                 painter.rect_stroke(
                     lit.shrink(1.0),
                     0.0,
-                    Stroke::new(1.5, ACCENT.gamma_multiply(0.6)),
+                    Stroke::new(1.5, colors().accent.gamma_multiply(0.6)),
                     StrokeKind::Inside,
                 );
             }
@@ -372,7 +372,7 @@ impl PhotoSortApp {
             let mut job = egui::text::LayoutJob::simple_singleline(
                 text,
                 medium(10.5),
-                if on { ON_ACCENT } else { INK },
+                if on { ON_ACCENT } else { colors().ink },
             );
             job.wrap = egui::text::TextWrapping::truncate_at_width((at.width() - 14.0).max(8.0));
             let galley = ui.painter().layout_job(job);
@@ -387,7 +387,7 @@ impl PhotoSortApp {
             let fill = if on {
                 ACCENT_FILL
             } else if response.hovered() {
-                CARD_HOVER
+                colors().card_hover
             } else {
                 Color32::from_black_alpha(150)
             };
@@ -395,7 +395,7 @@ impl PhotoSortApp {
             ui.painter().galley(
                 pill.min + egui::vec2(7.0, 3.0),
                 galley,
-                if on { ON_ACCENT } else { INK },
+                if on { ON_ACCENT } else { colors().ink },
             );
             let name = match photo {
                 Some(photo) => format!("Show photo {} whole", photo + 1),
@@ -454,7 +454,7 @@ impl PhotoSortApp {
                     Align2::LEFT_CENTER,
                     name(self, solo),
                     FontId::proportional(11.0),
-                    MUTED,
+                    colors().muted,
                 );
             }
         }
@@ -581,7 +581,7 @@ impl PhotoSortApp {
                         Align2::LEFT_BOTTOM,
                         "Detail unavailable · preview retained",
                         FontId::proportional(11.0),
-                        RED,
+                        colors().red,
                     );
                     ui.interact(
                         text.intersect(slice),
@@ -626,13 +626,18 @@ impl PhotoSortApp {
                     "Original detail"
                 },
                 FontId::proportional(10.0),
-                MUTED,
+                colors().muted,
             );
         }
         // Going to Trash: edged in red with the Trash pill, once the photo's
         // own pixels are there, as in the normal comparison.
         if (texture.is_some() || detail) && self.decision(id).rejected {
-            labels.rect_stroke(slice, 0.0, Stroke::new(TRASH_EDGE, RED), StrokeKind::Inside);
+            labels.rect_stroke(
+                slice,
+                0.0,
+                Stroke::new(TRASH_EDGE, colors().red),
+                StrokeKind::Inside,
+            );
             super::review::decision_pill(&labels, slice, false);
         }
     }

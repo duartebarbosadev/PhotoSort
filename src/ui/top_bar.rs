@@ -61,8 +61,11 @@ fn record(needs: &mut [Option<f32>; 4], fit: Fit, need: f32) {
 fn divider(ui: &mut egui::Ui) {
     ui.add_space(S1);
     let (rect, _) = ui.allocate_exact_size(egui::vec2(1.0, 18.0), Sense::hover());
-    ui.painter()
-        .vline(rect.center().x, rect.y_range(), Stroke::new(1.0, LINE));
+    ui.painter().vline(
+        rect.center().x,
+        rect.y_range(),
+        Stroke::new(1.0, colors().line),
+    );
     ui.add_space(S1);
 }
 
@@ -202,15 +205,18 @@ impl PhotoSortApp {
             .show_separator_line(false)
             .frame(
                 egui::Frame::new()
-                    .fill(CHROME)
+                    .fill(colors().chrome)
                     .inner_margin(egui::Margin::symmetric(S3 as i8, 0)),
             )
             .show(root, |ui| {
                 ui.spacing_mut().button_padding = egui::vec2(S2, 3.0);
                 let mut bar = ui.max_rect();
                 let whole = bar.expand2(egui::vec2(S3, 0.0));
-                ui.painter()
-                    .hline(whole.x_range(), bar.bottom() - 0.5, Stroke::new(1.0, LINE));
+                ui.painter().hline(
+                    whole.x_range(),
+                    bar.bottom() - 0.5,
+                    Stroke::new(1.0, colors().line),
+                );
                 // A sidebar that runs up beside the bar holds the app's own
                 // buttons, and on macOS the window's.
                 let beside = whole.left() > ui.ctx().content_rect().left() + 0.5;
@@ -391,7 +397,7 @@ impl PhotoSortApp {
             let text = RichText::new(name.as_ref()).font(semibold(12.5));
             let natural = ui
                 .painter()
-                .layout_no_wrap(name.to_string(), semibold(12.5), INK)
+                .layout_no_wrap(name.to_string(), semibold(12.5), colors().ink)
                 .size()
                 .x;
             ui.add_sized(
@@ -454,7 +460,7 @@ impl PhotoSortApp {
         let button = if staged > 0 || self.retry_plan.is_some() {
             primary(shown)
         } else {
-            egui::Button::new(RichText::new(shown).color(MUTED))
+            egui::Button::new(RichText::new(shown).color(colors().muted))
         };
         if named(
             ui.add_enabled(!self.busy, button),

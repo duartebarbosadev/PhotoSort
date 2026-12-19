@@ -467,7 +467,7 @@ pub(super) fn group_best(
 }
 
 /// A similarity group's mark in Review's photo strip: muted hues that stay
-/// clear of the accent, Trash red and Keep green.
+/// clear of the accent, Trash red and Keep green, darker on light surfaces.
 pub(super) fn group_color(group: usize) -> Color32 {
     const HUES: [Color32; 6] = [
         Color32::from_rgb(0x5F, 0xA8, 0xA6),
@@ -477,5 +477,5 @@ pub(super) fn group_color(group: usize) -> Color32 {
         Color32::from_rgb(0x7F, 0xA8, 0x74),
         Color32::from_rgb(0xC8, 0x95, 0x6C),
     ];
-    HUES[group % HUES.len()]
+    lerp_color(HUES[group % HUES.len()], colors().ink, colors().group_ink)
 }

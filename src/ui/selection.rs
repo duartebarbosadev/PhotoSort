@@ -52,7 +52,7 @@ pub(super) fn trash_button_width(ui: &egui::Ui, all: bool) -> f32 {
         .map(|label| {
             let text = format!("{}  {label}", egui_phosphor::regular::TRASH);
             ui.painter()
-                .layout_no_wrap(text, font.clone(), INK)
+                .layout_no_wrap(text, font.clone(), colors().ink)
                 .size()
                 .x
         })
@@ -388,7 +388,7 @@ impl PhotoSortApp {
             .into_iter()
             .map(|text| {
                 ui.painter()
-                    .layout_no_wrap(text, font.clone(), INK)
+                    .layout_no_wrap(text, font.clone(), colors().ink)
                     .size()
                     .x
                     + pad
