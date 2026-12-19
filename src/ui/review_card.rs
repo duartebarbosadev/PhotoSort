@@ -470,8 +470,7 @@ pub(super) struct CardLayout {
     pub facts: bool,
 }
 
-/// The narrowest a card gets, so its header and pills still fit.
-const MIN_CARD: f32 = 168.0;
+/// Around a card's photos, the same at every photo size.
 const PAD: f32 = S2;
 const HEADER: f32 = 18.0;
 /// Between the header and the photos.
@@ -675,13 +674,14 @@ impl CardRows {
     }
 }
 
-/// A card's place in a justified row: its photos' shapes side by side, the
-/// padding around them, and the narrowest its header allows.
+/// A card's place in a justified row: its photos' shapes side by side and
+/// the padding around them. It has no narrowest width, so a card always
+/// fits its photos; its header and pills shorten to fit a narrow one.
 pub(super) fn card_tile(aspects: &[f32]) -> super::photo_rows::Tile {
     super::photo_rows::Tile {
         aspect: aspects.iter().sum(),
         extra: 2.0 * PAD + PHOTO_GAP * aspects.len().saturating_sub(1) as f32,
-        min_width: MIN_CARD,
+        min_width: 0.0,
     }
 }
 
@@ -1032,8 +1032,14 @@ impl PhotoSortApp {
         });
         let inner = rect.shrink(PAD);
         let header = egui::Rect::from_min_size(inner.min, egui::vec2(inner.width(), HEADER));
+        // The link sits over the last photo on a card without a header, or
+        // with one too narrow for even its icon beside the buttons.
+        let mut link_over_photo = !layout.header;
         if layout.header {
             let mut right = header.right();
+            // On a card narrower than its buttons they share its width.
+            let buttons = card.buttons.len().max(1) as f32;
+            let widest = (header.width() + 2.0) / buttons - 2.0;
             for (index, button) in card.buttons.iter().enumerate().rev() {
                 let ink = if button.enabled {
                     colors().muted
@@ -1044,7 +1050,7 @@ impl PhotoSortApp {
                     painter.layout_no_wrap(button.text.clone(), FontId::proportional(15.0), ink);
                 let rect = Align2::RIGHT_CENTER.anchor_size(
                     egui::pos2(right, header.center().y),
-                    egui::vec2(glyph.size().x + 10.0, HEADER + 4.0),
+                    egui::vec2((glyph.size().x + 10.0).min(widest), HEADER + 4.0),
                 );
                 let response = ui
                     .interact(rect, ui.scope_id().with(("button", index)), Sense::click())
@@ -1066,24 +1072,26 @@ impl PhotoSortApp {
             }
             // The title comes first on a narrow card: what is beside it gives
             // way, so it is never cut for them nor drawn under them.
-            let needs = painter
-                .layout_no_wrap(card.title.clone(), semibold(13.0), colors().ink)
-                .size()
-                .x
-                + S3;
+            let needs = if card.title.is_empty() {
+                0.0
+            } else {
+                painter
+                    .layout_no_wrap(card.title.clone(), semibold(13.0), colors().ink)
+                    .size()
+                    .x
+                    + S3
+            };
             let full = card.state_text.as_deref().unwrap_or_default();
             let short = full.split(',').next().unwrap_or_default();
             if let Some((label, hover)) = &card.undo {
-                // On a titled card the link is its arrow alone when its
-                // label would leave no room for the title and the short
-                // state text; the label is then in its hover. The card's
-                // first decision (filled) comes before the state text, and
-                // says its first word ("Accept") before it is an icon alone.
+                // The link is its icon alone when its label would not fit
+                // beside the title and the short state text; the label is
+                // then in its hover. The card's first decision (filled)
+                // comes before the state text, and says its first word
+                // ("Accept") before it is an icon alone, unless it has an
+                // icon of its own that says it.
                 let width = |label: &str| {
-                    undo_text(&painter, link_icon, label, LinkStyle::Header, card.filled)
-                        .size()
-                        .x
-                        + 8.0
+                    link_width(&painter, link_icon, label, LinkStyle::Header, card.filled)
                 };
                 let beside = if short.is_empty() || card.filled {
                     0.0
@@ -1095,15 +1103,18 @@ impl PhotoSortApp {
                         + S3
                 };
                 let room = right - header.left();
-                let fits = |label: &str| needs + beside + width(label) + S2 <= room;
+                let taken = if needs > 0.0 { needs + S2 } else { 0.0 };
+                let fits = |label: &str| taken + beside + width(label) <= room;
                 let first = label.split_whitespace().next().unwrap_or(label);
-                let (style, shown) = if fits(label) || card.title.is_empty() {
+                let (style, shown) = if fits(label) {
                     (LinkStyle::Header, label.as_str())
-                } else if card.filled && fits(first) {
+                } else if card.filled && card.undo_icon.is_none() && fits(first) {
                     (LinkStyle::Header, first)
                 } else {
-                    (LinkStyle::Arrow, label.as_str())
+                    (LinkStyle::Icon, label.as_str())
                 };
+                link_over_photo = style == LinkStyle::Icon
+                    && link_width(&painter, link_icon, label, style, card.filled) > room;
                 // A shortened label keeps the whole one in its hover.
                 let hover = if shown == label {
                     hover.clone()
@@ -1112,21 +1123,23 @@ impl PhotoSortApp {
                 } else {
                     format!("{label} · {hover}")
                 };
-                let (link, clicked) = undo_link(
-                    ui,
-                    &painter,
-                    Align2::RIGHT_CENTER,
-                    egui::pos2(right, header.center().y),
-                    link_icon,
-                    shown,
-                    &hover,
-                    style,
-                    card.filled,
-                );
-                if clicked {
-                    event = Some(CardEvent::Undo);
+                if !link_over_photo {
+                    let (link, clicked) = undo_link(
+                        ui,
+                        &painter,
+                        Align2::RIGHT_CENTER,
+                        egui::pos2(right, header.center().y),
+                        link_icon,
+                        shown,
+                        &hover,
+                        style,
+                        card.filled,
+                    );
+                    if clicked {
+                        event = Some(CardEvent::Undo);
+                    }
+                    right = link.left() - S2;
                 }
-                right = link.left() - S2;
             }
             // The state text is shown whole, or up to its first comma, or
             // not at all: whichever still leaves the title its room. What
@@ -1174,8 +1187,8 @@ impl PhotoSortApp {
             }
         }
 
-        // Photos, side by side, each as wide as its shape needs; on a card
-        // wider than its photos, as for a header, they are centred.
+        // Photos, side by side, each as wide as its shape needs; while a
+        // card eases to another width they are centred in it.
         let top = if layout.header {
             header.bottom() + HEADER_GAP
         } else {
@@ -1330,27 +1343,20 @@ impl PhotoSortApp {
                 );
             }
         }
-        // A card without a header puts Undo in its last photo's lower-right
-        // corner, clear of the pills and the eye insets, and after the
-        // photos so it takes the click.
-        if !layout.header
-            && let (Some((label, hover)), Some(last)) = (&card.undo, last)
-        {
-            // A portrait photo can be narrower than the link: it then
-            // reaches past the photo's left edge, but never past the card's.
-            let width = link_padding(LinkStyle::OverPhoto, card.filled).1.x
-                + undo_text(
-                    &painter,
-                    link_icon,
-                    label,
-                    LinkStyle::OverPhoto,
-                    card.filled,
-                )
-                .size()
-                .x;
-            let right = (last.right() - S1 - 2.0)
-                .max(inner.left() + width)
-                .min(inner.right());
+        // Such a link goes in the last photo's lower-right corner, clear of
+        // the pills and the eye insets, and after the photos so it takes the
+        // click.
+        if link_over_photo && let (Some((label, hover)), Some(last)) = (&card.undo, last) {
+            // It may reach past a narrow last photo's left edge, but never
+            // past the card's: it is its icon alone when its label would.
+            let width =
+                |style| link_width(&painter, link_icon, label, style, card.filled) + S1 + 2.0;
+            let style = if width(LinkStyle::OverPhoto) <= inner.width() {
+                LinkStyle::OverPhoto
+            } else {
+                LinkStyle::IconOverPhoto
+            };
+            let right = last.right() - S1 - 2.0;
             let at = egui::pos2(right, last.bottom() - S1 - 2.0);
             if undo_link(
                 ui,
@@ -1360,7 +1366,7 @@ impl PhotoSortApp {
                 link_icon,
                 label,
                 hover,
-                LinkStyle::OverPhoto,
+                style,
                 card.filled,
             )
             .1
@@ -1468,20 +1474,18 @@ fn paint_inset(painter: &egui::Painter, slot: egui::Rect, inset: &Inset) {
     if inset.strips.is_empty() {
         return;
     }
-    let label = painter.layout_no_wrap(
-        format!(
-            "{}  {}",
-            if inset.closed {
-                icon::EYE_CLOSED
-            } else {
-                icon::EYE
-            },
-            inset.label
-        ),
-        FontId::proportional(10.5),
-        colors().ink.gamma_multiply(0.9),
-    );
     let (margin, pad, gap) = (6.0, 3.0, 2.0);
+    let eye = if inset.closed {
+        icon::EYE_CLOSED
+    } else {
+        icon::EYE
+    };
+    let layout = |text: String| painter.layout_no_wrap(text, FontId::proportional(10.5), PHOTO_INK);
+    let mut label = layout(format!("{eye}  {}", inset.label));
+    // On a photo too narrow for its words, the eye alone.
+    if label.size().x > slot.width() - 2.0 * (margin + pad) {
+        label = layout(eye.to_owned());
+    }
     let aspects: Vec<f32> = inset
         .strips
         .iter()
@@ -1535,18 +1539,28 @@ fn paint_inset(painter: &egui::Painter, slot: egui::Rect, inset: &Inset) {
 enum LinkStyle {
     /// In the card's header, with its label.
     Header,
-    /// In a header too narrow for the label: the arrow alone, with the label
+    /// In a header too narrow for the label: its icon alone, with the label
     /// in its hover.
-    Arrow,
+    Icon,
     /// Over a photo, on a dark backing.
     OverPhoto,
+    /// Over a photo too narrow for the label: its icon alone.
+    IconOverPhoto,
+}
+impl LinkStyle {
+    fn icon_alone(self) -> bool {
+        matches!(self, Self::Icon | Self::IconOverPhoto)
+    }
+    fn over_photo(self) -> bool {
+        matches!(self, Self::OverPhoto | Self::IconOverPhoto)
+    }
 }
 
 /// The colour of a link's text: over a photo it sits on a dark backing.
 fn link_ink(style: LinkStyle, filled: bool) -> Color32 {
     if filled {
         ON_SUGGEST
-    } else if style == LinkStyle::OverPhoto {
+    } else if style.over_photo() {
         PHOTO_ACCENT
     } else {
         colors().accent
@@ -1562,7 +1576,7 @@ fn undo_text(
     filled: bool,
 ) -> Arc<egui::Galley> {
     painter.layout_no_wrap(
-        if style == LinkStyle::Arrow {
+        if style.icon_alone() {
             icon.to_owned()
         } else {
             format!("{icon}  {label}")
@@ -1574,11 +1588,22 @@ fn undo_text(
 
 /// A link's padding before its text, and all it adds to the text's size.
 fn link_padding(style: LinkStyle, filled: bool) -> (Vec2, Vec2) {
-    if style == LinkStyle::OverPhoto || filled {
+    if style.over_photo() || filled {
         (egui::vec2(8.0, 3.0), egui::vec2(16.0, 6.0))
     } else {
         (egui::vec2(4.0, 2.0), egui::vec2(8.0, 4.0))
     }
+}
+
+/// How wide a link is, with its padding.
+fn link_width(
+    painter: &egui::Painter,
+    icon: &str,
+    label: &str,
+    style: LinkStyle,
+    filled: bool,
+) -> f32 {
+    undo_text(painter, icon, label, style, filled).size().x + link_padding(style, filled).1.x
 }
 
 /// The link that puts a card back to its suggestion, anchored at `at`, or,
@@ -1597,13 +1622,12 @@ fn undo_link(
     filled: bool,
 ) -> (egui::Rect, bool) {
     let text = undo_text(painter, icon, label, style, filled);
-    let over_photo = style == LinkStyle::OverPhoto;
     let (pad, around) = link_padding(style, filled);
     let link = align.anchor_size(at, text.size() + around);
     let mut response = ui
         .interact(link, ui.scope_id().with("undo"), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
-    if style == LinkStyle::Arrow {
+    if style.icon_alone() {
         response = response.on_hover_text(if hover.is_empty() {
             label.to_owned()
         } else {
@@ -1623,7 +1647,7 @@ fn undo_link(
         painter.galley(link.min + pad, text, link_ink(style, filled));
         return (link, response.clicked());
     }
-    if over_photo {
+    if style.over_photo() {
         painter.rect_filled(link, R_CONTROL, PHOTO_BACKING);
     }
     if response.hovered() {
@@ -1638,12 +1662,12 @@ fn badge_pill(painter: &egui::Painter, slot: egui::Rect, badge: &Badge) -> egui:
     use egui_phosphor::regular as icon;
     let (text, fill, ink) = match badge {
         Badge::Keep(text) => (
-            format!("{}  {text}", icon::CHECK),
+            pill_text(painter, slot, icon::CHECK, text),
             colors().green,
             colors().on_mark,
         ),
         Badge::Trash(text) => (
-            format!("{}  {text}", icon::TRASH),
+            pill_text(painter, slot, icon::TRASH, text),
             colors().red,
             colors().on_mark,
         ),
@@ -2063,12 +2087,32 @@ mod tests {
     }
 
     #[test]
-    fn a_card_is_as_wide_as_its_photos_or_its_header() {
-        let tile = card_tile(&[1.5, 2.0 / 3.0]);
-        // A pair of a landscape and a portrait photo, 200 tall.
-        assert!((tile.width(200.0) - (2.0 * PAD + PHOTO_GAP + 300.0 + 133.333)).abs() < 0.01);
-        // One small portrait photo: the header keeps the card readable.
-        assert_eq!(card_tile(&[2.0 / 3.0]).width(90.0), MIN_CARD);
+    fn a_card_fits_its_photos_with_the_same_padding_at_every_size() {
+        // One photo to a card and two, portrait, landscape and a sliver, in
+        // the grid with the preview open and closed.
+        let cards: [&[f32]; 6] = [
+            &[2.0 / 3.0],
+            &[1.5, 1.5],
+            &[0.5],
+            &[0.75, 0.75],
+            &[1.5],
+            &[2.0 / 3.0],
+        ];
+        let tiles = cards.map(card_tile);
+        for width in [448.0, 1400.0] {
+            for size in (90..=420).step_by(10) {
+                for row in super::super::photo_rows::justify(&tiles, width, size as f32, S2) {
+                    for (shapes, (_, card)) in cards[row.range.clone()].iter().zip(&row.tiles) {
+                        let gaps = PHOTO_GAP * (shapes.len() - 1) as f32;
+                        let photos = shapes.iter().sum::<f32>() * row.height + gaps;
+                        assert!(
+                            (card - photos - 2.0 * PAD).abs() < 0.01,
+                            "{shapes:?} at {size} in {width}: {card} around {photos}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]
