@@ -496,14 +496,14 @@ fn ensure_installed_here(directory: &Path) -> Result<()> {
 const REMOVING: &str = ".runtime-removing-";
 
 /// What [`discard`] did with a folder.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Discarded {
     /// Deleted.
     Gone,
     /// Out of the way, but files in it are still in use (Windows keeps
     /// loaded libraries until PhotoSort quits): [`sweep`] deletes them at
-    /// the next start.
-    SetAside,
+    /// the next start. This is the folder they are in until then.
+    SetAside(PathBuf),
 }
 
 /// Removes PhotoSort's own `directory`: renamed aside first, then deleted.
@@ -519,7 +519,7 @@ fn discard(directory: &Path) -> std::io::Result<Discarded> {
         Ok(()) => Discarded::Gone,
         Err(error) => {
             tracing::info!(path = %aside.display(), %error, "runtime folder in use, removed at the next start");
-            Discarded::SetAside
+            Discarded::SetAside(aside)
         }
     })
 }
@@ -743,10 +743,9 @@ mod tests {
         std::fs::write(locked.join("onnxruntime.dll"), b"in use").unwrap();
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).unwrap();
         // Reported, so the user knows it goes at the next start.
-        assert_eq!(
-            remove(root.path(), Package::Cpu).unwrap(),
-            Discarded::SetAside
-        );
+        let Discarded::SetAside(left) = remove(root.path(), Package::Cpu).unwrap() else {
+            panic!("a library in it could not be deleted");
+        };
         // Out of the way at once, the rest set aside under PhotoSort's name.
         assert!(!directory.exists());
         let aside: Vec<PathBuf> = std::fs::read_dir(root.path())
@@ -760,7 +759,7 @@ mod tests {
                     .starts_with(REMOVING)
             })
             .collect();
-        assert_eq!(aside.len(), 1);
+        assert_eq!(aside, [left]);
         // A new install goes ahead, and the next start removes what was left.
         replace_directory(staged(root.path(), info), &directory).unwrap();
         assert_eq!(installed(root.path(), Package::Cpu), Some(directory));
@@ -768,5 +767,50 @@ mod tests {
             .unwrap();
         sweep(root.path());
         assert!(!aside[0].exists());
+    }
+    /// Windows keeps a loaded runtime's files until PhotoSort quits: the
+    /// restart that takes is said for as long as they are there.
+    #[cfg(unix)]
+    #[test]
+    fn the_restart_reminder_stays_until_the_removed_files_are_gone() {
+        use std::os::unix::fs::PermissionsExt;
+        let Some(info) = info(Package::Cpu) else {
+            return;
+        };
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join(info.directory);
+        replace_directory(staged(root.path(), info), &directory).unwrap();
+        let locked = directory.join("lib");
+        std::fs::create_dir_all(&locked).unwrap();
+        std::fs::write(locked.join("onnxruntime.dll"), b"in use").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let mut worker = Worker::new(vec![root.path().into()], std::sync::Arc::new(|| {}));
+        let mut message_after = |work| {
+            worker.start(work).unwrap();
+            let until = std::time::Instant::now() + crate::test_support::worker_patience();
+            while worker.state().running {
+                assert!(std::time::Instant::now() < until);
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            worker.state().message
+        };
+        let reminder = "Restart PhotoSort to finish removing the AI runtime";
+        assert_eq!(message_after(Work::RemoveRuntime(Package::Cpu)), reminder);
+        assert_eq!(message_after(Work::Inspect), reminder);
+        // Other work says its own result, and the next check the reminder.
+        assert_eq!(
+            message_after(Work::All(Vec::new())),
+            "Downloaded and verified · 0 items"
+        );
+        assert_eq!(message_after(Work::Inspect), reminder);
+        let left = std::fs::read_dir(root.path())
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .find(|path| path.join("lib").is_dir())
+            .unwrap();
+        std::fs::set_permissions(left.join("lib"), std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(message_after(Work::Inspect), "");
+        assert!(!left.exists());
     }
 }
