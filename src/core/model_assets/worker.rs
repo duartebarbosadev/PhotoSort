@@ -31,6 +31,36 @@ impl Work {
             Work::Inspect | Work::InstallRuntime(_) | Work::RemoveRuntime(_) | Work::All(_) => None,
         }
     }
+    /// What an analysis would find missing or half changed meanwhile.
+    fn changes(&self) -> Changes {
+        match self {
+            Work::Inspect => Changes::default(),
+            Work::All(steps) => {
+                steps
+                    .iter()
+                    .map(Work::changes)
+                    .fold(Changes::default(), |mut all, step| {
+                        all.models.extend(step.models);
+                        all.runtime |= step.runtime;
+                        all
+                    })
+            }
+            // GPU support lands beside the runtime in use, which stays the one
+            // this process loaded; without any runtime, it brings the first.
+            Work::InstallRuntime(runtime::Package::Cuda) => Changes {
+                models: Vec::new(),
+                runtime: runtime_file().is_none(),
+            },
+            Work::InstallRuntime(runtime::Package::Cpu) | Work::RemoveRuntime(_) => Changes {
+                models: Vec::new(),
+                runtime: true,
+            },
+            Work::Import(..) | Work::Restore(_) | Work::Download(_) | Work::Remove(_) => Changes {
+                models: self.id().into_iter().collect(),
+                runtime: false,
+            },
+        }
+    }
     fn package(&self) -> Option<runtime::Package> {
         match self {
             Work::InstallRuntime(package) => Some(*package),
@@ -81,16 +111,33 @@ pub struct Progress {
     /// For Download all: which of its downloads this is, and of how many.
     pub step: Option<(usize, usize)>,
 }
+/// The models the running work brings, replaces or removes, and whether it
+/// does that to the runtime an analysis loads.
+#[derive(Clone, Default)]
+pub struct Changes {
+    pub models: Vec<Id>,
+    pub runtime: bool,
+}
 #[derive(Clone, Default)]
 pub struct State {
     pub snapshot: Option<Arc<Snapshot>>,
     pub progress: Option<Progress>,
     pub running: bool,
     pub mutating: bool,
+    pub changes: Changes,
     pub error: Option<String>,
     /// The last operation was cancelled before it changed anything.
     pub cancelled: bool,
     pub message: String,
+}
+impl State {
+    /// The running work changes something an analysis with these models
+    /// needs, so that analysis has to wait for it.
+    pub fn holds_back(&self, models: &[Id]) -> bool {
+        self.running
+            && !models.is_empty()
+            && (self.changes.runtime || models.iter().any(|id| self.changes.models.contains(id)))
+    }
 }
 /// How far Download all got before it stopped: "1 of 3 finished and stays
 /// installed", "2 of 3 finished and stay installed".
@@ -312,6 +359,7 @@ impl Worker {
             let mut state = self.state.lock().unwrap();
             state.running = true;
             state.mutating = !matches!(work, Work::Inspect);
+            state.changes = work.changes();
             state.error = None;
             state.cancelled = false;
             if matches!(work, Work::Remove(_)) {

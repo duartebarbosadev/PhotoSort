@@ -862,6 +862,10 @@ fn downloading() -> model_assets::State {
             total: 100,
             step: None,
         }),
+        changes: model_assets::Changes {
+            models: vec![model_assets::Id::Scene, model_assets::Id::Rotation],
+            runtime: false,
+        },
         message: "Downloading and verifying model…".into(),
         ..verified_setup()
     }
@@ -918,6 +922,49 @@ fn analyze_during_a_model_download_waits_for_it_and_then_starts() {
         assert!(footer_labels(&mut app, &verified_setup()).is_empty());
         app.cancel_analysis();
     }
+}
+/// NVIDIA GPU support is optional and takes minutes to download: with the
+/// step's models and a runtime installed, its analysis runs meanwhile.
+#[test]
+fn analysis_waits_only_for_a_download_it_needs() {
+    use model_assets::{Changes, Id};
+    let changing = |models: &[Id], runtime| model_assets::State {
+        changes: Changes {
+            models: models.to_vec(),
+            runtime,
+        },
+        ..downloading()
+    };
+    let gpu = changing(&[], false);
+    for (step, mode, needed, other) in [
+        (Step::Organize, GroupMode::Faces, Id::People, Id::Scene),
+        (Step::Organize, GroupMode::Visual, Id::Scene, Id::People),
+        (Step::EasyDelete, GroupMode::Date, Id::Scene, Id::Aesthetic),
+        (Step::Rotation, GroupMode::Date, Id::Rotation, Id::Scene),
+        (Step::PickBest, GroupMode::Date, Id::Aesthetic, Id::Rotation),
+        (Step::Cull, GroupMode::Date, Id::Landmarks, Id::Aesthetic),
+    ] {
+        let (_dir, mut app) = app();
+        (app.step, app.group_mode) = (step, mode);
+        for state in [&gpu, &changing(&[other], false)] {
+            assert!(!app.wait_for_model_work(state), "{step:?} {mode:?}");
+            assert!(!app.analysis_waits_for_models() && app.workflow_status().is_empty());
+        }
+        // Its own model, or the runtime it loads, it does wait for.
+        for state in [changing(&[other, needed], false), changing(&[], true)] {
+            app.model_wait = None;
+            assert!(app.wait_for_model_work(&state), "{step:?} {mode:?}");
+            assert!(app.analysis_waits_for_models());
+        }
+    }
+    // The download ends during an analysis: the analysis goes on, untouched.
+    let (_dir, mut app) = app();
+    app.step = Step::EasyDelete;
+    (app.analysis_run, app.delete_run) = (Some(7), Some(7));
+    app.follow_model_work(&gpu);
+    app.follow_model_work(&verified_setup());
+    assert_eq!((app.analysis_run, app.delete_run), (Some(7), Some(7)));
+    assert!(app.error.is_none() && !app.model_dialog);
 }
 #[test]
 fn a_failed_model_download_is_reported_and_its_waiting_analysis_does_not_start() {
