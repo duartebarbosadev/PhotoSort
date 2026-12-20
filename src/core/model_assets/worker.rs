@@ -147,6 +147,21 @@ pub(super) fn finished_text(finished: usize, count: usize) -> String {
         if finished == 1 { "stays" } else { "stay" }
     )
 }
+/// What only a restart finishes, each with the folder it is about: every
+/// later check says it again for as long as that folder is there.
+#[derive(Default)]
+struct Restart(Vec<(PathBuf, String)>);
+impl Restart {
+    fn needed(&mut self, folder: PathBuf, text: String) -> String {
+        self.0.push((folder, text.clone()));
+        text
+    }
+    /// The latest one still to come.
+    fn reminder(&mut self) -> Option<String> {
+        self.0.retain(|(folder, _)| folder.exists());
+        self.0.last().map(|(_, text)| text.clone())
+    }
+}
 struct Request {
     work: Work,
     cancelled: Arc<AtomicBool>,
@@ -196,13 +211,14 @@ impl Worker {
                 .name("photosort-model-setup".into())
                 .spawn(move || {
                     let mut inspector = Inspector::default();
+                    let mut restart = Restart::default();
                     while !stop.load(Ordering::Acquire) {
                         let Ok(request) = rx.recv_timeout(Duration::from_millis(100)) else { continue; };
                         let stopped = || stop.load(Ordering::Acquire);
                         let cancelled = || stopped() || request.cancelled.load(Ordering::Acquire);
                         let last = Mutex::new(Instant::now() - Duration::from_secs(1));
                         // One step: an operation, or one download of Download all.
-                        let perform = |inspector: &mut Inspector, work: Work, step: Option<(usize, usize)>| -> Result<Option<String>> {
+                        let mut perform = |inspector: &mut Inspector, work: Work, step: Option<(usize, usize)>| -> Result<Option<String>> {
                             let root = roots.first().context("No managed model directory")?;
                             let (id, package) = (work.id(), work.package());
                             let report = |bytes, total| {
@@ -239,10 +255,10 @@ impl Worker {
                                     None
                                 }
                                 Work::InstallRuntime(package) => {
-                                    runtime::install(root, package, &cancelled, &report)?;
+                                    let installed = runtime::install(root, package, &cancelled, &report)?;
                                     Some(match package {
                                         runtime::Package::Cpu => "ONNX Runtime installed".into(),
-                                        runtime::Package::Cuda => "NVIDIA GPU support installed · restart PhotoSort to use it".into(),
+                                        runtime::Package::Cuda => restart.needed(installed, "NVIDIA GPU support installed · restart PhotoSort to use it".into()),
                                     })
                                 }
                                 Work::RemoveRuntime(package) => {
@@ -253,7 +269,7 @@ impl Worker {
                                     // Still loaded: Windows deletes the files only once PhotoSort quits.
                                     Some(match runtime::remove(root, package)? {
                                         runtime::Discarded::Gone => format!("Removed {name}"),
-                                        runtime::Discarded::SetAside => format!("Restart PhotoSort to finish removing {name}"),
+                                        runtime::Discarded::SetAside(aside) => restart.needed(aside, format!("Restart PhotoSort to finish removing {name}")),
                                     })
                                 }
                                 Work::Download(id) => {
@@ -329,7 +345,13 @@ impl Worker {
                             Ok(snapshot) => {
                                 current.snapshot = Some(Arc::new(snapshot));
                                 current.error = None;
-                                current.message = completion;
+                                // What was just done says its own result; with none
+                                // to say, what still waits for a restart.
+                                current.message = if completion.is_empty() {
+                                    restart.reminder().unwrap_or_default()
+                                } else {
+                                    completion
+                                };
                             }
                             Err(_) if cancelled() && !done => {
                                 current.error = None;

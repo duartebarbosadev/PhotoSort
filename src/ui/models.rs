@@ -137,10 +137,10 @@ impl PhotoSortApp {
         }
         let Some(wait) = wait.filter(|_| !state.cancelled) else {
             if !self.model_dialog && self.model_recovery_status(state).is_none() {
-                self.set_status(if state.cancelled {
-                    state.message.clone()
-                } else {
+                self.set_status(if state.message.is_empty() {
                     "AI models updated".into()
+                } else {
+                    state.message.clone()
                 });
             }
             return;
