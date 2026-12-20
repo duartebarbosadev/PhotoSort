@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 mod worker;
-pub use worker::{Progress, State, Work, Worker};
+pub use worker::{Changes, Progress, State, Work, Worker};
 mod download;
 pub mod runtime;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
