@@ -97,8 +97,8 @@ impl PhotoSortApp {
             if ui.button("Clear filters").clicked() {
                 self.clear_browse_filters();
             }
-            ui.add(egui::Label::new(RichText::new(&reasons).color(colors().ink)).truncate())
-                .on_hover_text(reasons);
+            // Cut off, it shows its whole text on hover by itself.
+            ui.add(egui::Label::new(RichText::new(reasons).color(colors().ink)).truncate());
         });
     }
     fn browse_item(&self, id: MediaId) -> crate::core::browsing::Update {
