@@ -1,6 +1,7 @@
 // Own the application entry point without replacing winit's application delegate.
 // Winit supports an NSApplication subclass and keeps its own event dispatch.
 #import <AppKit/AppKit.h>
+#import <objc/runtime.h>
 #include <stdbool.h>
 
 typedef void (*PhotoSortQuitCallback)(void *);
@@ -52,6 +53,23 @@ void photosort_quit_remove(void *context) {
     intercept_quit = NO;
 }
 
+static BOOL content_never_moves_window(__unused id self, __unused SEL command) {
+    return NO;
+}
+
+// The window draws behind its title bar, and AppKit lets a drag there move the
+// window wherever the view underneath allows it, which winit's view does by
+// default. A drag on a slider in the bar then moved the window too. The app
+// moves the window itself, from the bar's empty space only.
+static void keep_controls_from_moving(NSWindow *window) {
+    NSView *content = window.contentView;
+    if (!content.mouseDownCanMoveWindow) return;
+    SEL selector = @selector(mouseDownCanMoveWindow);
+    Method inherited = class_getInstanceMethod([NSView class], selector);
+    class_addMethod(object_getClass(content), selector, (IMP)content_never_moves_window,
+                    method_getTypeEncoding(inherited));
+}
+
 // The close, minimise and zoom buttons sit inside the app's own top bar: the
 // window draws behind a transparent title bar, and the buttons are centred in
 // a bar `height` points tall, the first `inset` points from the left edge.
@@ -69,6 +87,7 @@ bool photosort_window_place_buttons(double height, double inset) {
             NSButton *zoom = [window standardWindowButton:NSWindowZoomButton];
             NSView *container = close.superview.superview;
             if (!close || !mini || !zoom || !container) continue;
+            keep_controls_from_moving(window);
             NSRect frame = container.frame;
             frame.size.height = height;
             frame.origin.y = NSHeight(window.frame) - height;
