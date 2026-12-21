@@ -329,8 +329,9 @@ impl PhotoSortApp {
             });
     }
     /// A photo tile, shared by grids and photo strips. With `captioned` it
-    /// carries a two-line caption (name and detail) under the image;
-    /// otherwise it is image-only. Its tooltip always gives the file's path.
+    /// carries its name under the image, and any stars or problems on it;
+    /// otherwise it is image-only. Its tooltip always gives the file's path
+    /// and any problems.
     pub(super) fn card(
         &mut self,
         ui: &mut egui::Ui,
@@ -423,14 +424,20 @@ impl PhotoSortApp {
                 colors().faint,
             );
         }
+        // Badges along the bottom share the bottom of the photo as drawn,
+        // which may be shorter than its place on the tile.
+        let bottom_left = egui::pos2(image_rect.left() + S1, drawn.bottom() - S1);
+        // Where those on the left end, so one on the right stops short.
+        let mut left_end = image_rect.left();
         if media.kind == MediaKind::Video && self.textures.contains_key(&(id, false)) {
-            badge(
+            left_end = badge(
                 &painter,
-                image_rect.left_bottom() + egui::vec2(S1, -S1),
+                bottom_left,
                 Align2::LEFT_BOTTOM,
                 icon::PLAY,
                 PHOTO_INK,
-            );
+            )
+            .right();
         }
         if d.rejected {
             // Edged in red, and darkened only when marked in another step:
@@ -452,13 +459,14 @@ impl PhotoSortApp {
         if let Some((_, best, size)) = self.similar_group(id)
             && best == id
         {
-            badge(
+            left_end = badge(
                 &painter,
-                image_rect.left_bottom() + egui::vec2(S1, -S1),
+                bottom_left,
                 Align2::LEFT_BOTTOM,
                 &format!("{} Best of {size}", icon::CROWN_SIMPLE),
                 PHOTO_SUGGEST,
-            );
+            )
+            .right();
         }
         let rating = self.selected_rating(id);
         if rating > 0 && !captioned {
@@ -470,6 +478,51 @@ impl PhotoSortApp {
                 PHOTO_GOLD,
             );
         }
+        let check = image_rect.right_bottom() - egui::vec2(S2 + 1.0, S2 + 1.0);
+        let problems = self
+            .analysis
+            .get(&id)
+            .filter(|a| !a.issues.is_empty())
+            .map(|a| a.issues.join(" · "));
+        if captioned && (rating > 0 || problems.is_some()) {
+            // On the photo's bottom right, clear of the check mark and of
+            // badges on the bottom left.
+            let mut corner = drawn.right_bottom() - egui::vec2(S1, S1);
+            let mut limit = image_rect.right() - S1;
+            if self.library_selection_mode() {
+                limit = check.x - CHECK_RADIUS - S1;
+                corner.x = corner.x.min(limit);
+            }
+            let left = left_end.max(drawn.left()) + S1;
+            let room = corner.x - left;
+            if rating > 0 {
+                let wide = |text: &str| {
+                    let text = painter.layout_no_wrap(text.to_owned(), medium(10.5), PHOTO_GOLD);
+                    text.size().x + BADGE_PADDING.x
+                };
+                // Stars that don't fit become a count. A photo too thin even
+                // for that has it reach past its right edge, never cut.
+                let mut stars = "★".repeat(rating as usize);
+                if wide(&stars) > room {
+                    stars = format!("{rating}★");
+                    corner.x = corner.x.max(left + wide(&stars)).min(limit);
+                }
+                badge(&painter, corner, Align2::RIGHT_BOTTOM, &stars, PHOTO_GOLD);
+            } else if let Some(problems) = &problems
+                && room >= 24.0
+            {
+                // Cut short with "…" to fit, or left out where not even a
+                // letter would; the tooltip has them whole.
+                fitted_badge(
+                    &painter,
+                    corner,
+                    Align2::RIGHT_BOTTOM,
+                    problems,
+                    PHOTO_RED,
+                    room,
+                );
+            }
+        }
         ring(
             ui,
             response.id,
@@ -478,52 +531,31 @@ impl PhotoSortApp {
             active,
             comparison || selected,
         );
-        let check = image_rect.right_bottom() - egui::vec2(S2 + 1.0, S2 + 1.0);
         if self.library_selection_mode()
             && shows_check(selected, hovered, active, self.selection.len())
         {
             check_mark(&painter, check, selected);
         }
         if captioned {
-            let name = self.shown_name(&media);
-            let left = rect.left() + S2;
             let text_rect = egui::Rect::from_min_max(
-                egui::pos2(left, image_rect.bottom()),
+                egui::pos2(rect.left() + S2, image_rect.bottom()),
                 egui::pos2(rect.right() - S2, rect.bottom()),
-            );
-            painter.with_clip_rect(text_rect).text(
-                egui::pos2(left, image_rect.bottom() + 11.0),
-                Align2::LEFT_CENTER,
-                name,
-                FontId::proportional(11.5),
-                colors().ink,
             );
             // Organize names each tile's folder in the board's section header;
             // the guided steps have review cards instead.
-            let (detail, color) = if rating > 0 {
-                ("★".repeat(rating as usize), colors().gold)
-            } else if let Some(a) = self.analysis.get(&id).filter(|a| !a.issues.is_empty()) {
-                (a.issues.join(" · "), colors().red)
-            } else {
-                (
-                    format!("{:.1} MB", media.fingerprint.bytes as f64 / 1048576.0),
-                    colors().muted,
-                )
-            };
             painter.with_clip_rect(text_rect).text(
-                egui::pos2(left, image_rect.bottom() + 25.0),
+                text_rect.left_center(),
                 Align2::LEFT_CENTER,
-                detail,
-                FontId::proportional(10.5),
-                color,
+                self.shown_name(&media),
+                FontId::proportional(11.5),
+                colors().ink,
             );
         }
-        self.library_response(
-            ui,
-            response.on_hover_text(crate::core::text::shown(&media.path)),
-            id,
-            Some(check),
-        );
+        let mut tip = crate::core::text::shown(&media.path).to_string();
+        if let Some(problems) = problems {
+            tip = format!("{tip}\n{problems}");
+        }
+        self.library_response(ui, response.on_hover_text(tip), id, Some(check));
     }
     /// One row of Review's compact strip: a small thumbnail with the name
     /// and one line of facts beside it. Clicks, drags and the context menu
@@ -784,16 +816,41 @@ impl PhotoSortApp {
     }
 }
 
-/// Caption height under grid tiles.
-pub(super) const CAPTION: f32 = 34.0;
+/// Height of the name under grid tiles.
+pub(super) const CAPTION: f32 = 22.0;
+
+/// The space a [`badge`] adds around its text, both sides together.
+const BADGE_PADDING: Vec2 = egui::vec2(12.0, 4.0);
 
 /// A small pill on top of an image: dark translucent fill, coloured text.
-fn badge(painter: &egui::Painter, anchor: egui::Pos2, align: Align2, text: &str, color: Color32) {
-    let galley = painter.layout_no_wrap(text.to_owned(), medium(10.5), color);
-    let size = galley.size() + egui::vec2(12.0, 4.0);
+/// Returns where it was drawn.
+fn badge(
+    painter: &egui::Painter,
+    anchor: egui::Pos2,
+    align: Align2,
+    text: &str,
+    color: Color32,
+) -> egui::Rect {
+    fitted_badge(painter, anchor, align, text, color, f32::INFINITY)
+}
+
+/// A [`badge`] at most `width` wide, its text cut short with "…" to fit.
+fn fitted_badge(
+    painter: &egui::Painter,
+    anchor: egui::Pos2,
+    align: Align2,
+    text: &str,
+    color: Color32,
+    width: f32,
+) -> egui::Rect {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), medium(10.5), color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width - BADGE_PADDING.x);
+    let galley = painter.layout_job(job);
+    let size = galley.size() + BADGE_PADDING;
     let rect = align.anchor_size(anchor, size);
     painter.rect_filled(rect, size.y / 2.0, PHOTO_BACKING);
-    painter.galley(rect.min + egui::vec2(6.0, 2.0), galley, color);
+    painter.galley(rect.min + BADGE_PADDING / 2.0, galley, color);
+    rect
 }
 
 /// How bright a photo marked for Trash in another step is drawn in grids
@@ -956,6 +1013,127 @@ mod tests {
                 "selected {selected}, hovered {hovered}, active {active}, {count} selected"
             );
         }
+    }
+    /// Draws one tile holding a photo of `photo` pixels, and gives its texts
+    /// as drawn (a cut one ends in "…") and where, with a pill's padding
+    /// around those on the photo; and the tile.
+    fn tile_texts(
+        app: &mut PhotoSortApp,
+        ctx: &egui::Context,
+        name: &str,
+        width: f32,
+        photo: [usize; 2],
+    ) -> (Vec<(String, egui::Rect)>, egui::Rect) {
+        let id = MediaId(1);
+        app.media = vec![Media {
+            id,
+            path: PathBuf::from("/photos").join(name),
+            kind: MediaKind::Photo,
+            fingerprint: Fingerprint {
+                bytes: 24 * 1048576,
+                ..Default::default()
+            },
+        }];
+        app.index.insert(id, 0);
+        let pixels = egui::ColorImage::filled(photo, Color32::WHITE);
+        app.textures.insert(
+            (id, false),
+            Texture {
+                handle: ctx.load_texture("photo", pixels, egui::TextureOptions::LINEAR),
+                bytes: 0,
+                used: 0,
+            },
+        );
+        let mut tile = egui::Rect::NOTHING;
+        let output = ctx.run_test(Default::default(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                let size = egui::vec2(width, width * 0.75 + CAPTION);
+                tile = egui::Rect::from_min_size(ui.cursor().min, size);
+                app.card(ui, 0, size.x, size.y, true);
+            });
+        });
+        let texts = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => {
+                    let rows = text.galley.rows.iter();
+                    let drawn = rows.flat_map(|row| row.row.glyphs.iter().map(|glyph| glyph.chr));
+                    let rect = egui::Rect::from_min_size(text.pos, text.galley.size());
+                    let pill = rect.top() < tile.bottom() - CAPTION;
+                    let around = if pill {
+                        BADGE_PADDING / 2.0
+                    } else {
+                        Vec2::ZERO
+                    };
+                    Some((drawn.collect(), rect.expand2(around)))
+                }
+                _ => None,
+            })
+            .collect();
+        (texts, tile)
+    }
+    #[test]
+    fn a_tile_shows_only_its_name_below_with_stars_and_problems_on_the_photo() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app =
+            PhotoSortApp::with_runtime(Runtime::with_cache(|| {}, temp.path().join("cache")), None);
+        app.step = Step::Cull;
+        app.review = false;
+        let id = MediaId(1);
+        let ctx = egui::Context::default();
+        theme_install(&ctx);
+        let names = |shown: &[(String, egui::Rect)]| -> Vec<String> {
+            shown.iter().map(|(text, _)| text.clone()).collect()
+        };
+        // Only the name, however much room there is.
+        let short = "GAB08541.ARW";
+        let (shown, _) = tile_texts(&mut app, &ctx, short, 400.0, [40, 30]);
+        assert_eq!(names(&shown), [short]);
+        // Stars sit on the photo's bottom right, clear of the check mark,
+        // and in the same place whether the name is short or long.
+        app.decisions.entry(id).or_default().rating = Some(4);
+        let long = "20230428_034640_IMG_4658.JPG";
+        let (beside_short, _) = tile_texts(&mut app, &ctx, short, 200.0, [40, 30]);
+        let (shown, tile) = tile_texts(&mut app, &ctx, long, 200.0, [40, 30]);
+        assert_eq!(names(&shown), ["★★★★", long]);
+        assert_eq!(beside_short[0], shown[0]);
+        let photo_bottom = tile.bottom() - CAPTION;
+        let check_left = tile.right() - 6.0 - 2.0 * CHECK_RADIUS;
+        assert!(shown[0].1.bottom() < photo_bottom && shown[0].1.right() < check_left);
+        assert!(shown[0].1.center().x > tile.center().x);
+        // A thin photo has a count, whole, even one thinner than the count.
+        for photo in [[20, 40], [6, 40]] {
+            let (shown, tile) = tile_texts(&mut app, &ctx, long, 120.0, photo);
+            assert_eq!(names(&shown), ["4★", long]);
+            assert!(shown[0].1.right() < tile.right() - 6.0 - 2.0 * CHECK_RADIUS);
+        }
+        // Problems are cut short with "…" where the photo is too narrow.
+        app.decisions.clear();
+        let issues = vec!["Motion blurred".into()];
+        let analysis = crate::core::analysis::Analysis {
+            issues,
+            ..Default::default()
+        };
+        app.analysis.insert(id, analysis);
+        let (shown, _) = tile_texts(&mut app, &ctx, long, 200.0, [40, 30]);
+        assert_eq!(names(&shown), ["Motion blurred", long]);
+        let (shown, _) = tile_texts(&mut app, &ctx, long, 120.0, [20, 30]);
+        assert!(shown[0].0.starts_with("Mot") && shown[0].0.ends_with('…'));
+        // On a photo wider than its place, "Best of" and the stars share a
+        // line at the photo's own bottom, apart from each other.
+        app.decisions.entry(id).or_default().rating = Some(5);
+        app.cull_groups = Arc::new(HashMap::from([(id, 1)]));
+        app.group_best = HashMap::from([(1, (id, 3))]);
+        let (shown, tile) = tile_texts(&mut app, &ctx, long, 200.0, [80, 30]);
+        let (best, stars) = (&shown[0], &shown[1]);
+        assert!(
+            best.0.ends_with("Best of 3") && stars.0 == "★★★★★",
+            "{shown:?}"
+        );
+        assert!((best.1.bottom() - stars.1.bottom()).abs() < 1.0);
+        assert!(best.1.right() < stars.1.left());
+        assert!(stars.1.bottom() < tile.bottom() - CAPTION - 20.0);
     }
     #[test]
     fn staged_rotation_updates_every_thumbnail_layout_without_new_image_work() {

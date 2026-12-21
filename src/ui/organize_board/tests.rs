@@ -3419,7 +3419,7 @@ fn a_reshaped_photo_glides_its_row_into_place_and_no_tile_vanishes() {
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    egui::vec2(1100.0, 520.0),
+                    egui::vec2(1100.0, 490.0),
                 )),
                 time: Some(time),
                 ..Default::default()
