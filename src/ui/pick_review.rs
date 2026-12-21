@@ -658,7 +658,13 @@ impl PhotoSortApp {
             self.preview_width(Step::PickBest),
         );
         let groups = self.pick_review.clusters().len();
-        let current = self.pick_group();
+        // The selected group, and its photo to keep in view where the group
+        // is taller than the grid.
+        let current = self.pick_group().map(|group| {
+            let order = self.pick_order(&self.pick_review.clusters()[group]);
+            let side = order.iter().position(|id| Some(*id) == self.pick_current);
+            (group, side.unwrap_or(0))
+        });
         let stamp = self.grids.pick.stamp;
         let clicked = ui
             .scope_builder(
@@ -1131,8 +1137,8 @@ impl PhotoSortApp {
         let enabled = self.pick_enabled();
         let undecided = self.pick_undecided(group);
         let order = self.pick_order(cluster);
-        // Every photo of the group, best first: a burst of many makes a
-        // wide card, which its row shrinks to fit.
+        // Every photo of the group, best first: a burst of many goes on over
+        // more lines of its card.
         let shown = order;
         let facts = self.pick_facts(cluster, &shown);
         let photos = shown
@@ -2096,5 +2102,79 @@ mod tests {
             assert!(app.analysis_run.is_none());
             assert!(app.step == Step::Cull || app.close_authorized);
         }
+    }
+    #[test]
+    fn a_group_taller_than_the_grid_keeps_the_photo_shown_in_view() {
+        use egui_kittest::{Harness, kittest::Queryable};
+        let mut app = PhotoSortApp::with_runtime(Runtime::new(|| {}), None);
+        app.media = (1..=42).map(photo).collect();
+        app.index = app
+            .media
+            .iter()
+            .enumerate()
+            .map(|(i, m)| (m.id, i))
+            .collect();
+        let group = |number, ids: std::ops::RangeInclusive<u64>| {
+            Cluster::new(
+                number,
+                ids.clone().map(MediaId).collect(),
+                ids.map(|n| (MediaId(n), 100.0 - n as f64)).collect(),
+            )
+        };
+        app.pick_review
+            .replace(vec![group(1, 1..=40), group(2, 41..=42)]);
+        app.view_data_ready.insert(Step::PickBest);
+        app.set_step(Step::PickBest);
+        app.refilter();
+        app.preferences.photo_size = 250.0;
+        app.navigate_pick(1);
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1200.0, 900.0))
+            .with_accessibility_check(false)
+            .with_context_setup(theme_install)
+            .build_ui_state(
+                |ui, app: &mut PhotoSortApp| {
+                    egui::CentralPanel::default().show(ui, |ui| app.library(ui));
+                },
+                app,
+            );
+        harness.run_steps(3);
+        let place = |harness: &Harness<'_, PhotoSortApp>, n: usize| {
+            harness
+                .query_by_label(&format!("Photo {n}: /{n}.jpg · "))
+                .map(|photo| photo.rect())
+        };
+        // Only the lines in view are drawn.
+        assert!(place(&harness, 1).is_some() && place(&harness, 30).is_none());
+        // One photo at a time in the panel: the grid goes along with it.
+        harness.state_mut().toggle_panel_focus();
+        for _ in 1..30 {
+            harness.state_mut().flip_focus(1);
+            harness.run_steps(2);
+        }
+        let before = place(&harness, 30).expect("the photo shown is in view");
+        assert!(before.top() > 0.0 && before.bottom() < 900.0, "{before:?}");
+        assert!(place(&harness, 1).is_none());
+        // Another photo size lays its card out again around it.
+        harness.state_mut().preferences.photo_size = 120.0;
+        harness.run_steps(3);
+        let after = place(&harness, 30).expect("still in view");
+        assert!((after.top() - before.top()).abs() < 1.0, "{after:?}");
+        // The next group comes into view whole.
+        harness.state_mut().toggle_panel_focus();
+        harness.state_mut().navigate_pick(1);
+        harness.run_steps(3);
+        assert!(harness.query_by_label("/41.jpg and /42.jpg").is_some());
+        // Back to the tall group with the preview closed and its end above
+        // the one after it: the preview opens on its first photo, and the
+        // grid, narrower now, goes to that photo too.
+        harness.state_mut().pick_panel = false;
+        harness.state_mut().preferences.photo_size = 250.0;
+        harness.run_steps(3);
+        assert!(place(&harness, 40).is_some() && place(&harness, 1).is_none());
+        harness.state_mut().navigate_pick(-1);
+        harness.run_steps(3);
+        let first = place(&harness, 1).expect("the photo shown is in view");
+        assert!(first.top() > 0.0 && first.bottom() < 900.0, "{first:?}");
     }
 }

@@ -441,7 +441,9 @@ impl PhotoSortApp {
         .filter(|(_, n)| *n > 0)
         .collect();
         let lengths: Vec<usize> = sections.iter().map(|(_, n)| *n).collect();
-        let current = self.active.and_then(|id| shown.places.get(&id).copied());
+        let current = self
+            .active
+            .and_then(|id| Some((*shown.places.get(&id)?, 0)));
         let stamp = self.grids.rotation.stamp;
         let clicked = ui
             .scope_builder(
