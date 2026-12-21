@@ -19,9 +19,11 @@ ART = ROOT/'scripts/dmg'
 VOLUME = 'PhotoSort'
 BACKGROUND = '.background/background.tiff'
 # Window content size, and each icon's center, in points. The picture matches these.
-WINDOW = (660, 400)
-ICONS = {'PhotoSort.app': (170, 205), 'Applications': (490, 205)}
-ICON_SIZE = 128
+# On a Mac that prefers tabs, the dmg opens with Finder's sidebar, which takes about 160
+# points of the width; the empty sides keep both icons in view there too.
+WINDOW = (760, 400)
+ICONS = {'PhotoSort.app': (255, 205), 'Applications': (505, 205)}
+ICON_SIZE = 120
 # Finder's saved window size includes the title bar.
 TITLE_BAR = 28
 # Seconds from the classic Mac epoch (1904) to the Unix one (1970).
