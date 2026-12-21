@@ -9,17 +9,17 @@ Summarize the changes here before publishing.
 
 ### Mac
 
-**${asset}** needs macOS ${minimum_macos} or later on an Apple Silicon Mac. Unzip it and
-move **PhotoSort.app** to Applications. The app includes ONNX Runtime ${onnxruntime} and
-all AI models, so nothing is downloaded on first use.
+**${asset}** needs macOS ${minimum_macos} or later on an Apple Silicon Mac. Open it, then
+drag **PhotoSort** onto the **Applications** folder in the window that shows up. The app
+includes ONNX Runtime ${onnxruntime} and all AI models, so nothing is downloaded on first use.
 
 <!-- notarized -->
 The app is signed with a Developer ID and notarized by Apple.
 <!-- /notarized -->
 <!-- not-notarized -->
 This build is not notarized by Apple, so macOS blocks it the first time you open it. Open
-it once, then choose **System Settings → Privacy & Security → Open Anyway**. Alternatively,
-remove the download quarantine in Terminal:
+it once, then choose **System Settings → Privacy & Security → Open Anyway**. Or run this in
+Terminal once:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/PhotoSort.app
@@ -53,7 +53,7 @@ PhotoSort 3 is a native rewrite; the Python app ends at
 - PhotoSort 2.x announces this release on every platform, but this version is published
   for Apple Silicon Macs and 64-bit Windows only. On Linux and Intel Macs, keep using 2.1.0.
 - PhotoSort 2.x's update prompt opens this page and does not install anything. Download
-  the `.zip` above.
+  the file for your computer above.
 
 ## Licenses
 

@@ -74,9 +74,9 @@ unpacked zip, with the installed GStreamer moved away.
 
 | Asset | Contents |
 | --- | --- |
-| `PhotoSort-<version>-macos-arm64.zip` | The app bundle |
+| `PhotoSort-<version>-macos-arm64.dmg` | The app bundle and an Applications shortcut, laid out by [scripts/make_dmg.py](../scripts/make_dmg.py) |
 | `PhotoSort-<version>-windows-x64.zip` | A `PhotoSort` folder: `photosort.exe`, the Visual C++ and OpenMP DLLs, `resources\` and `gstreamer\` |
-| `PhotoSort-<version>-SHA256SUMS.txt` | Checksums of both zips |
+| `PhotoSort-<version>-SHA256SUMS.txt` | Checksums of the dmg and the zip |
 
 [scripts/package_windows.py](../scripts/package_windows.py) copies only the GStreamer plugins
 in its `PLUGINS` list. To play a new format, add its plugin there. It copies every library
@@ -87,8 +87,9 @@ app's update dialog shows them as plain text, so keep them readable without Mark
 
 **Test build.** Leave the version empty, or run `gh workflow run release.yml --ref <branch>`.
 The workflow builds and checks everything, including signing when the secrets are set. It
-keeps the zips as the `photosort-macos-arm64` and `photosort-windows-x64` artifacts and the
-checksums and notes as `release`, for 14 days. It creates no commit, tag or release.
+keeps the dmg and the zip as the `photosort-macos-arm64` and `photosort-windows-x64`
+artifacts and the checksums and notes as `release`, for 14 days. It creates no commit, tag
+or release.
 
 ## Converted models
 
@@ -131,9 +132,9 @@ set these repository secrets in **Settings → Secrets and variables → Actions
 | `APPLE_APP_PASSWORD` | An app-specific password for that Apple Account |
 
 The two certificate secrets sign with Developer ID, a secure timestamp and the hardened
-runtime. All five also notarize the zip with `notarytool` and staple the ticket to the app.
-A partial set of either group stops the workflow. The certificate lives in a temporary
-keychain that is deleted at the end of the job.
+runtime. All five also notarize both the app and the dmg with `notarytool` and staple a
+ticket to each. A partial set of either group stops the workflow. The certificate lives in a
+temporary keychain that is deleted at the end of the job.
 
 The hardened runtime only loads code signed by the same team. A Developer ID build uses its
 bundled ONNX Runtime, and refuses `ORT_DYLIB_PATH` or a Homebrew copy.

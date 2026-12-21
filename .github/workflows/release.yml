@@ -1,6 +1,6 @@
 name: Release
 # Run it from the Actions tab with a version (for example 3.0.1): it sets that version in
-# Cargo.toml and Cargo.lock, commits and tags it on main, builds the macOS app and the
+# Cargo.toml and Cargo.lock, commits and tags it on main, builds the macOS dmg and the
 # Windows zip and creates a draft GitHub release for review. Leave the version empty for a
 # test build, which keeps both as workflow artifacts and creates no commit, tag or release.
 # Pushing a v* tag by hand still works; the tag must then match Cargo.toml.
@@ -94,7 +94,8 @@ jobs:
     # for, so this image sets the app's minimum macOS (the packager records it in
     # Info.plist and the release notes repeat it). Change it deliberately.
     runs-on: macos-15
-    timeout-minutes: 120
+    # An hour for the build, plus up to an hour for each of the two notarizations.
+    timeout-minutes: 180
     permissions:
       contents: read
     env:
@@ -132,7 +133,7 @@ jobs:
           fi
           {
             echo "VERSION=$version"
-            echo "ASSET=PhotoSort-$version-macos-arm64.zip"
+            echo "ASSET=PhotoSort-$version-macos-arm64.dmg"
           } >> "$GITHUB_ENV"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Choose signing
@@ -265,33 +266,34 @@ jobs:
           sys.exit(f"Loaded from outside the bundle: {outside}" if outside else None)
           EOF
           echo "minimum-macos=$(plutil -extract LSMinimumSystemVersion raw "$plist")" >> "$GITHUB_OUTPUT"
-      - name: Zip the app
-        run: |
-          mkdir dist
-          ditto -c -k --keepParent target/PhotoSort.app "dist/$ASSET"
-      - name: Notarize and staple
+      - name: Notarize and staple the app
+        # Before it goes in the dmg, so it opens offline once copied out.
         if: steps.signing.outputs.mode == 'notarized'
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
-          credentials=(--apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD")
-          result="$RUNNER_TEMP/notarization.json"
-          xcrun notarytool submit "dist/$ASSET" "${credentials[@]}" --wait --timeout 1h --output-format json > "$result" || true
-          cat "$result"
-          status="$(plutil -extract status raw "$result")"
-          if [[ "$status" != Accepted ]]; then
-            xcrun notarytool log "$(plutil -extract id raw "$result")" "${credentials[@]}" || true
-            echo "::error::Notarization finished with status $status"
-            exit 1
-          fi
+          ditto -c -k --keepParent target/PhotoSort.app "$RUNNER_TEMP/PhotoSort.zip"
+          bash scripts/notarize.sh "$RUNNER_TEMP/PhotoSort.zip"
           xcrun stapler staple target/PhotoSort.app
           xcrun stapler validate target/PhotoSort.app
           spctl --assess --type execute --verbose=4 target/PhotoSort.app
-          # Ship the stapled app, so first launch works offline.
-          rm "dist/$ASSET"
-          ditto -c -k --keepParent target/PhotoSort.app "dist/$ASSET"
+      - name: Make the dmg
+        env:
+          SIGN_IDENTITY: ${{ steps.certificate.outputs.identity || '-' }}
+        run: python3 -B scripts/make_dmg.py target/PhotoSort.app "dist/$ASSET" --sign-identity "$SIGN_IDENTITY"
+      - name: Notarize and staple the dmg
+        if: steps.signing.outputs.mode == 'notarized'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          bash scripts/notarize.sh "dist/$ASSET"
+          xcrun stapler staple "dist/$ASSET"
+          xcrun stapler validate "dist/$ASSET"
+          spctl --assess --type open --context context:primary-signature --verbose=4 "dist/$ASSET"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: photosort-macos-arm64
@@ -489,7 +491,7 @@ jobs:
             echo "::error::The macOS build is $VERSION but the Windows build is $WINDOWS_VERSION"
             exit 1
           fi
-          mac="PhotoSort-$VERSION-macos-arm64.zip"
+          mac="PhotoSort-$VERSION-macos-arm64.dmg"
           windows="PhotoSort-$VERSION-windows-x64.zip"
           checksums="PhotoSort-$VERSION-SHA256SUMS.txt"
           mkdir release
@@ -508,7 +510,7 @@ jobs:
           # The app's update dialog shows notes as plain text, comments included.
           text = re.sub(r"<!--.*?-->\n?", "", text, flags=re.S)
           version = os.environ["VERSION"]
-          values = dict(version=version, asset=f"PhotoSort-{version}-macos-arm64.zip",
+          values = dict(version=version, asset=f"PhotoSort-{version}-macos-arm64.dmg",
                         windows_asset=f"PhotoSort-{version}-windows-x64.zip",
                         checksums=os.path.basename(checksums), sha256=open(checksums).read().strip(),
                         minimum_macos=os.environ["MINIMUM_MACOS"], onnxruntime=os.environ["ORT_VERSION"],
@@ -553,5 +555,5 @@ jobs:
           fi
           gh release create "$TAG" --draft --verify-tag --title "PhotoSort $VERSION" \
             --notes-file dist/release-notes.md \
-            "dist/PhotoSort-$VERSION-macos-arm64.zip" "dist/PhotoSort-$VERSION-windows-x64.zip" \
+            "dist/PhotoSort-$VERSION-macos-arm64.dmg" "dist/PhotoSort-$VERSION-windows-x64.zip" \
             "dist/PhotoSort-$VERSION-SHA256SUMS.txt"

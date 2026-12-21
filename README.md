@@ -30,9 +30,9 @@ at the [`python-final`](https://github.com/duartebarbosadev/PhotoSort/tree/pytho
 
 1. Download PhotoSort from the
    [latest release](https://github.com/duartebarbosadev/PhotoSort/releases/latest):
-   `PhotoSort-<version>-macos-arm64.zip` for an Apple Silicon Mac, or
+   `PhotoSort-<version>-macos-arm64.dmg` for an Apple Silicon Mac, or
    `PhotoSort-<version>-windows-x64.zip` for Windows.
-2. **Mac:** unzip it and drag PhotoSort to Applications. The app is not notarized by Apple,
+2. **Mac:** open it and drag PhotoSort to Applications. The app is not notarized by Apple,
    so macOS blocks it the first time you open it. Open it once, then choose
    **System Settings → Privacy & Security → Open Anyway**. **Windows:** unzip it anywhere
    and run `photosort.exe` in the `PhotoSort` folder. The app is not signed, so if Windows
