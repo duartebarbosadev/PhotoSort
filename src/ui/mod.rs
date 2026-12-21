@@ -2,6 +2,8 @@ mod brand;
 #[cfg(test)]
 mod test_frame;
 mod theme;
+#[cfg(target_os = "windows")]
+mod windows_theme;
 mod workspace;
 pub use workspace::PhotoSortApp;
 

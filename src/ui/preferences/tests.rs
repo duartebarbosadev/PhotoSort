@@ -915,5 +915,29 @@ fn the_theme_setting_switches_the_whole_app_and_system_follows_the_computer() {
         assert_eq!(colors().bg.r() > 128, light, "{theme:?} on {system:?}");
         assert_eq!(!ctx.global_style().visuals.dark_mode, light, "{theme:?}");
     }
+    // Windows: winit still reports the old setting after a change, and the
+    // app switches anyway, both ways. A fixed choice stays as it is.
+    use eframe::App as _;
+    for (theme, setting, light) in [
+        (Theme::System, egui::Theme::Light, true),
+        (Theme::System, egui::Theme::Dark, false),
+        (Theme::Dark, egui::Theme::Light, false),
+        (Theme::System, egui::Theme::Light, true),
+    ] {
+        app.preferences.theme = theme;
+        *app.windows_theme.lock().unwrap() = Some(setting);
+        for _ in 0..2 {
+            let mut input = egui::RawInput {
+                system_theme: Some(match setting {
+                    egui::Theme::Light => egui::Theme::Dark,
+                    egui::Theme::Dark => egui::Theme::Light,
+                }),
+                ..Default::default()
+            };
+            app.raw_input_hook(&ctx, &mut input);
+            let _ = ctx.run_test(input, |ui| app.update_workspace(ui, false));
+        }
+        assert_eq!(colors().bg.r() > 128, light, "{theme:?}, {setting:?}");
+    }
     app.runtime.shutdown();
 }

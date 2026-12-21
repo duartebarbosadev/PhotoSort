@@ -334,6 +334,9 @@ pub struct PhotoSortApp {
     /// bar, and PhotoSort draws its buttons and resize edges. Off in unit
     /// tests, which keep the bar as other systems show it.
     window_frame: bool,
+    /// Windows: the computer's theme, read by PhotoSort itself because winit
+    /// can be one change behind. None leaves it to winit, as on other systems.
+    windows_theme: Arc<std::sync::Mutex<Option<egui::Theme>>>,
     companions: bool,
     group_mode: GroupMode,
     pending_location_layout: Option<crate::core::geography::Layout>,
@@ -543,6 +546,10 @@ impl PhotoSortApp {
         let mut app = Self::with_runtime(runtime, None);
         // The app and the screenshot gallery; see `main`.
         app.window_frame = cfg!(windows);
+        #[cfg(target_os = "windows")]
+        {
+            app.windows_theme = super::windows_theme::watch(&cc.egui_ctx);
+        }
         app.load_preferences(crate::core::preferences::Preferences::path());
         app.crash_notice = crate::core::crash::unseen_report(&crate::core::crash::directory())
             .map(|path| (path, true));
@@ -712,6 +719,7 @@ impl PhotoSortApp {
             window_buttons: false,
             gallery_buttons: false,
             window_frame: false,
+            windows_theme: Default::default(),
             companions: true,
             group_mode: GroupMode::Current,
             pending_location_layout: None,
@@ -2973,6 +2981,12 @@ fn window_hidden(ctx: &egui::Context) -> bool {
 }
 
 impl eframe::App for PhotoSortApp {
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
+        // Every frame: eframe brings winit's answer again each time.
+        if let Some(theme) = *self.windows_theme.lock().unwrap() {
+            input.system_theme = Some(theme);
+        }
+    }
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let hidden = window_hidden(ctx);
         if hidden != self.hidden {
