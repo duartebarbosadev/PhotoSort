@@ -97,6 +97,21 @@ impl Thresholds {
         }
     }
 }
+/// The problems [`Analysis::reclassify`] can find.
+const VERY_DARK: &str = "Very dark";
+const POSSIBLY_SOFT: &str = "Possibly soft";
+const MOTION_BLURRED: &str = "Motion blurred";
+const OVEREXPOSED: &str = "Overexposed";
+/// One word for a problem, for where its whole label doesn't fit.
+pub fn short_issue(issue: &str) -> &str {
+    match issue {
+        VERY_DARK => "Dark",
+        POSSIBLY_SOFT => "Soft",
+        MOTION_BLURRED => "Blurred",
+        OVEREXPOSED => "Bright",
+        _ => issue,
+    }
+}
 impl Analysis {
     /// Classify cached measurements. No pixels, metadata, models or IO are needed.
     pub fn reclassify(&mut self, thresholds: Thresholds) {
@@ -104,16 +119,16 @@ impl Analysis {
         // Check darkness before blur so night photos are not reported as blurry.
         if self.brightness < thresholds.dark {
             if self.black_fraction >= 0.98 {
-                self.issues.push("Very dark".into());
+                self.issues.push(VERY_DARK.into());
             }
         } else if self.sharpness < thresholds.blur
             && self.edge_steepness.is_none_or(|e| e < SOFT_EDGES)
         {
-            self.issues.push("Possibly soft".into());
+            self.issues.push(POSSIBLY_SOFT.into());
         } else if self.shake.is_some_and(|s| s.shaken(thresholds.blur)) {
-            self.issues.push("Motion blurred".into());
+            self.issues.push(MOTION_BLURRED.into());
         } else if self.brightness > thresholds.bright {
-            self.issues.push("Overexposed".into());
+            self.issues.push(OVEREXPOSED.into());
         }
     }
 }

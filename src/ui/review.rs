@@ -1,4 +1,4 @@
-use super::library::LineKind;
+use super::library::{LineKind, TileLook};
 use super::*;
 
 impl PhotoSortApp {
@@ -697,7 +697,7 @@ impl PhotoSortApp {
                 .max_rect(rect),
             |ui| {
                 ui.set_clip_rect(ui.clip_rect().intersect(rect));
-                self.card(ui, index, image.x, image.y, false);
+                self.card(ui, index, image.x, image.y, TileLook::Strip);
             },
         );
         if self.strip_names() {

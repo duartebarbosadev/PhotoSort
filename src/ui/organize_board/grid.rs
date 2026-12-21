@@ -391,7 +391,14 @@ impl PhotoSortApp {
                 if dim {
                     ui.multiply_opacity(0.45);
                 }
-                self.card_settling(ui, media, rect.width(), rect.height(), true, Some(settled))
+                self.card_settling(
+                    ui,
+                    media,
+                    rect.width(),
+                    rect.height(),
+                    library::TileLook::Named,
+                    Some(settled),
+                )
             },
         );
     }
