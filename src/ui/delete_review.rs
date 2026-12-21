@@ -546,9 +546,13 @@ impl PhotoSortApp {
             self.delete_panel && self.delete_current.is_some(),
             self.preview_width(Step::EasyDelete),
         );
-        let current = self
-            .delete_current
-            .and_then(|id| shown.places.get(&id).copied());
+        // The selected card, and its photo to keep in view where the card is
+        // taller than the grid.
+        let current = self.delete_current.and_then(|id| {
+            let photos = self.delete_review.entry(id)?.candidates();
+            let side = photos.iter().position(|id| Some(*id) == self.active);
+            Some((*shown.places.get(&id)?, side.unwrap_or(0)))
+        });
         let stamp = self.grids.delete.stamp;
         let subjects = &shown.subjects;
         let clicked = ui

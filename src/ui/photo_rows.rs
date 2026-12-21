@@ -126,6 +126,82 @@ fn fill_height(tiles: &[Tile], width: f32, gap: f32) -> f32 {
     }
 }
 
+/// Photos that go on over more than one line, all as tall as each other.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Wrapped {
+    pub height: f32,
+    /// The widest line.
+    pub width: f32,
+    /// The first photo of each line after the first.
+    pub breaks: Vec<usize>,
+}
+
+/// Lays photos out over more lines, `gap` apart and at most `width` wide,
+/// when one line of them would shrink them further below `target` than a row
+/// of the grid ever does. They are as close to the target height as fills
+/// the lines, and grow past it no more than a row does. `None` when one line
+/// is enough, as it always is for up to four photos: they still show well
+/// side by side in the narrowest grid, and one line is best to compare them.
+pub(super) fn wrap(aspects: &[f32], width: f32, target: f32, gap: f32) -> Option<Wrapped> {
+    let one_line = (width - gap * aspects.len().saturating_sub(1) as f32)
+        / aspects.iter().sum::<f32>().max(f32::EPSILON);
+    if aspects.len() < 5 || one_line * STRETCH >= target {
+        return None;
+    }
+    let width = width.max(1.0);
+    // Each line takes photos while they fit: the widest line, and where the
+    // lines after the first start.
+    let lines = |height: f32| {
+        let (mut breaks, mut widest, mut right) = (Vec::new(), 0.0_f32, 0.0);
+        for (photo, aspect) in aspects.iter().enumerate() {
+            let w = aspect * height;
+            if photo > 0 && right + gap + w > width {
+                breaks.push(photo);
+                right = w;
+            } else {
+                right += if photo > 0 { gap + w } else { w };
+            }
+            widest = widest.max(right);
+        }
+        (breaks, widest)
+    };
+    // The tallest the photos get from `low`, where they take no more than
+    // `most` breaks, to `high`: shorter photos never take more lines.
+    let tallest = |most: usize, mut low: f32, mut high: f32| {
+        if lines(high).0.len() <= most {
+            return high;
+        }
+        for _ in 0..20 {
+            let middle = (low + high) / 2.0;
+            if lines(middle).0.len() <= most {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        low
+    };
+    // The widest photo still fits on a line of its own.
+    let alone = width / aspects.iter().copied().fold(f32::EPSILON, f32::max);
+    let at = target.min(alone);
+    let breaks = lines(at).0.len();
+    let mut height = tallest(breaks, at, (target * STRETCH).min(alone));
+    // One line fewer, where that is closer to the target.
+    let least = (target / STRETCH).min(alone);
+    if lines(least).0.len() < breaks {
+        let fewer = tallest(breaks - 1, least, at);
+        if target / fewer < height / target {
+            height = fewer;
+        }
+    }
+    let (breaks, widest) = lines(height);
+    Some(Wrapped {
+        height,
+        width: widest.min(width),
+        breaks,
+    })
+}
+
 /// Lays `tiles` out in rows `width` wide, `gap` apart, with photos about
 /// `target` tall. Each row takes tiles while they fit at the target height,
 /// then takes one more if that brings its height closer to the target, and

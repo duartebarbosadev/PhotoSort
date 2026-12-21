@@ -457,11 +457,14 @@ pub(super) enum GridClick {
 }
 
 /// The geometry of the cards in one grid row.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct CardLayout {
     /// The height of its photos, shared by its row; each photo is as wide
     /// as its shape needs at that height.
     pub photo_height: f32,
+    /// The first photo of each line after the first, on a card whose photos
+    /// do not fit on one line. Such a card has its row to itself.
+    pub breaks: Vec<usize>,
     /// A header over the photos, for a title or buttons. Without one, Undo
     /// sits over the first photo's top-left corner.
     pub header: bool,
@@ -475,7 +478,7 @@ const PAD: f32 = S2;
 const HEADER: f32 = 18.0;
 /// Between the header and the photos.
 const HEADER_GAP: f32 = 6.0;
-/// Between photos on one card.
+/// Between photos on one card, and between its lines of them.
 const PHOTO_GAP: f32 = S1 + 2.0;
 const CAPTION: f32 = 16.0;
 const FACTS: f32 = 16.0;
@@ -485,14 +488,39 @@ const RADIUS: f32 = 8.0;
 
 impl CardLayout {
     pub fn height(&self) -> f32 {
+        let lines = self.lines() as f32;
+        self.line_top(0) + lines * self.line_height() + (lines - 1.0) * PHOTO_GAP + PAD
+    }
+    fn lines(&self) -> usize {
+        self.breaks.len() + 1
+    }
+    /// The line photo `side` is on.
+    fn line_of(&self, side: usize) -> usize {
+        self.breaks.partition_point(|first| *first <= side)
+    }
+    /// The photos on `line`, of the card's `count`.
+    fn photos_on(&self, line: usize, count: usize) -> std::ops::Range<usize> {
+        let first = |line: usize| line.checked_sub(1).map_or(0, |at| self.breaks[at]);
+        let end = if line < self.breaks.len() {
+            first(line + 1)
+        } else {
+            count
+        };
+        first(line).min(count)..end.min(count)
+    }
+    /// A line of photos and what is written under them.
+    fn line_height(&self) -> f32 {
+        self.photo_height
+            + if self.captions { CAPTION } else { 0.0 }
+            + if self.facts { FACTS } else { 0.0 }
+    }
+    /// How far under the card's top the photos of `line` start.
+    fn line_top(&self, line: usize) -> f32 {
         PAD + if self.header {
             HEADER + HEADER_GAP
         } else {
             0.0
-        } + self.photo_height
-            + if self.captions { CAPTION } else { 0.0 }
-            + if self.facts { FACTS } else { 0.0 }
-            + PAD
+        } + line as f32 * (self.line_height() + PHOTO_GAP)
     }
 }
 
@@ -526,9 +554,10 @@ enum Row {
 }
 
 /// What a grid needs to know about a card to place it.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 struct CardInputs {
-    tile: super::photo_rows::Tile,
+    /// Its photos' widths over their heights.
+    aspects: Vec<f32>,
     facts: bool,
     titled: bool,
 }
@@ -546,6 +575,16 @@ enum CardSlot {
 /// the grid, its sections, headers, width, photo size, captions and gap.
 type GridKey = (&'static str, Vec<usize>, bool, (f32, f32, bool, f32));
 
+/// Where a card is in the scrolled content.
+#[derive(Clone, Copy)]
+struct CardSpan {
+    /// In a section's first row, from its header.
+    top: f32,
+    height: f32,
+    /// Its line in the grid.
+    row: usize,
+}
+
 /// A card grid's rows, kept between frames: what each card asks of its row,
 /// and the rows laid out from that for one width and photo size.
 #[derive(Default)]
@@ -558,9 +597,8 @@ pub(super) struct CardRows {
     laid: Option<(f32, f32, bool, f32)>,
     /// Each line's top and height in the scrolled content, top to bottom.
     rows: Vec<(f32, f32, Row)>,
-    /// Each card's top and height, for scrolling to it; in a section's
-    /// first row, from its header.
-    spans: Vec<(f32, f32)>,
+    /// Each card's place, for scrolling to it.
+    spans: Vec<CardSpan>,
     /// The height of the content.
     height: f32,
     /// Cards and headers easing to new places when photos' shapes change
@@ -621,15 +659,29 @@ impl CardRows {
             }
             let cards = &self.cards[start..start + len];
             tiles.clear();
-            tiles.extend(cards.iter().map(|card| card.tile));
+            tiles.extend(cards.iter().map(|card| card_tile(&card.aspects)));
             for (n, mut row) in super::photo_rows::justify(&tiles, width, target, gap)
                 .into_iter()
                 .enumerate()
             {
                 let of_row = &cards[row.range.clone()];
                 row.range = row.range.start + start..row.range.end + start;
+                // A group too big for one line goes on over more. Its row is
+                // its own: no other card fits beside it.
+                let wrapped = match of_row {
+                    [card] => {
+                        super::photo_rows::wrap(&card.aspects, width - 2.0 * PAD, target, PHOTO_GAP)
+                    }
+                    _ => None,
+                };
+                let breaks = wrapped.map_or_else(Vec::new, |lines| {
+                    row.height = lines.height;
+                    row.tiles = vec![(0.0, lines.width + 2.0 * PAD)];
+                    lines.breaks
+                });
                 let layout = CardLayout {
                     photo_height: row.height,
+                    breaks,
                     header: of_row.iter().any(|card| card.titled),
                     captions,
                     facts: of_row.iter().any(|card| card.facts),
@@ -637,10 +689,11 @@ impl CardRows {
                 let height = layout.height();
                 for _ in row.range.clone() {
                     // The first row keeps its section's header in view.
-                    self.spans.push(if n == 0 {
-                        (header_top, top + height - header_top)
-                    } else {
-                        (top, height)
+                    let from = if n == 0 { header_top } else { top };
+                    self.spans.push(CardSpan {
+                        top: from,
+                        height: top + height - from,
+                        row: self.rows.len(),
                     });
                 }
                 self.rows.push((top, height, Row::Cards(row, layout)));
@@ -654,6 +707,51 @@ impl CardRows {
         {
             self.layouts += 1;
         }
+    }
+
+    /// The line photo `side` of a card is on.
+    fn line_of(&self, card: usize, side: usize) -> usize {
+        match self.spans.get(card).map(|span| &self.rows[span.row].2) {
+            Some(Row::Cards(_, layout)) => layout.line_of(side),
+            _ => 0,
+        }
+    }
+
+    /// The top and height of one of a card's lines of photos. The first
+    /// starts at the card's top and the last ends at its bottom, so the one
+    /// line of most cards is the whole card.
+    fn line_span(&self, card: usize, line: usize) -> (f32, f32) {
+        let Some(span) = self.spans.get(card) else {
+            return (0.0, 0.0);
+        };
+        let (row_top, _, Row::Cards(_, layout)) = &self.rows[span.row] else {
+            return (span.top, span.height);
+        };
+        let top = if line == 0 {
+            span.top
+        } else {
+            row_top + layout.line_top(line)
+        };
+        let bottom = if line + 1 == layout.lines() {
+            span.top + span.height
+        } else {
+            row_top + layout.line_top(line) + layout.line_height()
+        };
+        (top, bottom - top)
+    }
+
+    /// The first photo of a card's first line that ends under `offset`.
+    fn first_under(&self, card: usize, offset: f32) -> usize {
+        let Some(Row::Cards(_, layout)) = self.spans.get(card).map(|s| &self.rows[s.row].2) else {
+            return 0;
+        };
+        (0..layout.lines())
+            .find(|line| {
+                let (top, height) = self.line_span(card, *line);
+                top + height > offset
+            })
+            .and_then(|line| line.checked_sub(1))
+            .map_or(0, |line| layout.breaks[line])
     }
 
     /// How many times the rows were laid out, and where they put what.
@@ -697,18 +795,18 @@ impl PhotoSortApp {
 
     /// The grids' scroll area. It restores a saved offset, or follows the
     /// current card whenever it changes, as Review's strip follows its photo.
-    /// `span` gives a card's top and height in the scrolled content.
-    /// `anchored` is the offset that keeps the view where it was after the
-    /// rows were laid out again at another width; the current card is
-    /// brought into view from there too. The offset is where to move the
-    /// view, if anywhere.
+    /// On a card taller than the view it follows the current photo's line.
+    /// `current` is a card and one of its photos. `anchored` is the offset
+    /// that keeps the view where it was after the rows were laid out again
+    /// at another width; the current card is brought into view from there
+    /// too. The offset is where to move the view, if anywhere.
     fn card_scroll(
         &mut self,
         ui: &egui::Ui,
         salt: &str,
-        current: Option<usize>,
+        grid: &CardRows,
+        current: Option<(usize, usize)>,
         anchored: Option<f32>,
-        span: impl Fn(usize) -> (f32, f32),
     ) -> (egui::ScrollArea, Option<f32>) {
         let scroll = egui::ScrollArea::vertical()
             .id_salt(("card_grid", salt))
@@ -717,47 +815,68 @@ impl PhotoSortApp {
             return (scroll, Some(offset));
         }
         let key = egui::Id::unique(("card_grid_current", salt));
-        let previous = ui.data(|d| d.get_temp::<Option<usize>>(key));
+        let previous = ui.data(|d| d.get_temp::<Option<(usize, usize)>>(key));
         ui.data_mut(|d| d.insert_temp(key, current));
-        if (previous != Some(current) || anchored.is_some())
-            && let Some(position) = current
-        {
-            let (top, height) = span(position);
+        let Some(now) = current else {
+            return (scroll, anchored);
+        };
+        let (card, side) = now;
+        let Some(span) = grid.spans.get(card) else {
+            return (scroll, anchored);
+        };
+        let view = ui.available_height();
+        let tall = span.height > view;
+        let moved = previous.flatten().is_none_or(|was| {
+            was.0 != now.0 || tall && grid.line_of(now.0, was.1) != grid.line_of(now.0, now.1)
+        });
+        if moved || anchored.is_some() {
+            let (top, height) = if tall {
+                grid.line_span(card, grid.line_of(card, side))
+            } else {
+                (span.top, span.height)
+            };
             let offset = anchored.unwrap_or_else(|| Self::grid_offset(ui, salt));
-            if top < offset {
-                return (scroll, Some(top));
-            } else if top + height > offset + ui.available_height() {
-                return (
-                    scroll,
-                    Some((top + height - ui.available_height()).max(0.0)),
-                );
+            if top < offset || top + height > offset + view {
+                let to = if tall {
+                    // With as much of the card after that line as fits.
+                    top.min(span.top + span.height - view)
+                } else if top < offset {
+                    top
+                } else {
+                    top + height - view
+                };
+                return (scroll, Some(to.max(0.0)));
             }
         }
         (scroll, anchored)
     }
 
     /// Before the rows are laid out again at another width or photo size:
-    /// the card to keep in place, the current one or else the first in
-    /// view, and how far below the view's top it is. `None` when the rows
-    /// stand, or were never laid out for these cards.
-    fn held_card(
+    /// the photo to keep in place, as its card and its place on it, and how
+    /// far below the view's top its line is. It is the current photo, or
+    /// without one the first in view. `None` when the rows stand, or were
+    /// never laid out for these cards.
+    fn held_photo(
         ui: &egui::Ui,
         salt: &str,
         grid: &CardRows,
-        current: Option<usize>,
+        current: Option<(usize, usize)>,
         laid: (f32, f32, bool, f32),
-    ) -> Option<(usize, f32)> {
+    ) -> Option<((usize, usize), f32)> {
         if grid.laid.is_none_or(|was| was == laid) {
             return None;
         }
         let offset = Self::grid_offset(ui, salt);
-        let card = current.or_else(|| {
-            grid.spans
+        let photo = current.or_else(|| {
+            let card = grid
+                .spans
                 .iter()
-                .position(|(top, height)| top + height > offset)
+                .position(|span| span.top + span.height > offset)?;
+            Some((card, grid.first_under(card, offset)))
         })?;
-        let (top, _) = grid.spans.get(card)?;
-        Some((card, top - offset))
+        grid.spans.get(photo.0)?;
+        let (top, _) = grid.line_span(photo.0, grid.line_of(photo.0, photo.1));
+        Some((photo, top - offset))
     }
 
     /// A virtualized grid of review cards in sections, each under a header
@@ -769,6 +888,9 @@ impl PhotoSortApp {
     /// under its photos, and `titled` whether it has a title; a row keeps
     /// that line, or a header, only when one of its cards needs it. Cards
     /// are numbered across sections, `sections` holding each one's count.
+    /// A group too big for one line has a row to itself and goes on over
+    /// more lines in its card. `current` is the current card and which of
+    /// its photos is, to keep in view.
     ///
     /// The rows are kept from frame to frame. The three are asked about
     /// every card only when `stamp` or the sections change, so `stamp` must
@@ -789,7 +911,7 @@ impl PhotoSortApp {
         titled: impl Fn(&Self, usize) -> bool,
         header: impl FnMut(&mut Self, &mut egui::Ui, usize),
         card: impl FnMut(&mut Self, usize) -> Option<ReviewCard>,
-        current: Option<usize>,
+        current: Option<(usize, usize)>,
     ) -> Option<GridClick> {
         self.rows_card_grid(
             ui, salt, sections, true, stamp, aspects, facts, titled, header, card, current,
@@ -807,7 +929,7 @@ impl PhotoSortApp {
         aspects: impl Fn(&Self, usize, &mut Vec<f32>),
         facts: impl Fn(&Self, usize) -> bool,
         card: impl FnMut(&mut Self, usize) -> Option<ReviewCard>,
-        current: Option<usize>,
+        current: Option<(usize, usize)>,
     ) -> Option<GridClick> {
         self.rows_card_grid(
             ui,
@@ -837,7 +959,7 @@ impl PhotoSortApp {
         titled: impl Fn(&Self, usize) -> bool,
         mut header: impl FnMut(&mut Self, &mut egui::Ui, usize),
         mut card: impl FnMut(&mut Self, usize) -> Option<ReviewCard>,
-        current: Option<usize>,
+        current: Option<(usize, usize)>,
     ) -> Option<GridClick> {
         let gap = S2;
         ui.spacing_mut().item_spacing = egui::vec2(gap, gap);
@@ -847,15 +969,14 @@ impl PhotoSortApp {
 
         // Out of `self` while the cards, which need all of it, are drawn.
         let mut grid = std::mem::take(&mut self.grids.rows);
-        let mut shapes = Vec::new();
         if !grid.asked_for(salt, stamp, sections, headers) {
             let count = sections.iter().sum();
             let mut cards = Vec::with_capacity(count);
             for i in 0..count {
-                shapes.clear();
+                let mut shapes = Vec::new();
                 aspects(self, i, &mut shapes);
                 cards.push(CardInputs {
-                    tile: card_tile(&shapes),
+                    aspects: shapes,
                     facts: facts(self, i),
                     titled: titled(self, i),
                 });
@@ -865,14 +986,15 @@ impl PhotoSortApp {
         // Another width or photo size moves every card: the view keeps the
         // current card, or the first one in view, where it was on screen.
         let laid = (width, target, captions, gap);
-        let held = Self::held_card(ui, salt, &grid, current, laid);
+        let held = Self::held_photo(ui, salt, &grid, current, laid);
         grid.lay_out(width, target, captions, gap);
-        let anchored = held
-            .and_then(|(card, below)| grid.spans.get(card).map(|(top, _)| (top - below).max(0.0)));
-
-        let (scroll, set_to) = self.card_scroll(ui, salt, current, anchored, |position| {
-            grid.spans.get(position).copied().unwrap_or((0.0, 0.0))
+        let anchored = held.map(|((card, side), below)| {
+            let (top, _) = grid.line_span(card, grid.line_of(card, side));
+            (top - below).max(0.0)
         });
+
+        let (scroll, set_to) = self.card_scroll(ui, salt, &grid, current, anchored);
+        let mut shapes = Vec::new();
         let mut clicked = None;
         let reflow_key: GridKey = (salt, sections.to_vec(), headers, laid);
         let still = ui.style().animation_time == 0.0;
@@ -943,9 +1065,10 @@ impl PhotoSortApp {
                             // On its way to a new place the card's photos
                             // take the height it has so far.
                             let layout = CardLayout {
-                                photo_height: (layout.photo_height + rect.height() - height)
+                                photo_height: (layout.photo_height
+                                    + (rect.height() - height) / layout.lines() as f32)
                                     .max(1.0),
-                                ..*layout
+                                ..layout.clone()
                             };
                             shapes.clear();
                             aspects(self, index, &mut shapes);
@@ -1187,29 +1310,41 @@ impl PhotoSortApp {
             }
         }
 
-        // Photos, side by side, each as wide as its shape needs; while a
-        // card eases to another width they are centred in it.
-        let top = if layout.header {
-            header.bottom() + HEADER_GAP
-        } else {
-            inner.top()
-        };
+        // Photos, side by side, each as wide as its shape needs, over as
+        // many lines as they take; while a card eases to another width they
+        // are centred in it.
         let mut last = None;
         let widths: Vec<f32> = (0..card.photos.len())
             .map(|i| aspects.get(i).copied().unwrap_or(4.0 / 3.0) * layout.photo_height)
             .collect();
-        let used = widths.iter().sum::<f32>() + PHOTO_GAP * widths.len().saturating_sub(1) as f32;
+        let used = (0..layout.lines())
+            .map(|line| {
+                let on_line = &widths[layout.photos_on(line, widths.len())];
+                on_line.iter().sum::<f32>() + PHOTO_GAP * on_line.len().saturating_sub(1) as f32
+            })
+            .fold(0.0, f32::max);
         // Rounding can leave the photos a hair wider than the card: they
         // share what there is.
         let scale = (inner.width() / used).min(1.0);
-        let mut left = inner.left() + ((inner.width() - used) / 2.0).max(0.0);
+        let start = inner.left() + ((inner.width() - used) / 2.0).max(0.0);
+        let mut left = start;
         for (side, photo) in card.photos.iter().enumerate() {
+            let line = layout.line_of(side);
+            if side == layout.photos_on(line, widths.len()).start {
+                left = start;
+            }
+            let top = rect.top() + layout.line_top(line);
             let slot = egui::Rect::from_min_size(
                 egui::pos2(left, top),
                 egui::vec2(widths[side] * scale, layout.photo_height),
             );
             left = slot.right() + PHOTO_GAP;
             last = Some(slot);
+            // A card can be much taller than the view: only the lines in it
+            // are drawn, and only their photos loaded.
+            if !ui.is_rect_visible(slot.with_max_y(top + layout.line_height())) {
+                continue;
+            }
             let (pill, mark) = self.card_photo(ui, &painter, slot, fill, photo);
             let response = ui.interact(slot, ui.scope_id().with(("photo", side)), Sense::click());
             response.widget_info(|| {
@@ -2062,6 +2197,7 @@ mod tests {
     fn cards_reserve_lines_only_for_what_they_show() {
         let bare = CardLayout {
             photo_height: 160.0,
+            breaks: Vec::new(),
             header: true,
             captions: false,
             facts: false,
@@ -2071,47 +2207,94 @@ mod tests {
         // A row of untitled cards has no header.
         let untitled = CardLayout {
             header: false,
-            ..bare
+            ..bare.clone()
         };
         assert_eq!(untitled.height(), PAD + 160.0 + PAD);
         let named = CardLayout {
             captions: true,
-            ..bare
+            ..bare.clone()
         };
         assert_eq!(named.height(), bare.height() + CAPTION);
         let full = CardLayout {
             facts: true,
-            ..named
+            ..named.clone()
         };
         assert_eq!(full.height(), bare.height() + CAPTION + FACTS);
     }
 
     #[test]
     fn a_card_fits_its_photos_with_the_same_padding_at_every_size() {
-        // One photo to a card and two, portrait, landscape and a sliver, in
-        // the grid with the preview open and closed.
-        let cards: [&[f32]; 6] = [
-            &[2.0 / 3.0],
-            &[1.5, 1.5],
-            &[0.5],
-            &[0.75, 0.75],
-            &[1.5],
-            &[2.0 / 3.0],
+        // One photo to a card and two, portrait, landscape and a sliver, and
+        // groups of 3, 4, 5, 18 and 40, in the grid with the preview open and
+        // closed.
+        let mix = |count: usize| -> Vec<f32> {
+            (0..count)
+                .map(|i| if i % 4 == 2 { 2.0 / 3.0 } else { 1.5 })
+                .collect()
+        };
+        let cards = [
+            vec![2.0 / 3.0],
+            vec![1.5, 1.5],
+            vec![0.5],
+            mix(18),
+            vec![0.75, 0.75],
+            vec![1.5; 5],
+            vec![1.5],
+            mix(40),
+            vec![1.5; 3],
+            mix(4),
+            vec![2.0 / 3.0],
         ];
-        let tiles = cards.map(card_tile);
         for width in [448.0, 1400.0] {
+            let mut grid = CardRows::default();
+            let inputs = cards.iter().map(|aspects| CardInputs {
+                aspects: aspects.clone(),
+                facts: false,
+                titled: true,
+            });
+            grid.ask("test", 1, &[cards.len()], false, inputs.collect());
+            let mut groups = Vec::new();
             for size in (90..=420).step_by(10) {
-                for row in super::super::photo_rows::justify(&tiles, width, size as f32, S2) {
-                    for (shapes, (_, card)) in cards[row.range.clone()].iter().zip(&row.tiles) {
-                        let gaps = PHOTO_GAP * (shapes.len() - 1) as f32;
-                        let photos = shapes.iter().sum::<f32>() * row.height + gaps;
-                        assert!(
-                            (card - photos - 2.0 * PAD).abs() < 0.01,
-                            "{shapes:?} at {size} in {width}: {card} around {photos}"
-                        );
+                let size = size as f32;
+                grid.lay_out(width, size, true, S2);
+                for (_, height, row) in &grid.rows {
+                    let Row::Cards(row, layout) = row else {
+                        unreachable!()
+                    };
+                    assert_eq!(*height, layout.height());
+                    for (index, (left, card)) in row.range.clone().zip(&row.tiles) {
+                        let shapes = &cards[index];
+                        let at = format!("card {index} at {size} in {width}");
+                        let mut lines = vec![-PHOTO_GAP; layout.lines()];
+                        for (side, shape) in shapes.iter().enumerate() {
+                            lines[layout.line_of(side)] += shape * layout.photo_height + PHOTO_GAP;
+                        }
+                        let photos = lines.into_iter().fold(0.0, f32::max);
+                        assert!((card - photos - 2.0 * PAD).abs() < 0.01, "{at}");
+                        assert!(left + card <= width + 0.01, "{at}");
+                        if shapes.len() < 5 {
+                            // A small group always stays on one line.
+                            assert!(layout.breaks.is_empty(), "{at}");
+                        } else {
+                            // A group follows the slider, down to no smaller
+                            // than the grid's rows go, unless one photo alone
+                            // fills a line.
+                            let widest = shapes.iter().copied().fold(0.0, f32::max);
+                            let alone = (width - 2.0 * PAD) / widest;
+                            let least = (size / 1.36).min(alone - 0.01);
+                            assert!(layout.photo_height >= least, "{at}");
+                        }
+                        if index == 3 {
+                            groups.push(layout.photo_height);
+                        }
                     }
                 }
             }
+            assert!(
+                groups.windows(2).all(|pair| pair[0] <= pair[1] + 0.01),
+                "{groups:?}"
+            );
+            assert!(groups[0] < 130.0 && groups[groups.len() - 1] >= 280.0);
         }
     }
 
