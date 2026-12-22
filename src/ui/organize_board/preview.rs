@@ -214,7 +214,8 @@ impl PhotoSortApp {
         let mut reason = None;
         // While grouping, the notice over the board says what is happening.
         let line = match pending {
-            None if self.board.original => Some(format!(
+            // Where it goes is worked out once the folder has been read.
+            None if self.board.original || self.scanning => Some(format!(
                 "{}  Now in {}",
                 icon::FOLDER_SIMPLE,
                 self.readable_folder(media.path.parent().unwrap_or(std::path::Path::new("")))
@@ -297,8 +298,9 @@ impl PhotoSortApp {
             } else {
                 0.0
             };
-            if icon_text_button_min(ui, true, rejected, icon::TRASH, label, wide)
+            if icon_text_button_min(ui, !self.scanning, rejected, icon::TRASH, label, wide)
                 .on_hover_text(hover)
+                .on_disabled_hover_text(super::super::selection::STILL_READING)
                 .clicked()
             {
                 self.trash_button_clicked(active);

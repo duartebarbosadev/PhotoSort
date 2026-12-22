@@ -578,7 +578,8 @@ impl PhotoSortApp {
                 format!("Rate {star} stars")
             };
             if named(
-                ui.add(
+                ui.add_enabled(
+                    !self.scanning,
                     egui::Button::new(RichText::new("★").size(16.0).color(if rating >= star {
                         colors().gold
                     } else {
@@ -594,6 +595,7 @@ impl PhotoSortApp {
             } else {
                 format!("Rate {star} · Ctrl/Cmd+{star}")
             })
+            .on_disabled_hover_text(super::selection::STILL_READING)
             .clicked()
             {
                 // Clicking the current rating again clears it.
