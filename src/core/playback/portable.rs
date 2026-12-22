@@ -237,6 +237,8 @@ impl Player {
     }
 }
 
+const NO_PICTURE: &str = "There is no picture in this file that can be shown";
+
 impl Backend for Player {
     fn control(&mut self, playing: bool, seek: Option<f64>, volume: f32) {
         if let Err(e) = self.controls(playing, seek, volume) {
@@ -259,12 +261,12 @@ impl Backend for Player {
                     self.ended = true
                 }
                 // Everything in the file is ready to play, so a picture that
-                // is not there now never comes: a download of a video's sound
-                // alone looks like a video by its name.
+                // is not there now never comes: the file is only a video's
+                // sound, or its picture is in a format that has no decoder.
                 gst::MessageView::AsyncDone(..)
                     if !self.ready && self.pipeline.property::<i32>("n-video") == 0 =>
                 {
-                    anyhow::bail!("This file has sound but no picture")
+                    anyhow::bail!(NO_PICTURE)
                 }
                 _ => {}
             }
@@ -386,7 +388,27 @@ mod tests {
         let path = sound_only(dir.path());
         let started = Instant::now();
         let error = thumbnail(&path, &|| false).unwrap_err();
-        assert_eq!(error.to_string(), "This file has sound but no picture");
+        assert_eq!(error.to_string(), NO_PICTURE);
+        assert!(started.elapsed() < Duration::from_secs(8));
+    }
+    #[test]
+    fn a_picture_in_an_unknown_format_is_told_apart_at_once() {
+        initialize().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut film = std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/video/motion.mp4"),
+        )
+        .unwrap();
+        for at in 0..film.len() - 4 {
+            if &film[at..at + 4] == b"avc1" {
+                film[at..at + 4].copy_from_slice(b"zzzz");
+            }
+        }
+        let path = dir.path().join("unknown.mp4");
+        std::fs::write(&path, film).unwrap();
+        let started = Instant::now();
+        let error = thumbnail(&path, &|| false).unwrap_err();
+        assert_eq!(error.to_string(), NO_PICTURE);
         assert!(started.elapsed() < Duration::from_secs(8));
     }
     #[test]
