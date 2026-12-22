@@ -275,14 +275,18 @@ fn controls(
     }
     sound
 }
-/// A key, a mouse button or the wheel, whoever handled it.
+/// A key, a mouse button or the wheel, whoever handled it. A key that is
+/// still held does not count again.
 fn pressed_anything(ctx: &egui::Context) -> bool {
     ctx.input(|input| {
         input.raw.events.iter().any(|event| {
             matches!(
                 event,
-                egui::Event::Key { pressed: true, .. }
-                    | egui::Event::PointerButton { pressed: true, .. }
+                egui::Event::Key {
+                    pressed: true,
+                    repeat: false,
+                    ..
+                } | egui::Event::PointerButton { pressed: true, .. }
                     | egui::Event::MouseWheel { .. }
             )
         })
@@ -498,7 +502,9 @@ impl PhotoSortApp {
             return;
         };
         let Some(shown) = film.shown else {
-            if now - film.opened >= FIRST_FRAME_LIMIT || pressed_anything(ctx) {
+            // The key or click that opened the step is in the film's first frame.
+            let pressed = now > film.opened && pressed_anything(ctx);
+            if now - film.opened >= FIRST_FRAME_LIMIT || pressed {
                 // Someone already working, or waiting this long, does not
                 // want a film to open over the photos.
                 tracing::debug!("intro dropped before its first frame");
@@ -946,6 +952,16 @@ mod playback_tests {
         let run = |app: &mut PhotoSortApp, events: Vec<egui::Event>| {
             let _ = ctx.run_test(input(events), |ui| app.intro_overlay(&ui.ctx().clone()));
         };
+        // The key that opens the step starts its film and does not drop it,
+        // nor does holding that key.
+        let path = film_path(Clip::Step(step)).unwrap();
+        app.intro = Intro::Due(Clip::Step(step), path, Start::First);
+        run(&mut app, vec![key(egui::Key::Num2)]);
+        assert!(matches!(app.intro, Intro::Playing(_)));
+        starting(&mut app, &ctx, Clip::Step(step), Start::First);
+        run(&mut app, vec![key(egui::Key::Num2)]);
+        assert!(matches!(app.intro, Intro::Playing(_)), "the key is held");
+        assert!(app.step_intros_dropped.is_empty());
         // Started by itself: out of the way, and gone at the first key.
         starting(&mut app, &ctx, Clip::Step(step), Start::First);
         run(&mut app, vec![]);
