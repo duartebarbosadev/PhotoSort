@@ -239,16 +239,21 @@ impl Selection {
 /// Explorer show it as empty, and those files never move. Such a folder is
 /// carried along as an empty one is, made again at its new place.
 pub(crate) fn occupied_folders(catalog: &super::catalog::Catalog) -> HashSet<&std::path::Path> {
-    catalog
-        .inventory
-        .iter()
-        .filter(|path| {
-            !path.file_name().is_some_and(|name| {
-                super::catalog::stays_behind(name, catalog.system_moves_apple_double)
-            })
+    let files = catalog.inventory.iter().filter(|path| {
+        !path.file_name().is_some_and(|name| {
+            super::catalog::stays_behind(name, catalog.system_moves_apple_double)
         })
-        .flat_map(|path| path.parent().into_iter().flat_map(|p| p.ancestors()))
-        .collect()
+    });
+    let mut occupied = HashSet::new();
+    for path in files {
+        // A folder that is known already brings the ones above it.
+        for folder in path.ancestors().skip(1) {
+            if !occupied.insert(folder) {
+                break;
+            }
+        }
+    }
+    occupied
 }
 /// Directory intent travels with the same file plan; no UI filesystem actions.
 #[derive(Clone, Debug, Default)]

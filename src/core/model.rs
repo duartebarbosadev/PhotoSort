@@ -116,8 +116,14 @@ impl Fingerprint {
         if !m.is_dir() || m.file_type().is_symlink() {
             return Err(std::io::Error::other("Not a regular directory"));
         }
+        Self::listed_directory(path, &m)
+    }
+    /// [`Self::read_directory`] for a folder whose details are known already,
+    /// from the listing of the folder it is in.
+    #[cfg_attr(not(windows), allow(unused_variables))]
+    pub(crate) fn listed_directory(path: &Path, m: &std::fs::Metadata) -> std::io::Result<Self> {
         #[cfg_attr(not(windows), allow(unused_mut))]
-        let mut fingerprint = Self::from_metadata(&m)?;
+        let mut fingerprint = Self::from_metadata(m)?;
         #[cfg(windows)]
         {
             // NTFS "tunnelling" hands a folder created under a just-vacated
@@ -180,7 +186,11 @@ impl Fingerprint {
         };
         without_device(*self) == without_device(*saved)
     }
-    fn from_metadata(m: &std::fs::Metadata) -> std::io::Result<Self> {
+    /// Windows lists a folder with every file's size and dates, so taking
+    /// them from there opens no file. For a file with a second name (a hard
+    /// link) that was changed under the other one they can be out of date
+    /// until the file is next opened.
+    pub(crate) fn from_metadata(m: &std::fs::Metadata) -> std::io::Result<Self> {
         #[cfg(unix)]
         let identity = {
             use std::os::unix::fs::MetadataExt;
