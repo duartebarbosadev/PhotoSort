@@ -19,6 +19,26 @@ pub fn locate_runtime() -> Result<()> {
     #[cfg(not(windows))]
     Ok(())
 }
+/// Starts GStreamer in the background, so the first video does not wait for it:
+/// after an update or a fresh install it first reads every plugin. macOS plays
+/// videos itself and has nothing to start.
+pub fn warm_up() {
+    #[cfg(not(target_os = "macos"))]
+    {
+        let warming = thread::Builder::new()
+            .name("photosort-video-start".into())
+            .spawn(|| {
+                let started = Instant::now();
+                match portable::initialize() {
+                    Ok(()) => tracing::info!(elapsed = ?started.elapsed(), "GStreamer started"),
+                    Err(error) => tracing::warn!(%error, "GStreamer could not start"),
+                }
+            });
+        if let Err(error) = warming {
+            tracing::warn!(%error, "GStreamer starts with the first video");
+        }
+    }
+}
 use std::{
     path::Path,
     sync::{
@@ -454,15 +474,18 @@ impl Player {
                 .expect("Start playback owner"),
         );
     }
-    pub fn shutdown(&self) {
+    fn stop(&self) {
         {
             // Pair the predicate change with the condition-variable mutex, so
-            // shutdown cannot notify between the owner's check and its wait.
+            // this cannot notify between the owner's check and its wait.
             let _guard = self.shared.0.lock().unwrap();
             self.stop.store(true, Ordering::Release);
             self.generation.fetch_add(1, Ordering::AcqRel);
         }
         self.shared.1.notify_all();
+    }
+    pub fn shutdown(&self) {
+        self.stop();
         if let Some(handle) = self.thread.lock().unwrap().take() {
             let _ = handle.join();
         }
@@ -470,14 +493,28 @@ impl Player {
     }
 }
 impl Drop for Player {
+    /// Asks the owner to stop without waiting for it: a window closing a film
+    /// must not hang on a decoder that is still starting. [`Self::shutdown`]
+    /// waits.
     fn drop(&mut self) {
-        self.shutdown();
+        self.stop();
     }
 }
 
 #[cfg(test)]
 pub(crate) fn test_player() -> Player {
     tests::player().0
+}
+/// A player whose decoder takes `starting` to start, whatever is asked of it.
+#[cfg(test)]
+pub(crate) fn slow_test_player(starting: Duration) -> Player {
+    Player::with_factory(
+        Arc::new(|| {}),
+        Arc::new(move |_, _| {
+            thread::sleep(starting);
+            anyhow::bail!("Never opened")
+        }),
+    )
 }
 #[cfg(test)]
 mod tests;
