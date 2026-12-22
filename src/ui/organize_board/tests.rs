@@ -3499,3 +3499,53 @@ fn a_reshaped_photo_glides_its_row_into_place_and_no_tile_vanishes() {
     assert_eq!(tiles(&mut app)["photo-0.png"], last);
     app.runtime.shutdown();
 }
+
+/// A folder can hold a million files that are not photos. They are found
+/// while the folder is read, and the board only asks for their folders, so
+/// opening it never makes the window go through them.
+#[test]
+fn other_files_are_found_with_the_folder_and_listed_only_when_the_plan_is_edited() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for name in ["trip/a.jpg", "trip/notes.txt", "trip/code/lib.js", "b.jpg"] {
+        std::fs::create_dir_all(root.join(name).parent().unwrap()).unwrap();
+        std::fs::write(root.join(name), name).unwrap();
+    }
+    let catalog = Catalog::scan(&root, || false, |_| {}).unwrap();
+    let found = catalog.supporting.get().expect("found by the scan");
+    assert_eq!(found.folders().len(), 2);
+    assert!(catalog.census.get().is_some());
+    let id = |name: &str| MediaId::for_path(&root.join(name));
+
+    let mut app =
+        PhotoSortApp::with_runtime(Runtime::with_cache(|| {}, dir.path().join("cache")), None);
+    app.root = Some(root.clone());
+    app.output = root.display().to_string();
+    app.media = catalog.media.clone();
+    app.index = (0..).zip(&app.media).map(|(i, m)| (m.id, i)).collect();
+    app.catalog = Some(Arc::new(catalog));
+    app.step = Step::Organize;
+    app.group_mode = GroupMode::Current;
+    app.refilter();
+    // The folder without photos is in the tree, and no other file is listed.
+    let shown: Vec<&str> = app.board.folders.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(shown, ["", "trip", "trip/code"]);
+    assert_eq!(app.proposed_labels().len(), 2);
+    assert_eq!(app.board.changes, 0);
+
+    // Into another folder everything goes, as the plan lists it.
+    app.output = root.with_file_name("elsewhere").display().to_string();
+    app.filter_dirty = true;
+    app.refilter();
+    assert_eq!(app.board.changes, 4);
+
+    // An edited plan takes the other files along with their folder.
+    app.output = root.display().to_string();
+    let draft = app.board_draft().unwrap();
+    assert_eq!(draft.labels()[&id("trip/code/lib.js")], "trip/code");
+    draft.rename_folder("trip", "journey").unwrap();
+    app.filter_dirty = true;
+    app.refilter();
+    assert_eq!(app.board.changes, 3);
+    app.runtime.shutdown();
+}

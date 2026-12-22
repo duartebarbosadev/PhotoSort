@@ -290,8 +290,10 @@ impl Draft {
             empty_origins: BTreeMap::new(),
             directory_origins: BTreeMap::new(),
         };
-        for label in draft.labels.values().cloned().collect::<Vec<_>>() {
-            draft.include_parents(&label);
+        // Many files share a folder: each is looked at once.
+        let folders: HashSet<String> = draft.labels.values().cloned().collect();
+        for label in &folders {
+            draft.include_parents(label);
         }
         draft
     }
@@ -300,7 +302,6 @@ impl Draft {
         labels: HashMap<MediaId, String>,
     ) -> Self {
         let mut draft = Self::new(labels);
-        let occupied = occupied_folders(catalog);
         for path in &catalog.directories {
             // A folder whose name is not valid Unicode has no exact label; it
             // stays out of the editable layout and is never created or moved.
@@ -311,12 +312,12 @@ impl Draft {
             {
                 draft.include_parents(&label);
                 if !label.is_empty() {
-                    draft.directory_origins.insert(label.clone(), label.clone());
-                }
-                if !label.is_empty() && !occupied.contains(path.as_path()) {
-                    draft.empty_origins.insert(label.clone(), label);
+                    draft.directory_origins.insert(label.clone(), label);
                 }
             }
+        }
+        for label in catalog.census().empty_folders() {
+            draft.empty_origins.insert(label.clone(), label.clone());
         }
         draft
     }
@@ -791,14 +792,9 @@ impl Draft {
 /// hierarchy or moves a selection. Generated media groups do not guess where
 /// unrelated documents belong. Uses only the shared scan inventory.
 pub fn include_inventory(catalog: &super::catalog::Catalog, labels: &mut HashMap<MediaId, String>) {
-    for (id, path) in catalog.organize_files() {
-        if super::model::MediaKind::from_path(path).is_none()
-            && let Some(parent) = path
-                .parent()
-                .and_then(|p| p.strip_prefix(&catalog.root).ok())
-                .and_then(super::names::relative_label)
-        {
-            labels.entry(id).or_insert(parent);
+    for (id, _, folder) in catalog.supporting_in(|_| true) {
+        if let Some(label) = &folder.label {
+            labels.entry(id).or_insert_with(|| label.clone());
         }
     }
 }

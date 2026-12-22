@@ -373,7 +373,7 @@ impl PhotoSortApp {
         let labels = if let Some(draft) = draft {
             draft.labels()
         } else {
-            generated = self.organize_labels();
+            generated = self.photo_labels();
             &generated
         };
         let directories = draft.map(|d| d.directory_edits()).unwrap_or_default();
