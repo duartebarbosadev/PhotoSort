@@ -166,6 +166,8 @@ pub struct PhotoSortApp {
     intro: intro::Intro,
     /// A step opened for the first time plays its own intro.
     step_intros: bool,
+    /// Steps whose film was not ready in time: not tried again in this run.
+    step_intros_dropped: HashSet<Step>,
     preferences_path: Option<PathBuf>,
     /// The preferences file exists but could not be read; defaults stand in.
     preferences_unreadable: bool,
@@ -591,6 +593,7 @@ impl PhotoSortApp {
             crash_notice_shown: false,
             intro: intro::Intro::Off,
             step_intros: intro::AUTOPLAY,
+            step_intros_dropped: HashSet::new(),
             preferences_path: None,
             preferences_unreadable: false,
             preferences_draft: None,
