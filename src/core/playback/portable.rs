@@ -237,6 +237,8 @@ impl Player {
     }
 }
 
+const NO_PICTURE: &str = "There is no picture in this file that can be shown";
+
 impl Backend for Player {
     fn control(&mut self, playing: bool, seek: Option<f64>, volume: f32) {
         if let Err(e) = self.controls(playing, seek, volume) {
@@ -257,6 +259,14 @@ impl Backend for Player {
                 // Match GStreamer's sequence number rather than replaying its old EOS.
                 gst::MessageView::Eos(..) if self.segment.is_none_or(|s| message.seqnum() == s) => {
                     self.ended = true
+                }
+                // Everything in the file is ready to play, so a picture that
+                // is not there now never comes: the file is only a video's
+                // sound, or its picture is in a format that has no decoder.
+                gst::MessageView::AsyncDone(..)
+                    if !self.ready && self.pipeline.property::<i32>("n-video") == 0 =>
+                {
+                    anyhow::bail!(NO_PICTURE)
                 }
                 _ => {}
             }
@@ -349,6 +359,57 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+    /// One second of silence, named as a video.
+    fn sound_only(folder: &Path) -> std::path::PathBuf {
+        let rate = 8000u32;
+        let mut wav = Vec::new();
+        wav.extend(b"RIFF");
+        wav.extend((36 + rate).to_le_bytes());
+        wav.extend(b"WAVEfmt ");
+        wav.extend(16u32.to_le_bytes());
+        // PCM, one channel, 8 bits.
+        wav.extend([1u16, 1].map(u16::to_le_bytes).concat());
+        wav.extend([rate, rate].map(u32::to_le_bytes).concat());
+        wav.extend([1u16, 8].map(u16::to_le_bytes).concat());
+        wav.extend(b"data");
+        wav.extend(rate.to_le_bytes());
+        wav.resize(wav.len() + rate as usize, 128);
+        let path = folder.join("song.webm");
+        std::fs::write(&path, wav).unwrap();
+        path
+    }
+    /// It used to wait ten seconds for the picture, and every other
+    /// thumbnail and preview with it.
+    #[test]
+    fn a_file_with_only_sound_is_told_apart_at_once() {
+        initialize().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = sound_only(dir.path());
+        let started = Instant::now();
+        let error = thumbnail(&path, &|| false).unwrap_err();
+        assert_eq!(error.to_string(), NO_PICTURE);
+        assert!(started.elapsed() < Duration::from_secs(8));
+    }
+    #[test]
+    fn a_picture_in_an_unknown_format_is_told_apart_at_once() {
+        initialize().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut film = std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/video/motion.mp4"),
+        )
+        .unwrap();
+        for at in 0..film.len() - 4 {
+            if &film[at..at + 4] == b"avc1" {
+                film[at..at + 4].copy_from_slice(b"zzzz");
+            }
+        }
+        let path = dir.path().join("unknown.mp4");
+        std::fs::write(&path, film).unwrap();
+        let started = Instant::now();
+        let error = thumbnail(&path, &|| false).unwrap_err();
+        assert_eq!(error.to_string(), NO_PICTURE);
+        assert!(started.elapsed() < Duration::from_secs(8));
     }
     #[test]
     fn real_video_playback_and_posters() {
