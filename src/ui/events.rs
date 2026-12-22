@@ -229,6 +229,9 @@ impl PhotoSortApp {
         session: Session,
         views: crate::core::views::Saved,
     ) {
+        if self.navigation_notice.as_deref() == Some(super::selection::STILL_READING) {
+            self.navigation_notice = None;
+        }
         // The scan worker already resolved aliases and relative paths.
         // Follow that identity only while destination still has its
         // initial value; preserve edits made during discovery.
@@ -271,7 +274,14 @@ impl PhotoSortApp {
         if let Some(waiting) = session.waiting.filter(|_| self.retry_plan.is_some()) {
             self.waiting = waiting;
         }
-        self.active = self.media.first().map(|m| m.id);
+        // Only a photo opened by the user while the folder was being read is
+        // selected by now.
+        let opened = self.active.filter(|id| {
+            self.step == Step::Organize
+                && self.selection.contains(*id)
+                && self.index.contains_key(id)
+        });
+        self.active = opened.or_else(|| self.media.first().map(|m| m.id));
         self.root = Some(catalog.root.clone());
         self.clear_status();
         self.report_scan_warnings(&catalog.warnings);
@@ -304,6 +314,15 @@ impl PhotoSortApp {
         let mut views = views;
         if self.step == Step::Review && self.review_outcome.as_ref().is_some_and(|o| !o.done) {
             views.step = Some(Step::Review);
+        } else if opened.is_some() {
+            // It stays open where it is, in place of the saved view's photo.
+            let (selected, anchor) = self.selection.snapshot();
+            views.step = Some(Step::Organize);
+            let view = views.bookmarks.entry(Step::Organize).or_default();
+            view.active = opened;
+            view.selected = selected;
+            view.anchor = anchor;
+            view.scroll = self.library_offset;
         }
         self.load_bookmarks(views);
         if let Some(mut review) = self.rotation_reload.take() {

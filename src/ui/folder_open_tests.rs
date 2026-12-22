@@ -263,3 +263,71 @@ fn unavailable_folder_explains_itself_in_a_centred_dialog_over_the_welcome_scree
         assert!(dialog.width() <= 480.0, "{dialog:?}");
     }
 }
+
+#[test]
+fn a_photo_opened_while_the_folder_is_read_stays_open_and_saved_choices_are_kept() {
+    let (dir, root, _) = fixture();
+    let catalog = Catalog::scan(&root, || false, |_| {}).unwrap();
+    let (first, second) = (catalog.media[0].id, catalog.media[1].id);
+    let ctx = egui::Context::default();
+    theme_install(&ctx);
+    let mut app = app(&dir);
+    app.step = Step::Organize;
+    app.review = false;
+    app.root = Some(root);
+    app.scanning = true;
+    let _ = app.handle_event(&ctx, Event::Batch(catalog.media.clone()));
+    app.check_board();
+    app.refilter();
+    app.select_library(first, false, false);
+    app.select_library(second, true, false);
+    assert_eq!(app.active, Some(second), "a click opens the photo at once");
+    assert_eq!(app.selection.len(), 2);
+    let folder = catalog.media[1].path.parent().unwrap();
+    assert!(
+        !app.readable_folder(folder)
+            .contains(std::path::MAIN_SEPARATOR),
+        "the line under its name starts at the opened folder"
+    );
+    // Its saved choices are not known yet, so nothing is staged over them.
+    app.stage_manual([first], crate::core::decisions::Change::Trash(true));
+    assert!(app.decisions.is_empty());
+    assert_eq!(
+        app.navigation_notice.as_deref(),
+        Some(super::selection::STILL_READING)
+    );
+
+    let mut session = Session::default();
+    let saved = Decision {
+        rating: Some(4),
+        ..Default::default()
+    };
+    session.decisions.insert(first, saved);
+    let mut views = Saved {
+        step: Some(Step::Cull),
+        ..Default::default()
+    };
+    views.bookmarks.insert(
+        Step::Organize,
+        Bookmark {
+            active: Some(first),
+            selected: vec![first],
+            ..Default::default()
+        },
+    );
+    let _ = app.handle_event(&ctx, Event::Opened(Arc::new(catalog), session, views));
+    assert_eq!(app.navigation_notice, None, "rating works from here on");
+    let until = Instant::now() + worker_patience();
+    while app.pending_bookmark.is_some() {
+        app.poll(&ctx);
+        app.check_board();
+        app.refilter();
+        app.restore_bookmark();
+        assert!(Instant::now() < until, "saved view did not settle");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(app.step, Step::Organize);
+    assert_eq!(app.active, Some(second), "it stays open once loading ends");
+    assert!(app.selection.contains(first) && app.selection.contains(second));
+    assert_eq!(app.decisions[&first].rating, Some(4));
+}

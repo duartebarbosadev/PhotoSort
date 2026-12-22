@@ -548,8 +548,11 @@ impl PhotoSortApp {
     /// A folder as "Photos / 2025 / Trip": from the opened folder's name when
     /// it is inside it, otherwise the path with the home folder as "~".
     pub(super) fn readable_folder(&self, path: &std::path::Path) -> String {
+        // While a folder is read its root is still as it was typed or picked,
+        // and on Windows the photos found already carry a `\\?\` prefix.
+        let shown = std::path::PathBuf::from(crate::core::text::shown(path));
         if let Some(root) = self.root.as_deref()
-            && let Ok(relative) = path.strip_prefix(root)
+            && let Ok(relative) = shown.strip_prefix(crate::core::text::shown(root))
         {
             let name = root
                 .file_name()

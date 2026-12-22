@@ -65,6 +65,10 @@ pub(super) fn clear_trash_marks_label() -> String {
     format!("Clear all Trash marks · {}+D", super::dialogs::ALT)
 }
 
+/// Why a photo cannot be rated or marked yet.
+pub(super) const STILL_READING: &str =
+    "Photos can be rated and marked once the folder has been read";
+
 impl PhotoSortApp {
     pub(super) fn clear_trash_menu_item(&mut self, ui: &mut egui::Ui) {
         if ui.add_enabled(self.can_clear_trash_marks(), egui::Button::new(clear_trash_marks_label()))
@@ -105,7 +109,12 @@ impl PhotoSortApp {
         self.set_status(format!("Cleared {count} Trash marks"));
     }
     pub(super) fn stage_manual(&mut self, ids: impl IntoIterator<Item = MediaId>, change: Change) {
-        if self.busy {
+        // The folder's saved choices arrive once it has been read, and would
+        // replace one made before that.
+        if self.scanning {
+            self.navigation_notice = Some(STILL_READING.into());
+        }
+        if self.busy || self.scanning {
             return;
         }
         self.pending_bookmark = None;
@@ -136,13 +145,15 @@ impl PhotoSortApp {
         }
         self.changed_items(changed);
     }
+    /// Whether photos can be opened and selected. Organize shows a folder's
+    /// photos while it is still being read, and they open from the start.
     pub(super) fn selection_ready(&self) -> bool {
         let step = match self.step {
-            Step::Cull => self.browse_run.is_none(),
+            Step::Cull => self.browse_run.is_none() && !self.scanning,
             Step::Organize => !self.review && !self.filter_dirty,
             _ => false,
         };
-        step && !self.busy && !self.scanning
+        step && !self.busy
     }
     pub(super) fn scene_selection_ready(&self) -> bool {
         self.scene_editing() && !self.busy && !self.scanning && !self.filter_dirty
