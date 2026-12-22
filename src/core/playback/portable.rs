@@ -258,6 +258,14 @@ impl Backend for Player {
                 gst::MessageView::Eos(..) if self.segment.is_none_or(|s| message.seqnum() == s) => {
                     self.ended = true
                 }
+                // Everything in the file is ready to play, so a picture that
+                // is not there now never comes: a download of a video's sound
+                // alone looks like a video by its name.
+                gst::MessageView::AsyncDone(..)
+                    if !self.ready && self.pipeline.property::<i32>("n-video") == 0 =>
+                {
+                    anyhow::bail!("This file has sound but no picture")
+                }
                 _ => {}
             }
         }
@@ -349,6 +357,37 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+    /// One second of silence, named as a video.
+    fn sound_only(folder: &Path) -> std::path::PathBuf {
+        let rate = 8000u32;
+        let mut wav = Vec::new();
+        wav.extend(b"RIFF");
+        wav.extend((36 + rate).to_le_bytes());
+        wav.extend(b"WAVEfmt ");
+        wav.extend(16u32.to_le_bytes());
+        // PCM, one channel, 8 bits.
+        wav.extend([1u16, 1].map(u16::to_le_bytes).concat());
+        wav.extend([rate, rate].map(u32::to_le_bytes).concat());
+        wav.extend([1u16, 8].map(u16::to_le_bytes).concat());
+        wav.extend(b"data");
+        wav.extend(rate.to_le_bytes());
+        wav.resize(wav.len() + rate as usize, 128);
+        let path = folder.join("song.webm");
+        std::fs::write(&path, wav).unwrap();
+        path
+    }
+    /// It used to wait ten seconds for the picture, and every other
+    /// thumbnail and preview with it.
+    #[test]
+    fn a_file_with_only_sound_is_told_apart_at_once() {
+        initialize().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = sound_only(dir.path());
+        let started = Instant::now();
+        let error = thumbnail(&path, &|| false).unwrap_err();
+        assert_eq!(error.to_string(), "This file has sound but no picture");
+        assert!(started.elapsed() < Duration::from_secs(8));
     }
     #[test]
     fn real_video_playback_and_posters() {
