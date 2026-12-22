@@ -196,26 +196,28 @@ impl Catalog {
         // too. Keep one complete walk; do not follow file/directory links.
         // Only OS trash and system folders are left out, with all they hold.
         let mut listed = Vec::new();
-        walk::folders(&root, &cancelled, |folder| {
-            for item in folder.media {
+        walk::folders(&root, &cancelled, |part| {
+            for item in part.media {
                 catalog.media.push(item.clone());
                 pending.push(item);
                 if pending.len() >= 128 {
                     batch(std::mem::take(&mut pending));
                 }
             }
-            if let Some(identity) = folder.identity {
-                catalog
-                    .directory_identities
-                    .insert(folder.path.clone(), identity);
+            if let Some((folder, identity)) = part.folder {
+                if let Some(identity) = identity {
+                    catalog
+                        .directory_identities
+                        .insert(folder.clone(), identity);
+                }
+                catalog.directories.push(folder);
             }
-            catalog.directories.push(folder.path);
-            for (path, fingerprint) in folder.files {
+            for (path, fingerprint) in part.files {
                 catalog.inventory.push(path);
                 listed.push(fingerprint);
             }
-            catalog.system_folders.extend(folder.system_folders);
-            catalog.warnings.extend(folder.warnings);
+            catalog.system_folders.extend(part.system_folders);
+            catalog.warnings.extend(part.warnings);
         })?;
         // Folders are listed in no fixed order.
         catalog.directories.sort_by_cached_key(|path| order(path));
