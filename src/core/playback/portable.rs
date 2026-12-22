@@ -251,7 +251,7 @@ impl Backend for Player {
         for message in self.bus.iter().take(64) {
             match message.view() {
                 gst::MessageView::Error(error) => {
-                    anyhow::bail!("Video playback: {}", error.error())
+                    anyhow::bail!("{}", error.error())
                 }
                 // An earlier segment can finish before the owner receives a seek.
                 // Match GStreamer's sequence number rather than replaying its old EOS.

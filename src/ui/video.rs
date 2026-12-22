@@ -193,8 +193,12 @@ impl PhotoSortApp {
                     }
                 } else if let Some(error) = state.error.as_ref().filter(|_| owns) {
                     let mut recovery = |ui: &mut egui::Ui| {
-                        ui.label(RichText::new("Playback unavailable").color(colors().red))
-                            .on_hover_text(error);
+                        ui.label(RichText::new("Playback unavailable").color(colors().red));
+                        // Cut off, it shows its whole text on hover by itself.
+                        ui.add(
+                            egui::Label::new(RichText::new(error).small().color(colors().muted))
+                                .truncate(),
+                        );
                         ui.horizontal(|ui| {
                             if ui.button("Retry").clicked() {
                                 self.runtime.playback.select(None);
@@ -598,6 +602,58 @@ mod tests {
             }
         }
         assert!(app.requested.is_empty());
+        app.runtime.shutdown();
+    }
+
+    #[test]
+    fn a_video_that_cannot_play_says_why_inside_its_slot() {
+        let (mut app, _root) = app();
+        let ctx = egui::Context::default();
+        theme_install(&ctx);
+        ctx.enable_accesskit();
+        // Another file under its name is not the video the folder was read with.
+        std::fs::write(&app.media[0].path, "another file by now").unwrap();
+        let _ = ctx.run_test(input(true, egui::vec2(800.0, 600.0)), |ui| {
+            let ctx = &ui.ctx().clone();
+            app.sync_playback(ctx)
+        });
+        let until = Instant::now() + worker_patience();
+        while app.runtime.playback.snapshot().error.is_none() {
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        for size in [egui::vec2(300.0, 220.0), egui::vec2(1000.0, 500.0)] {
+            let mut slot = egui::Rect::NOTHING;
+            let mut output = None;
+            for _ in 0..3 {
+                output = Some(
+                    ctx.run_test(input(true, size + egui::vec2(40.0, 40.0)), |ui| {
+                        egui::CentralPanel::default().show(ui, |ui| {
+                            slot = egui::Rect::from_min_size(ui.cursor().min, size);
+                            app.video_canvas(ui, MediaId(1), 0, size);
+                        });
+                    }),
+                );
+            }
+            let tree = output.unwrap().platform_output.accesskit_update.unwrap();
+            let bounds = |text: &str| {
+                let (_, node) = tree
+                    .nodes
+                    .iter()
+                    .find(|(_, n)| n.label() == Some(text) || n.value() == Some(text))
+                    .expect(text);
+                node.bounds().unwrap()
+            };
+            let reason = bounds("Video changed; reopen the folder");
+            let buttons = bounds("Retry");
+            assert!(reason.y0 >= bounds("Playback unavailable").y1);
+            assert!(buttons.y0 >= reason.y1);
+            assert!(reason.x1 <= f64::from(slot.right()), "{size:?}: {reason:?}");
+            assert!(
+                buttons.y1 <= f64::from(slot.bottom()),
+                "{size:?}: {buttons:?}"
+            );
+        }
         app.runtime.shutdown();
     }
 
