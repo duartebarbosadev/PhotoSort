@@ -26,7 +26,7 @@ impl PhotoSortApp {
     /// Organize, Easy Delete and Pick Best show it beside their board or
     /// grid, outside Review.
     fn video_target(&self, ctx: &egui::Context) -> Option<&Media> {
-        if self.busy || self.scanning {
+        if self.busy {
             return None;
         }
         let id = self.active?;
@@ -143,12 +143,12 @@ impl PhotoSortApp {
                 ));
             }
         }
+        let opening = active && frame.is_none() && !(owns && state.error.is_some());
+        // Its still until the first frame of the film is there.
         let texture = if frame.is_some() {
             self.video_texture.as_ref().map(|(_, _, t)| t.clone())
-        } else if !active {
-            self.texture(id, false)
         } else {
-            None
+            self.texture(id, false)
         };
         let controls = if active && !compact { 80.0 } else { 34.0 };
         let image_rect = egui::Rect::from_min_max(
@@ -160,18 +160,17 @@ impl PhotoSortApp {
         );
         if let Some(texture) = texture {
             paint_image(ui, &texture, image_rect, 1.0, Vec2::ZERO, 0);
-        } else {
+        } else if !opening {
             painter.text(
                 image_rect.center(),
                 Align2::CENTER_CENTER,
-                if owns && state.loading {
-                    "Opening video…"
-                } else {
-                    "VIDEO"
-                },
+                "VIDEO",
                 FontId::proportional(13.0),
                 colors().muted,
             );
+        }
+        if opening {
+            loading_sign(ui, image_rect, "Opening video…");
         }
         let controls_rect = egui::Rect::from_min_max(
             egui::pos2(
@@ -252,6 +251,34 @@ impl PhotoSortApp {
                 .seek_relative(if pos.x < rect.center().x { -10.0 } else { 10.0 });
         }
     }
+}
+
+/// A turning spinner over its words on a dark pill, in the middle of `area`:
+/// readable on any picture.
+pub(super) fn loading_sign(ui: &egui::Ui, area: egui::Rect, words: &str) {
+    let painter = ui.painter().with_clip_rect(area);
+    let words = painter.layout_no_wrap(words.to_owned(), FontId::proportional(13.0), PHOTO_INK);
+    let (pad, gap, turn) = (12.0, 8.0, 16.0);
+    let pill = egui::Rect::from_center_size(
+        area.center(),
+        egui::vec2(2.0 * pad + turn + gap + words.size().x, 34.0),
+    );
+    painter.rect_filled(pill, 17.0, Color32::from_black_alpha(180));
+    egui::Spinner::new().color(PHOTO_INK).paint_at(
+        ui,
+        egui::Rect::from_center_size(
+            egui::pos2(pill.left() + pad + turn / 2.0, pill.center().y),
+            Vec2::splat(turn),
+        ),
+    );
+    painter.galley(
+        egui::pos2(
+            pill.left() + pad + turn + gap,
+            pill.center().y - words.size().y / 2.0,
+        ),
+        words,
+        PHOTO_INK,
+    );
 }
 
 fn playback_controls(ui: &mut egui::Ui, player: &playback::Player, state: &playback::Snapshot) {

@@ -142,6 +142,7 @@ fn run(options: photosort::core::startup::Options) -> eframe::Result<bool> {
     {
         tracing::warn!(%error, "could not start removing runtimes set aside earlier");
     }
+    photosort::core::playback::warm_up();
     photosort::ui::initialize_native_application()
         .map_err(|error| eframe::Error::AppCreation(Box::new(error)))?;
     let mut viewport = eframe::egui::ViewportBuilder::default()

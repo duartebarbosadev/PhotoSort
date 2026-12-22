@@ -41,6 +41,7 @@ fn missing_models_pause_all_ai_workflows_preserve_decisions_and_ignore_stale_res
         app.intro = super::super::intro::Intro::Due(
             super::super::intro::Clip::Step(step),
             "film.mp4".into(),
+            super::super::intro::Start::First,
         );
         app.models_needed(5, issue);
         app.open_due_model_setup(&ctx);

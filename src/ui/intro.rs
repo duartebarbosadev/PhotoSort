@@ -3,6 +3,7 @@
 //! that step is opened with a folder in it. Menu plays either again. The
 //! film has a player's controls along its bottom edge: play and pause, a
 //! bar to move through it, and its sound.
+use super::video::loading_sign;
 use super::*;
 use crate::core::{playback, preferences::Preferences};
 
@@ -13,8 +14,9 @@ pub(super) const AUTOPLAY: bool = !cfg!(any(test, feature = "test-isolation"));
 const RADIUS: u8 = 18;
 /// Seconds for the card to fade in once its first frame is ready.
 const FADE: f64 = 0.32;
-/// Seconds to wait for that frame before showing the card without it.
-const FIRST_FRAME_WAIT: f64 = 0.5;
+/// Seconds a film that starts by itself has to bring its first frame. The
+/// photos stay usable meanwhile; one that is later is dropped for this run.
+const FIRST_FRAME_LIMIT: f64 = 3.0;
 /// The film's shape until its first frame arrives.
 const ASPECT: f32 = 16.0 / 9.0;
 /// Keys that close the intro. Space pauses it, as in any player.
@@ -49,10 +51,18 @@ impl Clip {
         }
     }
 }
+/// What started a film.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Start {
+    /// Its first time: it waits out of the way until it can play.
+    First,
+    /// The Menu: its card opens at once.
+    Asked,
+}
 pub(super) enum Intro {
     Off,
     /// Plays at the next frame with no other dialog open.
-    Due(Clip, PathBuf),
+    Due(Clip, PathBuf, Start),
     Playing(Box<Film>),
 }
 /// The intro's own player: the review player follows the focused library
@@ -71,10 +81,11 @@ impl Intro {
         if !autoplay || preferences.intro_shown {
             return Self::Off;
         }
-        film_path(Clip::Tour).map_or(Self::Off, |path| Self::Due(Clip::Tour, path))
+        film_path(Clip::Tour).map_or(Self::Off, |path| Self::Due(Clip::Tour, path, Start::First))
     }
+    /// The film's card is up and holds the mouse and the keyboard.
     pub(super) fn playing(&self) -> bool {
-        matches!(self, Self::Playing(_))
+        matches!(self, Self::Playing(film) if film.shown.is_some())
     }
 }
 impl Film {
@@ -264,6 +275,23 @@ fn controls(
     }
     sound
 }
+/// A key, a mouse button or the wheel, whoever handled it. A key that is
+/// still held does not count again.
+fn pressed_anything(ctx: &egui::Context) -> bool {
+    ctx.input(|input| {
+        input.raw.events.iter().any(|event| {
+            matches!(
+                event,
+                egui::Event::Key {
+                    pressed: true,
+                    repeat: false,
+                    ..
+                } | egui::Event::PointerButton { pressed: true, .. }
+                    | egui::Event::MouseWheel { .. }
+            )
+        })
+    })
+}
 fn player(ctx: &egui::Context) -> playback::Player {
     // Unit tests script playback; a real decoder makes them timing-dependent.
     #[cfg(test)]
@@ -289,7 +317,7 @@ impl PhotoSortApp {
     }
     fn watch(&mut self, clip: Clip) {
         match film_path(clip) {
-            Some(path) => self.intro = Intro::Due(clip, path),
+            Some(path) => self.intro = Intro::Due(clip, path, Start::Asked),
             None => self.set_status("The intro film is missing from this installation".into()),
         }
     }
@@ -299,15 +327,16 @@ impl PhotoSortApp {
         let step = self.step;
         match &self.intro {
             // The step was left before its film could start.
-            Intro::Due(Clip::Step(due), _) if *due != step => self.intro = Intro::Off,
+            Intro::Due(Clip::Step(due), ..) if *due != step => self.intro = Intro::Off,
             Intro::Off
                 if self.step_intros
                     && self.root.is_some()
                     && !self.preferences_unreadable
-                    && !self.preferences.step_intros_shown.contains(&step) =>
+                    && !self.preferences.step_intros_shown.contains(&step)
+                    && !self.step_intros_dropped.contains(&step) =>
             {
                 match film_path(Clip::Step(step)) {
-                    Some(path) => self.intro = Intro::Due(Clip::Step(step), path),
+                    Some(path) => self.intro = Intro::Due(Clip::Step(step), path, Start::First),
                     // Nothing to play: not looked for again on every frame.
                     None => {
                         self.preferences.step_intros_shown.insert(step);
@@ -324,6 +353,9 @@ impl PhotoSortApp {
         let Intro::Playing(film) = &self.intro else {
             return;
         };
+        if film.shown.is_none() {
+            return;
+        }
         let pressed = |key| ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
         // Consume every skip key, so none reaches the window once it closes.
         if SKIP_KEYS.into_iter().filter(|key| pressed(*key)).count() > 0 {
@@ -354,10 +386,9 @@ impl PhotoSortApp {
             self.save_preferences();
         }
     }
-    fn start_intro(&mut self, ctx: &egui::Context, clip: Clip, path: PathBuf) {
-        self.intro = Intro::Off;
-        // Remembered as it opens: quitting part-way through, or a film that
-        // cannot play, must not bring it back on every launch.
+    /// Remembered once its card is up or it cannot play: quitting part-way
+    /// through, or a broken film, must not bring it back on every launch.
+    fn remember_intro(&mut self, clip: Clip) {
         let first = match clip {
             Clip::Tour => !std::mem::replace(&mut self.preferences.intro_shown, true),
             Clip::Step(step) => self.preferences.step_intros_shown.insert(step),
@@ -365,10 +396,14 @@ impl PhotoSortApp {
         if first {
             self.save_preferences();
         }
+    }
+    fn start_intro(&mut self, ctx: &egui::Context, clip: Clip, path: PathBuf, start: Start) {
+        self.intro = Intro::Off;
         let fingerprint = match Fingerprint::read(&path) {
             Ok(fingerprint) => fingerprint,
             Err(error) => {
                 tracing::warn!(%error, "intro unavailable");
+                self.remember_intro(clip);
                 return;
             }
         };
@@ -384,11 +419,12 @@ impl PhotoSortApp {
             player.volume(0.0);
         }
         player.toggle();
+        let now = ctx.input(|i| i.time);
         self.intro = Intro::Playing(Box::new(Film {
             clip,
             player,
-            opened: ctx.input(|i| i.time),
-            shown: None,
+            opened: now,
+            shown: (start == Start::Asked).then_some(now),
             texture: None,
         }));
     }
@@ -406,9 +442,9 @@ impl PhotoSortApp {
             && !self.departure_pending()
             && self.crash_notice.is_none()
             && self.error.is_none()
-            && let Intro::Due(clip, path) = std::mem::replace(&mut self.intro, Intro::Off)
+            && let Intro::Due(clip, path, start) = std::mem::replace(&mut self.intro, Intro::Off)
         {
-            self.start_intro(ctx, clip, path);
+            self.start_intro(ctx, clip, path, start);
         }
         // That answer must not wait under the film.
         if self.departure_pending() {
@@ -420,7 +456,9 @@ impl PhotoSortApp {
         let state = film.player.snapshot();
         if let Some(error) = &state.error {
             tracing::warn!(%error, "intro could not play");
+            let clip = film.clip;
             self.intro = Intro::Off;
+            self.remember_intro(clip);
             return;
         }
         if state.ended {
@@ -455,14 +493,31 @@ impl PhotoSortApp {
             }
         }
         let now = ctx.input(|i| i.time);
-        if film.shown.is_none() && (film.texture.is_some() || now - film.opened >= FIRST_FRAME_WAIT)
-        {
+        let clip = film.clip;
+        if film.shown.is_none() && film.texture.is_some() {
             film.shown = Some(now);
+            self.remember_intro(clip);
         }
-        // Invisible until the card appears, but already holding the input.
-        let alpha = film.shown.map_or(0.0, |shown| {
-            fade(now - shown, self.preferences.reduce_motion)
-        });
+        let Intro::Playing(film) = &self.intro else {
+            return;
+        };
+        let Some(shown) = film.shown else {
+            // The key or click that opened the step is in the film's first frame.
+            let pressed = now > film.opened && pressed_anything(ctx);
+            if now - film.opened >= FIRST_FRAME_LIMIT || pressed {
+                // Someone already working, or waiting this long, does not
+                // want a film to open over the photos.
+                tracing::debug!("intro dropped before its first frame");
+                self.intro = Intro::Off;
+                if let Clip::Step(step) = clip {
+                    self.step_intros_dropped.insert(step);
+                }
+            } else {
+                ctx.request_repaint_after(Duration::from_millis(50));
+            }
+            return;
+        };
+        let alpha = fade(now - shown, self.preferences.reduce_motion);
         if alpha < 1.0 {
             ctx.request_repaint();
         }
@@ -501,17 +556,26 @@ impl PhotoSortApp {
                     .as_shape(card, RADIUS),
                 );
                 match texture {
-                    Some(texture) => painter.add(
-                        egui::epaint::RectShape::filled(card, RADIUS, Color32::WHITE).with_texture(
-                            texture,
-                            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
-                        ),
-                    ),
-                    None => painter.add(egui::epaint::RectShape::filled(
-                        card,
-                        RADIUS,
-                        Color32::BLACK,
-                    )),
+                    Some(texture) => {
+                        painter.add(
+                            egui::epaint::RectShape::filled(card, RADIUS, Color32::WHITE)
+                                .with_texture(
+                                    texture,
+                                    egui::Rect::from_min_max(
+                                        egui::Pos2::ZERO,
+                                        egui::pos2(1.0, 1.0),
+                                    ),
+                                ),
+                        );
+                    }
+                    None => {
+                        painter.add(egui::epaint::RectShape::filled(
+                            card,
+                            RADIUS,
+                            Color32::BLACK,
+                        ));
+                        loading_sign(ui, card, "Opening the film…")
+                    }
                 };
                 painter.rect_stroke(
                     card,
@@ -627,7 +691,7 @@ mod tests {
         // The checkout's film is found from the crate root, where tests run.
         assert!(matches!(
             Intro::at_startup(&fresh, true),
-            Intro::Due(Clip::Tour, _)
+            Intro::Due(Clip::Tour, ..)
         ));
         // Every step has a film of its own beside it.
         for step in Step::ALL {
@@ -670,8 +734,13 @@ mod playback_tests {
         assert!(matches!(app.intro, Intro::Due(..)));
         app
     }
+    /// One frame, and as many more as a film that started needs to be shown.
     fn frame(app: &mut PhotoSortApp, ctx: &egui::Context, events: Vec<egui::Event>) {
         let _ = ctx.run_test(input(events), |ui| app.update_workspace(ui, false));
+        while matches!(app.intro, Intro::Playing(_)) && !app.intro.playing() {
+            std::thread::sleep(Duration::from_millis(20));
+            let _ = ctx.run_test(input(vec![]), |ui| app.update_workspace(ui, false));
+        }
     }
     fn saved(root: &std::path::Path) -> Preferences {
         let until = Instant::now() + worker_patience();
@@ -829,6 +898,10 @@ mod playback_tests {
     /// One frame of an intro with nothing else drawn.
     fn overlay(app: &mut PhotoSortApp, ctx: &egui::Context) {
         let _ = ctx.run_test(input(vec![]), |ui| app.intro_overlay(&ui.ctx().clone()));
+        while matches!(app.intro, Intro::Playing(_)) && !app.intro.playing() {
+            std::thread::sleep(Duration::from_millis(20));
+            let _ = ctx.run_test(input(vec![]), |ui| app.intro_overlay(&ui.ctx().clone()));
+        }
     }
     /// The film playing, if any.
     fn playing(app: &PhotoSortApp) -> Option<Clip> {
@@ -844,6 +917,73 @@ mod playback_tests {
             app.intro_keys(&ctx);
             app.intro_overlay(&ctx);
         });
+    }
+
+    /// A film whose decoder is still starting.
+    fn starting(app: &mut PhotoSortApp, ctx: &egui::Context, clip: Clip, start: Start) {
+        let path = film_path(clip).unwrap();
+        let player = playback::slow_test_player(Duration::from_secs(5));
+        player.select(Some(&Media {
+            id: MediaId::for_path(&path),
+            fingerprint: Fingerprint::read(&path).unwrap(),
+            path,
+            kind: MediaKind::Video,
+        }));
+        let now = ctx.input(|i| i.time);
+        app.intro = Intro::Playing(Box::new(Film {
+            clip,
+            player,
+            opened: now,
+            shown: (start == Start::Asked).then_some(now),
+            texture: None,
+        }));
+    }
+
+    #[test]
+    fn a_film_that_is_not_ready_never_holds_the_photos_or_the_window() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = first_launch(root.path());
+        app.step_intros = true;
+        app.root = Some(root.path().to_path_buf());
+        let ctx = egui::Context::default();
+        theme_install(&ctx);
+        let step = app.step;
+        let started = Instant::now();
+        let run = |app: &mut PhotoSortApp, events: Vec<egui::Event>| {
+            let _ = ctx.run_test(input(events), |ui| app.intro_overlay(&ui.ctx().clone()));
+        };
+        // The key that opens the step starts its film and does not drop it,
+        // nor does holding that key.
+        let path = film_path(Clip::Step(step)).unwrap();
+        app.intro = Intro::Due(Clip::Step(step), path, Start::First);
+        run(&mut app, vec![key(egui::Key::Num2)]);
+        assert!(matches!(app.intro, Intro::Playing(_)));
+        starting(&mut app, &ctx, Clip::Step(step), Start::First);
+        run(&mut app, vec![key(egui::Key::Num2)]);
+        assert!(matches!(app.intro, Intro::Playing(_)), "the key is held");
+        assert!(app.step_intros_dropped.is_empty());
+        // Started by itself: out of the way, and gone at the first key.
+        starting(&mut app, &ctx, Clip::Step(step), Start::First);
+        run(&mut app, vec![]);
+        assert!(matches!(app.intro, Intro::Playing(_)));
+        assert!(!app.other_modal_active(), "the photos stay usable");
+        run(&mut app, vec![key(egui::Key::ArrowRight)]);
+        assert!(matches!(app.intro, Intro::Off));
+        // Not again in this run, but the next launch may show it.
+        run(&mut app, vec![]);
+        assert!(matches!(app.intro, Intro::Off));
+        assert!(!app.preferences.step_intros_shown.contains(&step));
+        // Asked for in the Menu: its card is up at once, and closes.
+        starting(&mut app, &ctx, Clip::Step(step), Start::Asked);
+        run(&mut app, vec![]);
+        assert!(app.other_modal_active());
+        skip(&mut app, &ctx);
+        assert!(matches!(app.intro, Intro::Off));
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "closing a film waited for its decoder"
+        );
+        app.runtime.shutdown();
     }
 
     #[test]
