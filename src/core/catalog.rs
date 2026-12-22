@@ -1,3 +1,5 @@
+mod walk;
+
 use super::model::*;
 use super::text;
 use anyhow::{Context, Result};
@@ -5,7 +7,6 @@ use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
 };
-use walkdir::WalkDir;
 
 /// Folders an operating system or a NAS keeps for itself: trash, thumbnails
 /// and indexes. What is inside is not the library's.
@@ -27,15 +28,16 @@ const SYSTEM_FOLDERS: [&str; 12] = [
 /// True for a folder the scan must not enter or list. The folder the walk
 /// starts from is never one, so a library can still be opened anywhere.
 pub(crate) fn is_system_folder(entry: &walkdir::DirEntry) -> bool {
-    entry.depth() > 0
-        && entry.file_type().is_dir()
-        && entry.file_name().to_str().is_some_and(|name| {
-            // Linux keeps one trash per user at the top of a volume: ".Trash-1000".
-            name.starts_with(".Trash-")
-                || SYSTEM_FOLDERS
-                    .iter()
-                    .any(|known| name.eq_ignore_ascii_case(known))
-        })
+    entry.depth() > 0 && entry.file_type().is_dir() && is_system_name(entry.file_name())
+}
+fn is_system_name(name: &std::ffi::OsStr) -> bool {
+    name.to_str().is_some_and(|name| {
+        // Linux keeps one trash per user at the top of a volume: ".Trash-1000".
+        name.starts_with(".Trash-")
+            || SYSTEM_FOLDERS
+                .iter()
+                .any(|known| name.eq_ignore_ascii_case(known))
+    })
 }
 
 /// What does not keep a folder alive once Organize has moved its photos out:
@@ -193,66 +195,32 @@ impl Catalog {
         // Media and Organize inventory are discovered inside hidden folders
         // too. Keep one complete walk; do not follow file/directory links.
         // Only OS trash and system folders are left out, with all they hold.
-        let mut system_folders = Vec::new();
-        let walk = WalkDir::new(&root)
-            .follow_links(false)
-            .into_iter()
-            .filter_entry(|entry| {
-                let system = is_system_folder(entry);
-                if system {
-                    system_folders.push(entry.path().to_path_buf());
-                }
-                !system
-            });
-        for entry in walk {
-            if cancelled() {
-                anyhow::bail!("Cancelled");
-            }
-            let entry = match entry {
-                Ok(e) => e,
-                Err(e) => {
-                    catalog.warnings.push(e.to_string());
-                    continue;
-                }
-            };
-            if entry.file_type().is_dir() {
-                catalog.directories.push(entry.path().to_path_buf());
-                match Fingerprint::read_directory(entry.path()) {
-                    Ok(fingerprint) => {
-                        catalog
-                            .directory_identities
-                            .insert(entry.path().to_path_buf(), fingerprint.identity);
-                    }
-                    Err(error) => catalog.warnings.push(error.to_string()),
+        let mut listed = Vec::new();
+        walk::folders(&root, &cancelled, |part| {
+            for item in part.media {
+                catalog.media.push(item.clone());
+                pending.push(item);
+                if pending.len() >= 128 {
+                    batch(std::mem::take(&mut pending));
                 }
             }
-            // A copy still being written, or left by a crash, is not a library file.
-            if !entry.file_type().is_file()
-                || super::operations::is_temporary_name(entry.file_name())
-            {
-                continue;
-            }
-            let path = entry.into_path();
-            catalog.inventory.push(path.clone());
-            if let Some(kind) = MediaKind::from_path(&path) {
-                match Fingerprint::read(&path) {
-                    Ok(fingerprint) => {
-                        let item = Media {
-                            id: MediaId::for_path(&path),
-                            path,
-                            kind,
-                            fingerprint,
-                        };
-                        catalog.media.push(item.clone());
-                        pending.push(item);
-                    }
-                    Err(e) => catalog.warnings.push(e.to_string()),
+            if let Some((folder, identity)) = part.folder {
+                if let Some(identity) = identity {
+                    catalog
+                        .directory_identities
+                        .insert(folder.clone(), identity);
                 }
+                catalog.directories.push(folder);
             }
-            if pending.len() >= 128 {
-                batch(std::mem::take(&mut pending));
+            for (path, fingerprint) in part.files {
+                catalog.inventory.push(path);
+                listed.push(fingerprint);
             }
-        }
+            catalog.system_folders.extend(part.system_folders);
+            catalog.warnings.extend(part.warnings);
+        })?;
+        // Folders are listed in no fixed order.
+        catalog.directories.sort_by_cached_key(|path| order(path));
         if !pending.is_empty() {
             batch(pending);
         }
@@ -265,23 +233,16 @@ impl Catalog {
             .filter(|group| group.iter().all(|path| is_xmp(path)))
             .flatten()
             .collect();
-        // The single walk owns discovery. Capture only eligible supporting-file
-        // identities once, after every media directory is known; no content reads.
-        let mut fingerprints = HashMap::new();
-        let mut unread = Vec::new();
-        for (id, path) in catalog.supporting_files() {
-            anyhow::ensure!(!cancelled(), "Cancelled");
-            match Fingerprint::read(path) {
-                Ok(fingerprint) => {
-                    fingerprints.insert(id, fingerprint);
-                }
-                Err(error) => unread.push(error.to_string()),
-            }
-        }
-        catalog.supporting_fingerprints = fingerprints;
-        catalog.warnings.append(&mut unread);
+        // Only the files that follow their folder keep the identity the walk
+        // gave them; which ones do is known once every photo is.
+        catalog.supporting_fingerprints = catalog
+            .supporting()
+            .files
+            .iter()
+            .filter_map(|file| Some((file.id, listed[file.place]?)))
+            .collect();
+        anyhow::ensure!(!cancelled(), "Cancelled");
         catalog.media.sort_by(|a, b| a.path.cmp(&b.path));
-        catalog.system_folders = system_folders;
         // Worked out here, on the scan's thread, so that the first count of
         // staged changes costs the window nothing.
         catalog.census();
@@ -417,6 +378,18 @@ impl Catalog {
     }
 }
 
+/// Sorts as the path itself does, compared as plain bytes: paths compared
+/// name by name take seconds for a million files.
+fn order(path: &Path) -> Vec<u8> {
+    let mut key = path.as_os_str().as_encoded_bytes().to_vec();
+    for byte in &mut key {
+        if std::path::is_separator(char::from(*byte)) {
+            *byte = 0;
+        }
+    }
+    key
+}
+
 /// The files that follow their folder without being photos or videos, and
 /// the folders they are in.
 #[derive(Default)]
@@ -477,20 +450,7 @@ impl Supporting {
                 });
             }
         }
-        // The order of the paths themselves, compared as plain bytes: a
-        // path compared name by name takes seconds for a million files.
-        files.sort_by_cached_key(|file| {
-            let mut key = catalog.inventory[file.place]
-                .as_os_str()
-                .as_encoded_bytes()
-                .to_vec();
-            for byte in &mut key {
-                if std::path::is_separator(char::from(*byte)) {
-                    *byte = 0;
-                }
-            }
-            key
-        });
+        files.sort_by_cached_key(|file| order(&catalog.inventory[file.place]));
         files.dedup_by_key(|file| file.id);
         Self { files, folders }
     }

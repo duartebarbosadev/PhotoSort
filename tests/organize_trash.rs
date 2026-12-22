@@ -178,6 +178,39 @@ fn organize_trash_documents_do_not_expand_photo_companions_or_load_metadata() {
             .contains("changed since discovery")
     );
 }
+/// A folder is listed with its files' sizes and dates, which Windows leaves
+/// out of date for a file changed under a second name (a hard link).
+/// Whatever the listing said, only the file as it is now is ever planned.
+#[test]
+fn a_file_changed_under_a_second_name_is_refused_or_planned_as_it_is_now() {
+    let (_dir, c) = fixture();
+    let note = c.root.join("A/photo.txt");
+    let second = c.root.join("A-1/second.txt");
+    fs::hard_link(&note, &second).unwrap();
+    fs::write(&second, b"changed under the second name").unwrap();
+    let decisions = HashMap::from([(
+        id(&c, "A/photo.txt"),
+        Decision {
+            rejected: true,
+            ..Default::default()
+        },
+    )]);
+    let planned = |c: &Catalog| {
+        let plan = operations::decisions_plan(c, &decisions, true)?;
+        let Action::Trash { files } = &plan.actions[0] else {
+            panic!("only a Trash mark is staged");
+        };
+        let file = files.iter().find(|file| file.path == note).unwrap();
+        assert_eq!(file.fingerprint, Fingerprint::read(&note).unwrap());
+        anyhow::Ok(())
+    };
+    let read = || Catalog::scan(&c.root, || false, |_| {}).unwrap();
+    if let Err(error) = planned(&read()) {
+        assert!(error.to_string().contains("changed since discovery"));
+    }
+    // Planning opened it, so reading the folder again settles it.
+    planned(&read()).unwrap();
+}
 #[test]
 fn organize_trash_review_rechecks_documents_before_mutating_and_retains_retry() {
     let (_dir, c) = fixture();
