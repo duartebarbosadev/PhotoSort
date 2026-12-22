@@ -92,13 +92,13 @@ impl PhotoSortApp {
             year: crate::core::dates::current_year(),
         }
     }
-    /// [`Self::organize_labels`], kept until the library or the metadata
+    /// [`Self::photo_labels`], kept until the library or the metadata
     /// the folders are named from changes. A grouping from an analysis is
     /// worked out each time: its result is replaced in place.
     pub(in crate::ui::workspace) fn proposed_labels(&mut self) -> Arc<HashMap<MediaId, String>> {
         if self.automatic_organize_mode() {
             self.board.proposal = None;
-            return Arc::new(self.organize_labels());
+            return Arc::new(self.photo_labels());
         }
         let key = self.proposal_key();
         if let Some((kept, labels)) = &self.board.proposal
@@ -106,7 +106,7 @@ impl PhotoSortApp {
         {
             return labels.clone();
         }
-        let labels = Arc::new(self.organize_labels());
+        let labels = Arc::new(self.photo_labels());
         self.board.proposal = Some((key, labels.clone()));
         labels
     }
@@ -161,6 +161,7 @@ impl PhotoSortApp {
             folder,
             labels: generated,
             changes: None,
+            listed: None,
         }
     }
     /// Why the grouping has no result yet; never while the original
@@ -301,27 +302,91 @@ impl PhotoSortApp {
             }
             last = Some(folder);
         }
+        // A library can have a hundred thousand folders, and the board is
+        // arranged again whenever something about its photos is read.
+        let listed: Vec<_> = sections
+            .iter()
+            .map(|section| (section.path.clone(), section.range.len()))
+            .collect();
+        if inputs.listed.as_ref() != Some(&listed) {
+            self.board.folders = self.folder_rows(&inputs, &listed);
+            inputs.listed = Some(listed);
+        }
+        self.board.unplaced = sections
+            .iter()
+            .filter(|s| s.path.is_none())
+            .map(|s| s.range.len())
+            .sum();
+        self.board.unplaced_videos = sections
+            .iter()
+            .filter(|s| s.path.is_none())
+            .map(|s| s.videos)
+            .sum();
+        self.board.sections = sections;
+        self.board.key = Some(key);
+        self.board.inputs = Some(inputs);
+        self.arrange_people();
+        let folders = &self.board.folders;
+        self.board
+            .focus
+            .retain(|focus| folders.iter().any(|f| &f.path == focus));
+        if let Some(anchor) = &self.board.folder_anchor
+            && !folders.iter().any(|f| &f.path == anchor)
+        {
+            self.board.folder_anchor = None;
+        }
+        self.read_board_shapes();
+    }
+    /// The tree's rows, from how many photos each folder shows.
+    fn folder_rows(&self, inputs: &Inputs, listed: &[(Option<String>, usize)]) -> Vec<FolderRow> {
+        let original = self.board.original;
+        let draft = self
+            .organize_drafts
+            .get(&self.group_mode)
+            .filter(|_| !original);
         // The tree: the draft's folders (which keep empty ones), or every
         // proposed folder and its parents.
         let mut paths: std::collections::BTreeSet<String> = match (draft, &self.catalog) {
             (Some(draft), _) => draft.folders().clone(),
             // Every folder on disk, empty ones included.
-            (None, Some(catalog)) if original => Draft::from_catalog(catalog, HashMap::new())
-                .folders()
-                .clone(),
+            (None, Some(catalog)) if original => catalog
+                .directories
+                .iter()
+                .filter_map(|path| path.strip_prefix(&catalog.root).ok())
+                .filter_map(crate::core::names::relative_label)
+                .collect(),
+            // The library's own folders, with the ones that hold only other
+            // files.
+            (None, Some(catalog)) if self.group_mode == GroupMode::Current => inputs
+                .folders
+                .iter()
+                .chain(
+                    catalog
+                        .supporting()
+                        .folders()
+                        .iter()
+                        .filter_map(|folder| folder.label.as_ref()),
+                )
+                .cloned()
+                .collect(),
             (None, _) => inputs.folders.iter().cloned().collect(),
         };
-        for path in paths.clone() {
-            let mut parent = path.as_str();
-            while let Some((prefix, _)) = parent.rsplit_once('/') {
-                paths.insert(prefix.to_owned());
-                parent = prefix;
+        // A parent that is listed already brings its own parents.
+        let mut above = Vec::new();
+        for path in &paths {
+            let mut folder = path.as_str();
+            while let Some((parent, _)) = folder.rsplit_once('/')
+                && !paths.contains(parent)
+            {
+                above.push(parent.to_owned());
+                folder = parent;
             }
         }
+        paths.extend(above);
         paths.insert(String::new());
-        let direct: HashMap<&str, usize> = sections
+        let direct: HashMap<&str, usize> = listed
             .iter()
-            .filter_map(|s| Some((s.path.as_deref()?, s.range.len())))
+            .filter_map(|(path, count)| Some((path.as_deref()?, *count)))
             .collect();
         // Each folder's items count toward it and every folder above it.
         let mut totals: HashMap<&str, usize> = HashMap::new();
@@ -336,9 +401,8 @@ impl PhotoSortApp {
             }
         }
         let folders: Vec<FolderRow> = paths
-            .iter()
+            .into_iter()
             .map(|path| FolderRow {
-                path: path.clone(),
                 depth: if path.is_empty() {
                     0
                 } else {
@@ -346,11 +410,12 @@ impl PhotoSortApp {
                 },
                 direct: direct.get(path.as_str()).copied().unwrap_or(0),
                 total: totals.get(path.as_str()).copied().unwrap_or(0),
+                path,
             })
             .collect();
         // A generated grouping lists the folders it fills, not the library's
         // existing folders it empties; folders made on the board stay.
-        let folders = if self.group_mode == GroupMode::Current || original {
+        if self.group_mode == GroupMode::Current || original {
             folders
         } else {
             let created = draft.map(|d| d.created_folders());
@@ -362,32 +427,7 @@ impl PhotoSortApp {
                         || created.is_some_and(|c| c.iter().any(|p| within(p, &f.path)))
                 })
                 .collect()
-        };
-        self.board.unplaced = sections
-            .iter()
-            .filter(|s| s.path.is_none())
-            .map(|s| s.range.len())
-            .sum();
-        self.board.unplaced_videos = sections
-            .iter()
-            .filter(|s| s.path.is_none())
-            .map(|s| s.videos)
-            .sum();
-        self.board.sections = sections;
-        self.board.folders = folders;
-        self.board.key = Some(key);
-        self.board.inputs = Some(inputs);
-        self.arrange_people();
-        let folders = &self.board.folders;
-        self.board
-            .focus
-            .retain(|focus| folders.iter().any(|f| &f.path == focus));
-        if let Some(anchor) = &self.board.folder_anchor
-            && !folders.iter().any(|f| &f.path == anchor)
-        {
-            self.board.folder_anchor = None;
         }
-        self.read_board_shapes();
     }
     /// Reads the shapes of the photos the board does not know the shape of
     /// yet, ahead of their thumbnails and in board order, the folders shown

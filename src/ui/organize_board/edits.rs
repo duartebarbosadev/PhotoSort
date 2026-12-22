@@ -616,7 +616,7 @@ impl PhotoSortApp {
                 });
             }
             FolderAction::Remove(path) => {
-                let initial = self.proposed_labels();
+                let initial = self.organize_labels();
                 let Some(draft) = self.board_draft() else {
                     return;
                 };

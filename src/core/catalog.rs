@@ -156,6 +156,10 @@ pub struct Catalog {
     /// What each folder holds, worked out once: see [`Catalog::census`].
     #[doc(hidden)]
     pub census: std::sync::OnceLock<Census>,
+    /// The files that follow their folder, worked out once: see
+    /// [`Catalog::supporting`].
+    #[doc(hidden)]
+    pub supporting: std::sync::OnceLock<Supporting>,
     /// The system moves "._name" files with their file on this library's
     /// volume, so PhotoSort plans nothing for them. See the function.
     pub system_moves_apple_double: bool,
@@ -263,24 +267,19 @@ impl Catalog {
             .collect();
         // The single walk owns discovery. Capture only eligible supporting-file
         // identities once, after every media directory is known; no content reads.
-        let directories: HashSet<_> = catalog
-            .media
-            .iter()
-            .filter_map(|m| m.path.parent())
-            .collect();
-        for path in &catalog.inventory {
+        let mut fingerprints = HashMap::new();
+        let mut unread = Vec::new();
+        for (id, path) in catalog.supporting_files() {
             anyhow::ensure!(!cancelled(), "Cancelled");
-            if catalog.is_supporting_file(path, &directories) {
-                match Fingerprint::read(path) {
-                    Ok(fingerprint) => {
-                        catalog
-                            .supporting_fingerprints
-                            .insert(MediaId::for_path(path), fingerprint);
-                    }
-                    Err(error) => catalog.warnings.push(error.to_string()),
+            match Fingerprint::read(path) {
+                Ok(fingerprint) => {
+                    fingerprints.insert(id, fingerprint);
                 }
+                Err(error) => unread.push(error.to_string()),
             }
         }
+        catalog.supporting_fingerprints = fingerprints;
+        catalog.warnings.append(&mut unread);
         catalog.media.sort_by(|a, b| a.path.cmp(&b.path));
         catalog.system_folders = system_folders;
         // Worked out here, on the scan's thread, so that the first count of
@@ -297,33 +296,43 @@ impl Catalog {
     /// files in media directories or their descendants. An XMP file is one of
     /// them only when no photo or video beside it owns it.
     pub fn organize_files(&self) -> Vec<(MediaId, &Path)> {
-        let directories: HashSet<_> = self.media.iter().filter_map(|m| m.path.parent()).collect();
-        let mut files: Vec<_> = self
-            .media
+        self.media
             .iter()
             .map(|m| (m.id, m.path.as_path()))
-            .collect();
-        files.extend(self.supporting_in(&directories));
-        files
+            .chain(self.supporting_files())
+            .collect()
     }
 
     /// The files that are not photos or videos and follow their folder when
     /// it is renamed or moved: a lone XMP, a notes file, an AppleDouble file
-    /// the system does not move itself.
-    pub fn supporting_files(&self) -> Vec<(MediaId, &Path)> {
-        let directories: HashSet<_> = self.media.iter().filter_map(|m| m.path.parent()).collect();
-        self.supporting_in(&directories)
+    /// the system does not move itself. In path order.
+    pub fn supporting_files(&self) -> impl Iterator<Item = (MediaId, &Path)> {
+        self.supporting_in(|_| true).map(|(id, path, _)| (id, path))
     }
-    fn supporting_in(&self, directories: &HashSet<&Path>) -> Vec<(MediaId, &Path)> {
-        let mut extras: Vec<_> = self
-            .inventory
+    /// The supporting files directly in the folders `wanted` answers yes
+    /// for, asked once a folder, each with its folder.
+    pub fn supporting_in(
+        &self,
+        wanted: impl FnMut(&SupportingFolder) -> bool,
+    ) -> impl Iterator<Item = (MediaId, &Path, &SupportingFolder)> {
+        let Supporting { files, folders } = self.supporting();
+        let wanted: Vec<bool> = folders.iter().map(wanted).collect();
+        files
             .iter()
-            .filter(|path| self.is_supporting_file(path, directories))
-            .map(|path| (MediaId::for_path(path), path.as_path()))
-            .collect();
-        extras.sort_by(|a, b| a.1.cmp(b.1));
-        extras.dedup_by(|a, b| a.1 == b.1);
-        extras
+            .filter(move |file| wanted[file.folder])
+            .map(|file| {
+                (
+                    file.id,
+                    self.inventory[file.place].as_path(),
+                    &folders[file.folder],
+                )
+            })
+    }
+    /// The supporting files with their folders. A library can hold far more
+    /// of them than photos, so they are looked for once per catalog, on the
+    /// scan's thread, and never by the window.
+    pub fn supporting(&self) -> &Supporting {
+        self.supporting.get_or_init(|| Supporting::new(self))
     }
 
     /// AppleDouble files ("._IMG_0001.JPG", "._IMG_0001.xmp") are supporting
@@ -335,21 +344,17 @@ impl Catalog {
     /// is never one. It stays where it is, so it makes no folder at the
     /// destination; a folder the moves leave with nothing else is listed in
     /// the review and goes to the Trash with it.
-    fn is_supporting_file(&self, path: &Path, directories: &HashSet<&Path>) -> bool {
+    fn is_supporting_kind(&self, path: &Path) -> bool {
         let stays = path
             .file_name()
             .is_some_and(|name| stays_behind(name, self.system_moves_apple_double));
-        let supporting = if is_apple_double(path) {
+        if is_apple_double(path) {
             !stays
         } else if is_xmp(path) {
             self.unowned_sidecars.contains(path)
         } else {
             MediaKind::from_path(path).is_none() && !stays
-        };
-        supporting
-            && path
-                .parent()
-                .is_some_and(|parent| parent.ancestors().any(|p| directories.contains(p)))
+        }
     }
 
     /// Files that share a name in one folder, keyed by that name without its
@@ -412,6 +417,88 @@ impl Catalog {
     }
 }
 
+/// The files that follow their folder without being photos or videos, and
+/// the folders they are in.
+#[derive(Default)]
+pub struct Supporting {
+    /// In path order.
+    files: Vec<SupportingFile>,
+    folders: Vec<SupportingFolder>,
+}
+struct SupportingFile {
+    id: MediaId,
+    /// Its place in the catalog's inventory.
+    place: usize,
+    /// Its place in `folders`.
+    folder: usize,
+}
+/// A folder that holds supporting files.
+pub struct SupportingFolder {
+    pub path: PathBuf,
+    /// The folder relative to the library; `None` when its name is not
+    /// valid Unicode, and its files stay where they are.
+    pub label: Option<String>,
+}
+impl Supporting {
+    fn new(catalog: &Catalog) -> Self {
+        let media: HashSet<&Path> = catalog
+            .media
+            .iter()
+            .filter_map(|m| m.path.parent())
+            .collect();
+        // Many files share a folder: each folder is looked at once.
+        let mut known: HashMap<&Path, Option<usize>> = HashMap::new();
+        let mut folders = Vec::new();
+        let mut files = Vec::new();
+        for (place, path) in catalog.inventory.iter().enumerate() {
+            let Some(parent) = path.parent() else {
+                continue;
+            };
+            if !catalog.is_supporting_kind(path) {
+                continue;
+            }
+            let folder = *known.entry(parent).or_insert_with(|| {
+                parent.ancestors().any(|p| media.contains(p)).then(|| {
+                    folders.push(SupportingFolder {
+                        path: parent.to_path_buf(),
+                        label: parent
+                            .strip_prefix(&catalog.root)
+                            .ok()
+                            .and_then(super::names::relative_label),
+                    });
+                    folders.len() - 1
+                })
+            });
+            if let Some(folder) = folder {
+                files.push(SupportingFile {
+                    id: MediaId::for_path(path),
+                    place,
+                    folder,
+                });
+            }
+        }
+        // The order of the paths themselves, compared as plain bytes: a
+        // path compared name by name takes seconds for a million files.
+        files.sort_by_cached_key(|file| {
+            let mut key = catalog.inventory[file.place]
+                .as_os_str()
+                .as_encoded_bytes()
+                .to_vec();
+            for byte in &mut key {
+                if std::path::is_separator(char::from(*byte)) {
+                    *byte = 0;
+                }
+            }
+            key
+        });
+        files.dedup_by_key(|file| file.id);
+        Self { files, folders }
+    }
+    pub fn folders(&self) -> &[SupportingFolder] {
+        &self.folders
+    }
+}
+
 /// What the last scan found in each folder: enough to tell which folders a
 /// set of moves leaves with only files that stay behind, as the plan does by
 /// reading the disk (`operations::leftovers_after`), without reading it.
@@ -462,10 +549,13 @@ impl Census {
             }
         }
         let media: HashSet<&Path> = catalog.media.iter().map(|m| m.path.as_path()).collect();
-        let media_folders: HashSet<&Path> = media.iter().filter_map(|path| path.parent()).collect();
+        let mut supporting = vec![false; catalog.inventory.len()];
+        for file in &catalog.supporting().files {
+            supporting[file.place] = true;
+        }
         // "._name" files that go wherever "name" goes.
         let mut following = Vec::new();
-        for path in &catalog.inventory {
+        for (place, path) in catalog.inventory.iter().enumerate() {
             let (Some(name), Some(folder)) = (
                 path.file_name(),
                 path.parent().and_then(|parent| folders.get_mut(parent)),
@@ -478,7 +568,7 @@ impl Census {
                     true => folder.movers += 1,
                     false => folder.held = true,
                 }
-            } else if catalog.is_supporting_file(path, &media_folders) {
+            } else if supporting[place] {
                 folder.movers += 1;
             } else if is_apple_double(path) {
                 match stays_behind(name, catalog.system_moves_apple_double) {

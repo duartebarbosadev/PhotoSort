@@ -1075,7 +1075,8 @@ pub fn organize_changes_pending(
     }
     // The plan review asks this every frame: build each folder path once.
     let mut folders: HashMap<&str, PathBuf> = HashMap::new();
-    for (id, path) in catalog.organize_files() {
+    let photos = catalog.media.iter().map(|m| (m.id, m.path.as_path()));
+    for (id, path) in photos.chain(catalog.supporting_files()) {
         let renamed = || {
             names
                 .get(&id)

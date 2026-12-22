@@ -68,8 +68,7 @@ pub(in crate::ui::workspace) struct Inputs {
     /// `None` is never reused: an analysis replaces its groups in place,
     /// with nothing to tell the old result from the new one by.
     pub(super) key: Option<InputsKey>,
-    /// The destination folders, sorted, those of files that are not
-    /// photos included.
+    /// The photos' destination folders, sorted.
     pub(super) folders: Vec<String>,
     /// Each photo's folder in `folders`, by its place in `media`.
     pub(super) folder: Vec<u32>,
@@ -79,6 +78,9 @@ pub(in crate::ui::workspace) struct Inputs {
     /// The planned changes, and the destination, the new names and the
     /// "keep RAW and JPEG together" choice they were counted with.
     pub(super) changes: Option<(String, u64, bool, usize)>,
+    /// How many photos each shown folder had when the tree was last built:
+    /// until that changes the tree is the same.
+    pub(super) listed: Option<Vec<(Option<String>, usize)>>,
 }
 
 /// The day each file's name carries, read once: only photos without a

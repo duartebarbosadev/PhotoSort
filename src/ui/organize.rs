@@ -225,15 +225,20 @@ impl PhotoSortApp {
         )
     }
     pub(super) fn organize_labels(&self) -> HashMap<MediaId, String> {
-        let mut labels = self
-            .media
-            .iter()
-            .filter_map(|m| Some((m.id, self.organize_label(m)?)))
-            .collect();
+        let mut labels = self.photo_labels();
         if let Some(catalog) = &self.catalog {
             crate::core::organize::include_inventory(catalog, &mut labels);
         }
         labels
+    }
+    /// [`Self::organize_labels`] without the files that only follow their
+    /// folder. A library can hold a million of those, so whatever is worked
+    /// out while the window waits asks the catalog for their folders instead.
+    pub(super) fn photo_labels(&self) -> HashMap<MediaId, String> {
+        self.media
+            .iter()
+            .filter_map(|m| Some((m.id, self.organize_label(m)?)))
+            .collect()
     }
     /// The folder the current grouping proposes for one item, before any
     /// folder edits; `None` keeps it in the folder it is in now.
@@ -1030,9 +1035,14 @@ impl PhotoSortApp {
                 .is_some_and(|c| c.root.as_path() == std::path::Path::new(&self.output))
         {
             let mut photos = HashMap::new();
-            self.each_organize_change(&HashMap::new(), &Respelling::default(), |id, photo, _| {
-                photos.insert(id, photo);
-            });
+            self.each_organize_change(
+                &HashMap::new(),
+                None,
+                &Respelling::default(),
+                |id, photo, _| {
+                    photos.insert(id, photo);
+                },
+            );
             return Changes {
                 count: photos.values().collect::<HashSet<_>>().len(),
                 photos,
@@ -1043,7 +1053,7 @@ impl PhotoSortApp {
         let labels = match draft {
             Some(draft) => draft.labels(),
             None if self.organize_grouping_ready() => {
-                generated = self.organize_labels();
+                generated = self.photo_labels();
                 &generated
             }
             None => {
@@ -1080,7 +1090,7 @@ impl PhotoSortApp {
         // The files that leave each folder, and the folders files go into.
         let mut leaving: HashMap<&Path, u32> = HashMap::new();
         let mut receiving = std::collections::BTreeSet::<PathBuf>::new();
-        self.each_organize_change(labels, &respelling, |id, photo, to| {
+        self.each_organize_change(labels, draft, &respelling, |id, photo, to| {
             photos.insert(id, photo);
             if let Some((from, to)) = to {
                 moved.insert(id);
@@ -1188,6 +1198,7 @@ impl PhotoSortApp {
     fn each_organize_change<'a>(
         &'a self,
         labels: &HashMap<MediaId, String>,
+        draft: Option<&crate::core::organize::Draft>,
         respelling: &Respelling,
         mut each: impl FnMut(MediaId, usize, Option<(&'a std::path::Path, &std::path::Path)>),
     ) {
@@ -1195,9 +1206,20 @@ impl PhotoSortApp {
             return;
         }
         let output = std::path::Path::new(&self.output);
+        // The files that follow their folder without being photos. An edited
+        // plan says where each goes. Otherwise they go where their folder
+        // does, and in the library itself no folder goes anywhere.
+        let followed = self.catalog.as_deref().filter(|_| !labels.is_empty());
+        let edited = draft.is_some();
+        let elsewhere = followed.is_some_and(|catalog| catalog.root != output);
         // Many photos share a folder: each destination is worked out once.
         let mut destinations: HashMap<&str, PathBuf> = HashMap::new();
-        for label in labels.values() {
+        let following = followed
+            .filter(|_| !edited && elsewhere)
+            .into_iter()
+            .flat_map(|catalog| catalog.supporting().folders())
+            .filter_map(|folder| folder.label.as_ref());
+        for label in labels.values().chain(following) {
             destinations
                 .entry(label)
                 .or_insert_with(|| crate::core::operations::folder_destination(output, label));
@@ -1241,22 +1263,27 @@ impl PhotoSortApp {
                         && !respelled.iter().any(|folder| within(label, folder))
                 })
         };
-        // The files that follow their folder without being photos. They
-        // move only when a folder does, so they are looked up only then.
-        let supporting = match self.catalog.as_deref() {
-            Some(catalog) if !labels.is_empty() => catalog.supporting_files(),
-            _ => Vec::new(),
-        };
+        let supporting = followed
+            .into_iter()
+            .flat_map(|catalog| {
+                catalog.supporting_in(|_| edited || elsewhere || !self.file_names.is_empty())
+            })
+            .map(|(id, path, folder)| {
+                let label = match edited {
+                    true => labels.get(&id),
+                    false => folder.label.as_ref().filter(|_| elsewhere),
+                };
+                (id, path, label)
+            });
         let files = self
             .media
             .iter()
             .filter(|m| self.index.contains_key(&m.id))
-            .map(|m| (m.id, m.path.as_path()))
+            .map(|m| (m.id, m.path.as_path(), labels.get(&m.id)))
             .chain(supporting);
         let mut photos = HashMap::new();
-        for (id, path) in files {
-            let moved = labels
-                .get(&id)
+        for (id, path, label) in files {
+            let moved = label
                 .filter(|label| moves(path, label))
                 .and_then(|label| path.parent().zip(destinations.get(label.as_str())))
                 .map(|(from, to)| (from, to.as_path()));
