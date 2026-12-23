@@ -256,6 +256,102 @@ fn organize_review_reads_as_plain_sentences_without_full_paths() {
     app.runtime.shutdown();
 }
 
+/// Every change Apply makes is on the list once, however many there are and
+/// however wide the window is.
+#[test]
+fn every_listed_change_is_drawn_once_at_any_width() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut app =
+        PhotoSortApp::with_runtime(Runtime::with_cache(|| {}, temp.path().join("cache")), None);
+    app.root = Some("/library".into());
+    let metadata = |name: String, orientation, rating| Action::Metadata {
+        source: source(&name),
+        sidecar_before: None,
+        target: crate::core::metadata::WriteTarget::Embedded,
+        rating,
+        orientation,
+    };
+    let to = |name: String| Path::new("/library").join(name);
+    let mut actions = Vec::new();
+    let mut expected = Vec::new();
+    for i in 0..49 {
+        actions.extend([
+            metadata(format!("rated{i}.jpg"), None, Some(3)),
+            metadata(format!("turned{i}.jpg"), Some(6), None),
+            Action::Trash {
+                files: vec![source(&format!("trashed{i}.jpg"))],
+            },
+            // Two folders gathered into one, and new names in place.
+            Action::Move {
+                files: vec![(
+                    source(&format!("From{}/moved{i}.jpg", i % 2)),
+                    to(format!("Sorted/moved{i}.jpg")),
+                )],
+            },
+            Action::RenameFile {
+                source: source(&format!("named{i}.jpg")),
+                to: to(format!("Trip {i}.jpg")),
+            },
+            Action::RenameDirectory(crate::core::operations::DirectoryRename {
+                from: to(format!("Old{i}")),
+                to: to(format!("New{i}")),
+                inventory: Default::default(),
+            }),
+        ]);
+        expected.extend([
+            format!("Don't change the rating of rated{i}.jpg"),
+            format!("Don't rotate turned{i}.jpg"),
+            format!("Keep trashed{i}.jpg"),
+            format!("Leave moved{i}.jpg where it is"),
+            format!("Leave named{i}.jpg where it is"),
+            format!("Old{i}  →  New{i}"),
+        ]);
+    }
+    let plan = Plan {
+        actions,
+        output_root: Some("/library".into()),
+        ..Default::default()
+    };
+    for width in [360.0, 640.0, 960.0, 1440.0, 2560.0] {
+        let ctx = egui::Context::default();
+        theme_install(&ctx);
+        ctx.enable_accesskit();
+        let mut rows = Rows::default();
+        rows.replace(Some(&plan), &[], &HashMap::new(), &HashSet::new());
+        rows.editable = true;
+        // Tall enough to draw the whole list.
+        let size = egui::vec2(width, 60_000.0);
+        let mut output = None;
+        for _ in 0..3 {
+            output = Some(ctx.run_test(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                },
+                |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        app.plain_view(ui, &plan, &mut rows, size.y);
+                    });
+                },
+            ));
+        }
+        let tree = output.unwrap().platform_output.accesskit_update.unwrap();
+        let mut drawn = HashMap::<&str, usize>::new();
+        for (_, node) in &tree.nodes {
+            if let Some(text) = node.value().or(node.label()) {
+                *drawn.entry(text).or_default() += 1;
+            }
+        }
+        let wrong: Vec<_> = expected
+            .iter()
+            .map(|label| (label, drawn.get(label.as_str()).copied().unwrap_or(0)))
+            .filter(|(_, times)| *times != 1)
+            .collect();
+        assert!(wrong.is_empty(), "{width} wide: {wrong:?}");
+    }
+    app.runtime.shutdown();
+}
+
 #[test]
 fn plain_view_virtualizes_hundreds_of_thousands_of_photos() {
     let temp = tempfile::tempdir().unwrap();
