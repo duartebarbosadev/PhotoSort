@@ -1829,13 +1829,19 @@ impl PhotoSortApp {
         }
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &spoken));
         response.on_hover_text(hover);
-        // The Review step's Undo, over the top-right corner of the photo's place.
+        // The Review step's Undo, over the photo's top-right corner: of the
+        // turned one in a before-and-after pair.
         let Some(text) = undo else {
             return false;
         };
         let size = 24.0;
+        let right = if thumb.turns != 0 {
+            tile.left() + PAIR
+        } else {
+            tile.right()
+        };
         let button = egui::Rect::from_min_size(
-            egui::pos2(tile.left() + slot - size - S1, tile.top() + S1),
+            egui::pos2(right - size - S1, tile.top() + S1),
             egui::vec2(size, size),
         );
         let response = ui.interact(button, ui.scope_id().with(("undo", key)), Sense::click());
