@@ -901,7 +901,7 @@ fn general_page(ui: &mut egui::Ui, draft: &mut Preferences) {
         |rows| {
             let hint = match draft.metadata_writes {
                 WritePolicy::EmbedWhenSupported => {
-                    "In an XMP sidecar for RAW files, if the format can't hold it or one exists."
+                    "In an XMP sidecar for RAW and TIFF files, if the format can't hold it or one exists."
                 }
                 WritePolicy::SidecarOnly => "",
                 WritePolicy::EmbedOrRotatePixels => {

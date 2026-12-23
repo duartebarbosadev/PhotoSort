@@ -417,11 +417,10 @@ pub enum WriteTarget {
     /// chosen by the `EmbedOrRotatePixels` policy, never by `write_target`.
     Pixels,
 }
-/// A RAW file always uses its sidecar: Exiv2 can write many of them, but drops
-/// private maker data it doesn't know, such as Sony's white balance block.
+/// A RAW or TIFF file always uses its sidecar, see [`never_edited`].
 pub fn write_target(path: &Path, metadata: &Metadata, policy: WritePolicy) -> WriteTarget {
     if policy.embeds()
-        && !is_raw(path)
+        && !never_edited(path)
         && metadata.embedded_metadata_writable
         && !sidecar(path).exists()
     {
@@ -430,8 +429,14 @@ pub fn write_target(path: &Path, metadata: &Metadata, policy: WritePolicy) -> Wr
         WriteTarget::Sidecar
     }
 }
-fn is_raw(path: &Path) -> bool {
+/// Exiv2 can write many RAW files, but drops private maker data it doesn't know,
+/// such as Sony's white balance block. TIFF counts too: Canon's EOS-1D, Phase One
+/// and Kodak name their RAW files .tif, and rewriting one loses the RAW picture.
+fn never_edited(path: &Path) -> bool {
     MediaKind::from_path(path) == Some(MediaKind::Raw)
+        || path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("tif") || e.eq_ignore_ascii_case("tiff"))
 }
 /// Stage a complete independent copy, then verify the source again before replacing
 /// it. Never use the move service's hard-link optimization for metadata editing.
@@ -445,8 +450,8 @@ pub fn write_embedded(
         rating.is_none_or(|r| r <= 5) && orientation.is_none_or(|o| (1..=8).contains(&o)),
         "Invalid metadata values"
     );
-    // A plan saved before RAW files always used sidecars can still ask for this.
-    anyhow::ensure!(!is_raw(path), "RAW files are never edited");
+    // A plan saved before these files always used sidecars can still ask for this.
+    anyhow::ensure!(!never_edited(path), "RAW and TIFF files are never edited");
     replace_verified(path, expected, |staged| {
         native::write_copy(staged, rating, orientation)
     })

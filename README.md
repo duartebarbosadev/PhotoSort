@@ -153,8 +153,8 @@ library:
 - **Empty the Trash later.** Deleted photos go to the system Trash (Recycle Bin on Windows).
   Keep them there until you are sure.
 - **Leave originals untouched.** **Settings → Save changes to → Sidecars only** writes
-  ratings and rotations to XMP sidecars instead of the photo files. RAW files always use
-  sidecars.
+  ratings and rotations to XMP sidecars instead of the photo files. RAW and TIFF files
+  always use sidecars.
 
 ## Useful shortcuts
 

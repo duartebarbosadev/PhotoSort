@@ -56,8 +56,6 @@ eframe = { version = "0.38.0", default-features = false, features = ["default_fo
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "tiff", "webp", "bmp", "gif"] }
 # MIT. Reads MP4/MOV headers for video duration, frame rate and codec.
 mp4 = "0.14"
-# Page count only: lossless pixel rotation must refuse multi-page TIFF.
-tiff = { version = "0.11.3", default-features = false }
 rfd = "0.18.0"
 # Icon font for icon-led controls (MIT); 0.15 matches egui 0.38.
 egui-phosphor = "0.15"
@@ -165,6 +163,8 @@ path = "tests/integration.rs"
 
 [dev-dependencies]
 photosort = { path = ".", features = ["test-isolation"] }
+# Writes multi-page TIFF files, laid out like RAW files named .tif.
+tiff = { version = "0.11.3", default-features = false }
 jpeg-encoder = "0.7.1"
 # Writes EXIF into the UI gallery's photos and reads it back in the rotation tests.
 kamadak-exif = "0.6"

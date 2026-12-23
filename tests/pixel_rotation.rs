@@ -90,19 +90,16 @@ fn png_pixels_rotate_exactly_and_keep_profile_and_permissions() {
 }
 
 #[test]
-fn tiff_and_bmp_rotate_and_a_changed_file_is_left_alone() {
+fn bmp_rotates_and_a_changed_file_is_left_alone() {
     let temp = tempfile::tempdir().unwrap();
-    for name in ["photo.tiff", "photo.bmp"] {
-        let path = temp.path().join(name);
-        pattern().save(&path).unwrap();
-        reencode::rotate(&path, Fingerprint::read(&path).unwrap(), 3).unwrap();
-        let rotated = image::open(&path).unwrap().to_rgb8();
-        assert_eq!(
-            rotated.as_raw(),
-            image::imageops::rotate180(&pattern()).as_raw(),
-            "{name}"
-        );
-    }
+    let path = temp.path().join("photo.bmp");
+    pattern().save(&path).unwrap();
+    reencode::rotate(&path, Fingerprint::read(&path).unwrap(), 3).unwrap();
+    let rotated = image::open(&path).unwrap().to_rgb8();
+    assert_eq!(
+        rotated.as_raw(),
+        image::imageops::rotate180(&pattern()).as_raw()
+    );
     let path = temp.path().join("stale.png");
     write_png(&path, None);
     let stale = Fingerprint::read(&path).unwrap();
@@ -257,66 +254,6 @@ fn png_rotation_rewrites_compressed_xmp_under_any_tiff_prefix() {
         xmp.contains("<t:ImageWidth>2</t:ImageWidth>")
             && xmp.contains("<t:ImageLength>3</t:ImageLength>")
     );
-}
-
-#[test]
-fn tiff_rotation_keeps_exif_dates_camera_and_compression() {
-    use tiff::{encoder::colortype::RGB8, tags::Tag};
-    let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("scan.tif");
-    {
-        let file = std::fs::File::create(&path).unwrap();
-        let mut encoder = tiff::encoder::TiffEncoder::new(file)
-            .unwrap()
-            .with_compression(tiff::encoder::Compression::Lzw);
-        let mut exif = encoder.extra_directory().unwrap();
-        exif.write_tag(Tag::Unknown(0x9003), "2019:07:14 10:11:12")
-            .unwrap();
-        let exif = exif.finish_with_offsets().unwrap().offset;
-        let mut image = encoder.new_image::<RGB8>(3, 2).unwrap();
-        let tags = image.encoder();
-        tags.write_tag(Tag::Unknown(272), "Scanner X").unwrap();
-        tags.write_tag(Tag::Unknown(274), 6u16).unwrap();
-        tags.write_tag(Tag::ExifDirectory, exif).unwrap();
-        image.write_data(pattern().as_raw()).unwrap();
-    }
-    assert_eq!(metadata::read(&path).orientation, 6);
-    reencode::rotate(&path, Fingerprint::read(&path).unwrap(), 6).unwrap();
-
-    let meta = metadata::read(&path);
-    assert_eq!(meta.grouping_date.as_deref(), Some("2019-07-14"));
-    assert_eq!(meta.camera, "Scanner X");
-    assert_eq!(meta.orientation, 1, "the turn is in the pixels now");
-    let rotated = image::open(&path).unwrap().to_rgb8();
-    assert_eq!(
-        rotated.as_raw(),
-        image::imageops::rotate90(&pattern()).as_raw()
-    );
-    let mut decoder = tiff::decoder::Decoder::new(std::fs::File::open(&path).unwrap()).unwrap();
-    assert_eq!(
-        decoder.get_tag_unsigned::<u16>(Tag::Compression).unwrap(),
-        5,
-        "LZW stays LZW"
-    );
-}
-
-#[test]
-fn multi_page_tiff_is_refused_without_changes() {
-    let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("pages.tiff");
-    {
-        let file = std::fs::File::create(&path).unwrap();
-        let mut encoder = tiff::encoder::TiffEncoder::new(file).unwrap();
-        for _ in 0..2 {
-            encoder
-                .write_image::<tiff::encoder::colortype::RGB8>(3, 2, &pattern().into_raw())
-                .unwrap();
-        }
-    }
-    let before = std::fs::read(&path).unwrap();
-    let error = reencode::rotate(&path, Fingerprint::read(&path).unwrap(), 6).unwrap_err();
-    assert!(format!("{error:#}").contains("Multi-page"), "{error:#}");
-    assert_eq!(std::fs::read(&path).unwrap(), before);
 }
 
 fn target(plan: &Plan) -> WriteTarget {

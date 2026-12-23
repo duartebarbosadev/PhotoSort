@@ -214,6 +214,66 @@ fn raw_files_are_never_edited_even_when_exiv2_could() {
     );
 }
 #[test]
+fn tiff_files_are_never_edited_because_some_are_raw() {
+    use tiff::encoder::{TiffEncoder, colortype::RGB8};
+    let temp = tempfile::tempdir().unwrap();
+    // Two images, a preview and the picture, like Canon's EOS-1D RAW files.
+    for (name, images) in [("scan.tiff", 1), ("raw.TIF", 2)] {
+        let mut encoder =
+            TiffEncoder::new(std::fs::File::create(temp.path().join(name)).unwrap()).unwrap();
+        for _ in 0..images {
+            encoder.write_image::<RGB8>(3, 2, &[90; 18]).unwrap();
+        }
+    }
+    let c = Catalog::scan(temp.path(), || false, |_| {}).unwrap();
+    assert_eq!(c.media.len(), 2);
+    let bytes = || -> Vec<_> {
+        let read = |m: &Media| std::fs::read(&m.path).unwrap();
+        c.media.iter().map(read).collect()
+    };
+    let original = bytes();
+    let journal = temp.path().join("journal");
+    for policy in [
+        WritePolicy::EmbedWhenSupported,
+        WritePolicy::SidecarOnly,
+        WritePolicy::EmbedOrRotatePixels,
+    ] {
+        for rating in [None, Some(4)] {
+            let decision = Decision {
+                rating,
+                turns: 1,
+                ..Default::default()
+            };
+            let decisions = c.media.iter().map(|m| (m.id, decision.clone())).collect();
+            let reviewed = plan(&c, &decisions, policy);
+
+            // A plan saved by an earlier version fails instead of editing them.
+            for old in [WriteTarget::Embedded, WriteTarget::Pixels] {
+                let mut saved = reviewed.clone();
+                for action in &mut saved.actions {
+                    let Action::Metadata { target, .. } = action else {
+                        unreachable!()
+                    };
+                    assert_eq!(*target, WriteTarget::Sidecar);
+                    *target = old;
+                }
+                let report = operations::execute(&saved, &journal, || false, |_, _| {}).unwrap();
+                assert_eq!((report.errors.len(), report.completed.len()), (2, 0));
+                assert!(bytes() == original);
+            }
+
+            let report = operations::execute(&reviewed, &journal, || false, |_, _| {}).unwrap();
+            assert!(report.errors.is_empty(), "{:?}", report.errors);
+            assert!(bytes() == original);
+            for media in &c.media {
+                let after = metadata::read(&media.path);
+                assert_eq!((after.rating, after.orientation), (rating.unwrap_or(0), 6));
+                std::fs::remove_file(metadata::sidecar(&media.path)).unwrap();
+            }
+        }
+    }
+}
+#[test]
 fn a_raw_and_its_jpeg_share_edits_that_fit_in_one_sidecar() {
     let temp = tempfile::tempdir().unwrap();
     for name in ["pair.ARW", "pair.JPG"] {
@@ -281,7 +341,7 @@ fn every_raw_format_uses_a_sidecar() {
         ..Default::default()
     };
     for extension in [
-        "ARW", "cr2", "CR3", "nef", "dng", "orf", "raf", "rw2", "pef",
+        "ARW", "cr2", "CR3", "nef", "dng", "orf", "raf", "rw2", "pef", "TIF", "tiff",
     ] {
         let path = PathBuf::from(format!("photo.{extension}"));
         for policy in [
@@ -519,8 +579,12 @@ fn sample_photo_copies_embed_ratings_and_rotations_without_changing_pixels() {
     let temp = tempfile::tempdir().unwrap();
     let mut pipeline = Pipeline::new(128 * 1024 * 1024, temp.path().join("cache"));
     for original in Catalog::scan(&samples, || false, |_| {}).unwrap().media {
-        // RAW files are never edited.
-        if original.kind != MediaKind::Photo {
+        // RAW and TIFF files are never edited.
+        let tiff = original
+            .path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("tif") || e.eq_ignore_ascii_case("tiff"));
+        if original.kind != MediaKind::Photo || tiff {
             continue;
         }
         let original_bytes = std::fs::read(&original.path).unwrap();
