@@ -57,11 +57,8 @@ pub(super) struct Rows {
     /// Shown on the Review step: each photo has an Undo button, and the
     /// folder sections a link back to Organize.
     pub(super) editable: bool,
-    /// The plain view laid out for `columns` thumbnails per row, or
-    /// `pair_columns` before-and-after pairs in a list with rotations.
+    /// The plain view laid out for `width`.
     layout: Vec<Placed>,
-    columns: usize,
-    pair_columns: usize,
     width: f32,
 }
 
@@ -152,7 +149,8 @@ enum Block {
     Card(usize),
     /// "From 2025-10-24 / group-1 · 4 photos" over that folder's photos.
     SourceHead(usize, usize),
-    Thumbs(List, usize),
+    /// One row of photos: from the first number up to the second.
+    Thumbs(List, usize, usize),
     FolderRenamed(usize),
     Tidy,
 }
@@ -417,8 +415,6 @@ impl Rows {
         self.emptied.clear();
         self.wanted_raws.clear();
         self.layout.clear();
-        self.columns = 0;
-        self.pair_columns = 0;
         self.width = 0.0;
         self.summary = Summary::default();
         let Some(plan) = plan else {
@@ -791,19 +787,8 @@ impl Rows {
     /// Returns the total height.
     fn lay_out(&mut self, width: f32) -> f32 {
         if self.width != width || self.layout.is_empty() {
-            let fit = |slot: f32| (((width - 2.0 * S3 + S2) / (slot + S2)).floor() as usize).max(1);
-            self.columns = fit(TILE.x);
-            self.pair_columns = fit(PAIR);
             self.width = width;
-            let (columns, pair_columns) = (self.columns, self.pair_columns);
             let named = if self.trash_named { NAMED } else { 0.0 };
-            let columns = |list: List| {
-                if list == List::Rotate {
-                    pair_columns
-                } else {
-                    columns
-                }
-            };
             let mut layout = Vec::new();
             let mut top = 0.0;
             let mut place = |block, height, card_top, card_bottom| {
@@ -821,13 +806,15 @@ impl Rows {
                           len: usize,
                           first: bool,
                           last: bool| {
-                let columns = columns(list);
+                let fit = (width - 2.0 * S3 + S2) / (self.slot(list) + S2);
+                let columns = (fit.floor() as usize).max(1);
                 let rows = len.div_ceil(columns);
                 let named = if list == List::Trash { named } else { 0.0 };
                 for row in 0..rows {
                     let height = THUMB_ROW + named + if first && row == 0 { CARD_GAP } else { 0.0 };
+                    let start = row * columns;
                     place(
-                        Block::Thumbs(list, row * columns),
+                        Block::Thumbs(list, start, (start + columns).min(len)),
                         height,
                         first && row == 0,
                         last && row + 1 == rows,
@@ -1534,13 +1521,7 @@ impl PhotoSortApp {
                     |ui| line_label(ui, RichText::new(text).small().color(colors().muted)),
                 );
             }
-            Block::Thumbs(list, start) => {
-                let columns = if rows.slot(list) == PAIR {
-                    rows.pair_columns
-                } else {
-                    rows.columns
-                };
-                let end = (start + columns).min(rows.items(list).len());
+            Block::Thumbs(list, start, end) => {
                 let top = rect.top() + if placed.card_top { CARD_GAP + S2 } else { 0.0 };
                 self.thumb_row(ui, plan, rows, list, start, end, inner.left(), top);
             }
