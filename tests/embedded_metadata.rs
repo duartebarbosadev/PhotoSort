@@ -162,6 +162,138 @@ fn shared_sidecars_are_resolved_before_any_companion_edit_is_accepted() {
     );
 }
 #[test]
+fn raw_files_are_never_edited_even_when_exiv2_could() {
+    let temp = tempfile::tempdir().unwrap();
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/samples/arw_sample.ARW");
+    let original = std::fs::read(sample).unwrap();
+    let path = temp.path().join("photo.ARW");
+    std::fs::write(&path, &original).unwrap();
+    // Exiv2 offers to write it, and would drop Sony's private data.
+    let before = metadata::read(&path);
+    assert!(before.embedded_metadata_writable);
+    let c = Catalog::scan(temp.path(), || false, |_| {}).unwrap();
+    let decisions = HashMap::from([(
+        c.media[0].id,
+        Decision {
+            rating: Some(4),
+            turns: 1,
+            ..Default::default()
+        },
+    )]);
+    let reviewed = plan(&c, &decisions, WritePolicy::EmbedWhenSupported);
+    let pixels = plan(&c, &decisions, WritePolicy::EmbedOrRotatePixels);
+    for plan in [&reviewed, &pixels] {
+        assert!(matches!(
+            plan.actions[..],
+            [Action::Metadata {
+                target: WriteTarget::Sidecar,
+                ..
+            }]
+        ));
+    }
+
+    // A plan saved by an earlier version fails instead of editing the file.
+    let mut saved = reviewed.clone();
+    let Action::Metadata { target, .. } = &mut saved.actions[0] else {
+        unreachable!()
+    };
+    *target = WriteTarget::Embedded;
+    let journal = temp.path().join("journal");
+    let report = operations::execute(&saved, &journal, || false, |_, _| {}).unwrap();
+    assert_eq!((report.errors.len(), report.completed.len()), (1, 0));
+    assert!(std::fs::read(&path).unwrap() == original);
+
+    let report = operations::execute(&reviewed, &journal, || false, |_, _| {}).unwrap();
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    assert!(std::fs::read(&path).unwrap() == original);
+    let after = metadata::read(&path);
+    assert_eq!(after.rating, 4);
+    assert_eq!(
+        after.orientation,
+        metadata::rotate_orientation(before.orientation, 1)
+    );
+}
+#[test]
+fn a_raw_and_its_jpeg_share_edits_that_fit_in_one_sidecar() {
+    let temp = tempfile::tempdir().unwrap();
+    for name in ["pair.ARW", "pair.JPG"] {
+        std::fs::write(temp.path().join(name), b"fixture").unwrap();
+    }
+    let c = Catalog::scan(temp.path(), || false, |_| {}).unwrap();
+    let edits = |raw: (Option<u8>, u8), jpeg: (Option<u8>, u8)| {
+        let decisions = c
+            .media
+            .iter()
+            .map(|m| {
+                let (rating, turns) = if m.kind == MediaKind::Raw { raw } else { jpeg };
+                let decision = Decision {
+                    rating,
+                    turns,
+                    ..Default::default()
+                };
+                (m.id, decision)
+            })
+            .collect();
+        operations::decisions_plan_with_metadata(
+            &c,
+            &decisions,
+            false,
+            WritePolicy::EmbedWhenSupported,
+            |_| {
+                Ok(Metadata {
+                    embedded_metadata_writable: true,
+                    orientation: 1,
+                    ..Default::default()
+                })
+            },
+            || false,
+        )
+    };
+    // Both turned and one rated, or one rated and the other turned.
+    for (raw, jpeg) in [
+        ((Some(4), 1), (None, 1)),
+        ((None, 1), (Some(4), 1)),
+        ((Some(4), 0), (None, 1)),
+        ((None, 1), (Some(4), 0)),
+    ] {
+        assert!(matches!(
+            edits(raw, jpeg).unwrap().actions[..],
+            [Action::Metadata {
+                target: WriteTarget::Sidecar,
+                rating: Some(4),
+                orientation: Some(6),
+                ..
+            }]
+        ));
+    }
+    for (raw, jpeg) in [((Some(5), 0), (Some(2), 0)), ((None, 1), (None, 2))] {
+        let error = format!("{:#}", edits(raw, jpeg).unwrap_err());
+        assert!(
+            error.contains("pair.ARW") && error.contains("pair.JPG"),
+            "{error}"
+        );
+    }
+}
+#[test]
+fn every_raw_format_uses_a_sidecar() {
+    let writable = Metadata {
+        embedded_metadata_writable: true,
+        ..Default::default()
+    };
+    for extension in [
+        "ARW", "cr2", "CR3", "nef", "dng", "orf", "raf", "rw2", "pef",
+    ] {
+        let path = PathBuf::from(format!("photo.{extension}"));
+        for policy in [
+            WritePolicy::EmbedWhenSupported,
+            WritePolicy::EmbedOrRotatePixels,
+        ] {
+            let target = metadata::write_target(&path, &writable, policy);
+            assert_eq!(target, WriteTarget::Sidecar, "{extension}");
+        }
+    }
+}
+#[test]
 fn unsupported_formats_retain_reviewed_sidecar_fallback() {
     let temp = tempfile::tempdir().unwrap();
     image::RgbImage::new(12, 8)
@@ -380,13 +512,17 @@ fn the_file_worker_plans_embedded_edits_and_the_image_actor_reads_nothing_again(
     rt.shutdown();
 }
 #[test]
-#[ignore = "copies the seven reference samples and verifies native metadata edits and pixel preservation"]
-fn seven_sample_copies_embed_ratings_and_rotations_without_changing_pixels() {
+#[ignore = "copies the reference photos and verifies native metadata edits and pixel preservation"]
+fn sample_photo_copies_embed_ratings_and_rotations_without_changing_pixels() {
     let samples =
         PathBuf::from(std::env::var_os("PHOTOSORT_SAMPLE_DIR").expect("Set PHOTOSORT_SAMPLE_DIR"));
     let temp = tempfile::tempdir().unwrap();
     let mut pipeline = Pipeline::new(128 * 1024 * 1024, temp.path().join("cache"));
     for original in Catalog::scan(&samples, || false, |_| {}).unwrap().media {
+        // RAW files are never edited.
+        if original.kind != MediaKind::Photo {
+            continue;
+        }
         let original_bytes = std::fs::read(&original.path).unwrap();
         let path = temp.path().join(original.name());
         std::fs::copy(&original.path, &path).unwrap();

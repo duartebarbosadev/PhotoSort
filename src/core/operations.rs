@@ -756,7 +756,8 @@ pub fn decisions_plan_with_followers(
         .map(|(id, _)| *id)
         .collect();
     let (mut actions, seen) = trash_actions(catalog, &rejected, companions, followers, &cancelled)?;
-    let mut writes: HashMap<PathBuf, (Option<u8>, Option<u8>)> = HashMap::new();
+    // The action that writes each sidecar, by its place in `actions`.
+    let mut writes: HashMap<PathBuf, usize> = HashMap::new();
     let mut prepared = Vec::new();
     let mut shared_sidecars = HashSet::new();
     for media in &catalog.media {
@@ -803,15 +804,28 @@ pub fn decisions_plan_with_followers(
         if shared_sidecars.contains(&sidecar) {
             target = metadata::WriteTarget::Sidecar;
         }
-        let values = (d.rating, orientation);
+        // A RAW and its JPEG share one sidecar: a rating on one and a turn on
+        // the other fit in it together, two different ratings do not.
         if target == metadata::WriteTarget::Sidecar
-            && let Some(old) = writes.insert(sidecar.clone(), values)
+            && let Some(&index) = writes.get(&sidecar)
+            && let Action::Metadata {
+                source,
+                rating,
+                orientation: turned,
+                ..
+            } = &mut actions[index]
         {
+            let agree = |a: Option<u8>, b: Option<u8>| a.is_none() || b.is_none() || a == b;
             anyhow::ensure!(
-                old == values,
-                "RAW/JPEG pair has conflicting sidecar edits: {}",
+                agree(*rating, d.rating) && agree(*turned, orientation),
+                "{} and {} share one XMP file, so they need the same stars and rotation. \
+                 Change or undo one of them.\n{}",
+                source.path.file_name().unwrap_or_default().display(),
+                media.name(),
                 crate::core::text::shown(&sidecar)
             );
+            *rating = rating.or(d.rating);
+            *turned = turned.or(orientation);
             continue;
         }
         let sidecar_before = Fingerprint::read(&sidecar).ok();
@@ -828,6 +842,9 @@ pub fn decisions_plan_with_followers(
             && super::reencode::supported(&media.path)
         {
             target = metadata::WriteTarget::Pixels;
+        }
+        if target == metadata::WriteTarget::Sidecar {
+            writes.insert(sidecar, actions.len());
         }
         actions.push(Action::Metadata {
             source: Source {
