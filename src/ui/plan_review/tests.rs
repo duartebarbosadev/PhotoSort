@@ -1039,6 +1039,28 @@ fn the_review_step_lists_changes_from_every_step_and_undoes_one_or_a_whole_secti
         );
     }
     assert!(!app.plan_open);
+    // Undo sits on the photo it is for; on a turned one, on the photo after.
+    let left = |label: &str| {
+        let node = nodes.iter().find(|(l, _)| l == label);
+        node.unwrap_or_else(|| panic!("{label}: {nodes:?}"))
+            .1
+            .left()
+    };
+    for (photo, undo, from) in [
+        (
+            format!("{}: ★★★★", names[1]),
+            format!("Don't change the rating of {}", names[1]),
+            0.0,
+        ),
+        (
+            format!("{}: Rotate right", names[3]),
+            format!("Don't rotate {}", names[3]),
+            TILE.x + ARROW,
+        ),
+    ] {
+        let offset = left(&undo) - left(&photo) - from;
+        assert!((0.0..TILE.x).contains(&offset), "{undo}: {offset}");
+    }
     // Rotating and Rating each list two photos; the one Trash mark and the
     // one rename have their own Undo only. A link and its text are both
     // named: one per row.
