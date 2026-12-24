@@ -1213,10 +1213,12 @@ fn a_marked_jpeg_leaves_its_raw_and_their_xmp_until_the_raw_is_marked_too() {
     let (jpeg, raw) = (media_id(&app, "IMG_1.JPG"), media_id(&app, "IMG_1.CR2"));
     app.decisions.entry(jpeg).or_default().rejected = true;
     app.list_review(Plan::default());
+    listed(&mut app);
     assert_eq!(named_with(&app, jpeg), ["IMG_1.JPG.xmp"]);
     // Both marked: every file goes, each named once.
     app.decisions.entry(raw).or_default().rejected = true;
     app.list_review(Plan::default());
+    listed(&mut app);
     let mut named = [named_with(&app, jpeg), named_with(&app, raw)].concat();
     named.sort();
     assert_eq!(named, ["IMG_1.CR2.xmp", "IMG_1.JPG.xmp", "IMG_1.xmp"]);
@@ -1225,13 +1227,13 @@ fn a_marked_jpeg_leaves_its_raw_and_their_xmp_until_the_raw_is_marked_too() {
         format!("Move 2 photos (5 files) to the {TRASH}")
     );
     // Undo on the RAW keeps it, and the XMP they share with it.
-    listed(&mut app);
     let undo = app
         .plan_rows
         .trash
         .iter()
         .find(|item| matches!(item, Item::Staged { id, .. } if *id == raw));
     app.undo_review_item(List::Trash, *undo.unwrap());
+    listed(&mut app);
     app.review_stale = false;
     app.list_review(Plan::default());
     listed(&mut app);

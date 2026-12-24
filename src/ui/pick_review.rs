@@ -378,7 +378,7 @@ impl PhotoSortApp {
                 let dot: f64 = a.iter().zip(b.iter()).map(|(x, y)| f64::from(x * y)).sum();
                 let norm = |v: &[f32]| v.iter().map(|x| f64::from(x * x)).sum::<f64>().sqrt();
                 let length = norm(a) * norm(b);
-                (length > 0.0).then(|| 1.0 - dot / length)
+                (length > 0.0).then_some(1.0 - dot / length)
             } else {
                 None
             }
