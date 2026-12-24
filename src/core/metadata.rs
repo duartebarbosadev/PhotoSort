@@ -363,6 +363,12 @@ pub fn write_sidecar(path: &Path, rating: Option<u8>, orientation: Option<u8>) -
         !fs::symlink_metadata(&dest).is_ok_and(|m| m.file_type().is_symlink()),
         "Refusing a symlink sidecar"
     );
+    // Where case is ignored, "IMG.XMP" also finds "IMG.xmp", and replacing the
+    // file under that name would rename it. Keep the name it has on disk.
+    let dest = match fs::canonicalize(&dest) {
+        Ok(real) => dest.with_file_name(real.file_name().context("Missing sidecar name")?),
+        Err(_) => dest,
+    };
     let original=match fs::read_to_string(&dest) {Ok(s)=>s,Err(e) if e.kind()==std::io::ErrorKind::NotFound=>"<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"></rdf:RDF></x:xmpmeta>".into(),Err(e)=>return Err(e.into())};
     let updated = update_xmp(&original, rating, orientation)?;
     atomic_write(&dest, updated.as_bytes())
