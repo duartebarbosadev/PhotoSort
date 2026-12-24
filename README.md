@@ -82,6 +82,10 @@ shots and bad exposures, and shows each next to its better match. Nothing starts
 accept one suggestion with A, or all of them with **Accept all**. To have them marked from
 the start, turn on **Settings → Easy Delete → Apply suggestions automatically**.
 
+Photos saved as RAW + JPEG get a group of their own. Choose **Keep both**, **Keep RAW** or
+**Keep JPEG** for each pair, or once for all of them. In every step only the files you mark
+go to the Trash: trash a JPEG and its RAW stays, with the XMP file they share.
+
 **Fast way:** if the suggestions look right, Shift+A accepts them all and Shift+U takes that
 back. To go card by card, press A to accept, 1–9 to switch a photo between Keep and Trash,
 and Enter for the next card. U undoes.

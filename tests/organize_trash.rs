@@ -125,18 +125,15 @@ fn organize_trash_documents_do_not_expand_photo_companions_or_load_metadata() {
             turns: 1,
         },
     )]);
-    for companions in [false, true] {
-        let plan = operations::decisions_plan_with_metadata(
-            &c,
-            &decisions,
-            companions,
-            metadata::WritePolicy::SidecarOnly,
-            |_| panic!("document is not an image"),
-            || false,
-        )
-        .unwrap();
-        assert_eq!(paths(&plan), HashSet::from([c.root.join("A/photo.txt")]));
-    }
+    let plan = operations::decisions_plan_with_metadata(
+        &c,
+        &decisions,
+        metadata::WritePolicy::SidecarOnly,
+        |_| panic!("document is not an image"),
+        || false,
+    )
+    .unwrap();
+    assert_eq!(paths(&plan), HashSet::from([c.root.join("A/photo.txt")]));
     decisions.insert(
         id(&c, "A/photo.jpg"),
         Decision {
@@ -147,7 +144,6 @@ fn organize_trash_documents_do_not_expand_photo_companions_or_load_metadata() {
     let plan = operations::decisions_plan_with_metadata(
         &c,
         &decisions,
-        true,
         metadata::WritePolicy::SidecarOnly,
         |_| panic!("Trash planning must not decode metadata"),
         || false,
@@ -155,7 +151,7 @@ fn organize_trash_documents_do_not_expand_photo_companions_or_load_metadata() {
     .unwrap();
     assert_eq!(
         paths(&plan),
-        ["A/photo.txt", "A/photo.jpg", "A/photo.ARW", "A/photo.xmp"]
+        ["A/photo.txt", "A/photo.jpg"]
             .map(|p| c.root.join(p))
             .into()
     );
@@ -163,7 +159,6 @@ fn organize_trash_documents_do_not_expand_photo_companions_or_load_metadata() {
         operations::decisions_plan_with_metadata(
             &c,
             &decisions,
-            true,
             metadata::WritePolicy::SidecarOnly,
             |_| panic!(),
             || true
@@ -172,7 +167,7 @@ fn organize_trash_documents_do_not_expand_photo_companions_or_load_metadata() {
     );
     fs::write(c.root.join("A/photo.txt"), b"changed since discovery").unwrap();
     assert!(
-        operations::decisions_plan(&c, &decisions, true)
+        operations::decisions_plan(&c, &decisions)
             .unwrap_err()
             .to_string()
             .contains("changed since discovery")
@@ -196,7 +191,7 @@ fn a_file_changed_under_a_second_name_is_refused_or_planned_as_it_is_now() {
         },
     )]);
     let planned = |c: &Catalog| {
-        let plan = operations::decisions_plan(c, &decisions, true)?;
+        let plan = operations::decisions_plan(c, &decisions)?;
         let Action::Trash { files } = &plan.actions[0] else {
             panic!("only a Trash mark is staged");
         };
@@ -222,7 +217,7 @@ fn organize_trash_review_rechecks_documents_before_mutating_and_retains_retry() 
             ..Default::default()
         },
     )]);
-    let plan = operations::decisions_plan(&c, &decisions, true).unwrap();
+    let plan = operations::decisions_plan(&c, &decisions).unwrap();
     fs::write(c.root.join("A/photo.txt"), b"changed after review").unwrap();
     let report = operations::execute(&plan, &c.root.join("journals"), || false, |_, _| {}).unwrap();
     assert!(report.completed.is_empty());
@@ -241,6 +236,7 @@ fn organize_trash_review_rechecks_documents_before_mutating_and_retains_retry() 
 fn organize_trash_supporting_intent_survives_serialization_moves_and_recovery_context() {
     let (_dir, c) = fixture();
     let doc = id(&c, "A/photo.txt");
+    let jpeg = id(&c, "A/photo.jpg");
     let mut session = Session {
         decisions: HashMap::from([(
             doc,
@@ -251,6 +247,13 @@ fn organize_trash_supporting_intent_survives_serialization_moves_and_recovery_co
         )]),
         ..Default::default()
     };
+    session.decisions.insert(
+        jpeg,
+        Decision {
+            rejected: true,
+            ..Default::default()
+        },
+    );
     let context = recovery::Context::capture_catalog(
         false,
         &c,
@@ -258,8 +261,8 @@ fn organize_trash_supporting_intent_survives_serialization_moves_and_recovery_co
         session.clone(),
         views::Saved::default(),
     );
-    assert!(context.media.is_empty());
-    assert_eq!(context.session.fingerprints.len(), 1);
+    assert_eq!(context.media.len(), 1);
+    assert_eq!(context.session.fingerprints.len(), 2);
     let context: recovery::Context =
         serde_json::from_slice(&serde_json::to_vec(&context).unwrap()).unwrap();
     session = context.session;
@@ -279,19 +282,42 @@ fn organize_trash_supporting_intent_survives_serialization_moves_and_recovery_co
     let new_id = id(&after, "Sorted/photo.txt");
     assert!(!session.decisions.contains_key(&doc));
     assert!(session.decisions[&new_id].rejected);
-    let trash = operations::decisions_plan(&after, &session.decisions, true).unwrap();
+    let trash = operations::decisions_plan(&after, &session.decisions).unwrap();
     assert_eq!(
         paths(&trash),
-        HashSet::from([c.root.join("Sorted/photo.txt")])
+        ["Sorted/photo.txt", "Sorted/photo.jpg"]
+            .map(|p| c.root.join(p))
+            .into()
     );
+    // The JPEG could not go, but the XMP it shares was written: it keeps its
+    // mark.
+    let xmp = operations::Action::Metadata {
+        source: operations::Source::capture(c.root.join("Sorted/photo.jpg")).unwrap(),
+        sidecar_before: None,
+        target: Default::default(),
+        rating: Some(4),
+        orientation: None,
+    };
+    let mut failed = session.clone();
+    failed.apply_report(
+        &operations::Report {
+            completed: vec![xmp],
+            remaining: trash,
+            ..Default::default()
+        },
+        &after.media,
+    );
+    assert!(failed.decisions[&id(&after, "Sorted/photo.jpg")].rejected);
     fs::write(c.root.join("Sorted/photo.txt"), b"replacement").unwrap();
     let replaced = Catalog::scan(&c.root, || false, |_| {}).unwrap();
     session.reconcile_catalog(&replaced);
     assert!(!session.decisions.contains_key(&new_id));
 }
 
+/// Only marked photos and RAW files go to the Trash. An XMP goes with the
+/// file it is about: one that several share, with the last of them.
 #[test]
-fn trash_takes_only_raw_and_xmp_with_a_photo_never_same_name_photos() {
+fn trash_takes_only_marked_files_and_the_xmp_nothing_kept_needs() {
     let dir = tempfile::tempdir().unwrap();
     for name in [
         "shot.jpeg",
@@ -300,25 +326,21 @@ fn trash_takes_only_raw_and_xmp_with_a_photo_never_same_name_photos() {
         "shot.xmp",
         "pair.jpg",
         "pair.ARW",
+        "pair.ARW.xmp",
         "pair.xmp",
     ] {
         fs::write(dir.path().join(name), name.as_bytes()).unwrap();
     }
     let c = Catalog::scan(dir.path(), || false, |_| {}).unwrap();
-    let trashed = |names: &[&str], companions: bool| {
-        let decisions = names
-            .iter()
-            .map(|n| {
-                (
-                    id(&c, n),
-                    Decision {
-                        rejected: true,
-                        ..Default::default()
-                    },
-                )
-            })
-            .collect();
-        let plan = operations::decisions_plan(&c, &decisions, companions).unwrap();
+    let marks = |names: &[&str]| -> HashMap<MediaId, Decision> {
+        let mark = Decision {
+            rejected: true,
+            ..Default::default()
+        };
+        names.iter().map(|n| (id(&c, n), mark.clone())).collect()
+    };
+    let trashed = |names: &[&str]| {
+        let plan = operations::decisions_plan(&c, &marks(names)).unwrap();
         let mut got: Vec<_> = paths(&plan)
             .into_iter()
             .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
@@ -326,36 +348,37 @@ fn trash_takes_only_raw_and_xmp_with_a_photo_never_same_name_photos() {
         got.sort();
         got
     };
-    // A JPEG and a HEIC with the same name are two photos: the kept one keeps its RAW and XMP.
-    assert_eq!(trashed(&["shot.jpeg"], true), ["shot.jpeg"]);
-    assert_eq!(trashed(&["shot.ARW"], true), ["shot.ARW"]);
+    assert_eq!(trashed(&["pair.jpg"]), ["pair.jpg"]);
+    assert_eq!(trashed(&["pair.ARW"]), ["pair.ARW", "pair.ARW.xmp"]);
     assert_eq!(
-        trashed(&["shot.jpeg", "shot.heic"], true),
-        ["shot.ARW", "shot.heic", "shot.jpeg", "shot.xmp"]
+        trashed(&["pair.jpg", "pair.ARW"]),
+        ["pair.ARW", "pair.ARW.xmp", "pair.jpg", "pair.xmp"]
     );
-    // Without companions the RAW is its own photo, so the shared XMP stays with it.
     assert_eq!(
-        trashed(&["shot.jpeg", "shot.heic"], false),
+        trashed(&["shot.jpeg", "shot.heic"]),
         ["shot.heic", "shot.jpeg"]
     );
-    // A plain RAW + JPEG pair still goes together.
     assert_eq!(
-        trashed(&["pair.jpg"], true),
-        ["pair.ARW", "pair.jpg", "pair.xmp"]
+        trashed(&["shot.jpeg", "shot.heic", "shot.ARW"]),
+        ["shot.ARW", "shot.heic", "shot.jpeg", "shot.xmp"]
     );
-    assert_eq!(trashed(&["pair.jpg"], false), ["pair.jpg"]);
-    // A review that listed only the XMP never trashes the RAW beside it.
-    let decisions = HashMap::from([(
-        id(&c, "pair.jpg"),
-        Decision {
-            rejected: true,
-            ..Default::default()
-        },
-    )]);
+    // The JPEG goes, and the RAW's rating is written. An XMP the review did
+    // not list never goes.
+    let mut decisions = marks(&["pair.jpg"]);
+    decisions.entry(id(&c, "pair.ARW")).or_default().rating = Some(4);
+    let rated = operations::decisions_plan(&c, &decisions).unwrap().actions;
+    assert!(
+        matches!(&rated[..], [
+            Action::Trash { files },
+            Action::Metadata { source, rating: Some(4), .. },
+        ] if files.len() == 1
+            && files[0].path == c.root.join("pair.jpg")
+            && source.path == c.root.join("pair.ARW")),
+        "{rated:?}"
+    );
     let plan = operations::decisions_plan_with_followers(
         &c,
-        &decisions,
-        true,
+        &marks(&["pair.jpg", "pair.ARW"]),
         Some(&HashSet::from([id(&c, "pair.xmp")])),
         metadata::WritePolicy::SidecarOnly,
         |m| Ok(metadata::read(&m.path)),
@@ -364,45 +387,9 @@ fn trash_takes_only_raw_and_xmp_with_a_photo_never_same_name_photos() {
     .unwrap();
     assert_eq!(
         paths(&plan),
-        HashSet::from([c.root.join("pair.jpg"), c.root.join("pair.xmp")])
-    );
-    // A rated RAW the review kept out of the listed files stays, and its
-    // rating is written; listed, it goes and the rating is dropped.
-    let mut decisions = decisions;
-    decisions.insert(
-        id(&c, "pair.ARW"),
-        Decision {
-            rating: Some(4),
-            ..Default::default()
-        },
-    );
-    let actions = |followers: &[&str]| {
-        operations::decisions_plan_with_followers(
-            &c,
-            &decisions,
-            true,
-            Some(&followers.iter().map(|name| id(&c, name)).collect()),
-            metadata::WritePolicy::SidecarOnly,
-            |m| Ok(metadata::read(&m.path)),
-            || false,
-        )
-        .unwrap()
-        .actions
-    };
-    let kept = actions(&[]);
-    assert!(
-        matches!(&kept[..], [
-            Action::Trash { files },
-            Action::Metadata { source, rating: Some(4), .. },
-        ] if files.len() == 1
-            && files[0].path == c.root.join("pair.jpg")
-            && source.path == c.root.join("pair.ARW")),
-        "{kept:?}"
-    );
-    let trashed = actions(&["pair.ARW", "pair.xmp"]);
-    assert!(
-        matches!(&trashed[..], [Action::Trash { files }] if files.len() == 3),
-        "{trashed:?}"
+        ["pair.jpg", "pair.ARW", "pair.xmp"]
+            .map(|n| c.root.join(n))
+            .into()
     );
 }
 
@@ -464,7 +451,7 @@ fn sidecars_named_after_the_whole_file_or_beside_a_video_follow_it() {
             )
         })
         .collect();
-    let plan = operations::decisions_plan(&c, &rejected, false).unwrap();
+    let plan = operations::decisions_plan(&c, &rejected).unwrap();
     assert_eq!(
         names(paths(&plan).into_iter().collect()),
         set(&[
@@ -557,10 +544,11 @@ fn a_folder_the_moves_made_is_removed_once_the_trash_empties_it() {
     };
     let decisions = HashMap::from([
         rejected("New/Deep/photo.jpg"),
+        rejected("New/Deep/photo.ARW"),
         rejected("Mixed/clip.mov"),
         rejected("Old/solo.jpg"),
     ]);
-    let mut plan = operations::decisions_plan(&c, &decisions, true).unwrap();
+    let mut plan = operations::decisions_plan(&c, &decisions).unwrap();
     operations::remove_folders_emptied_by_trash(&mut plan, &c, &moved.created_folders, &[], || {
         false
     })
@@ -591,7 +579,7 @@ fn a_folder_the_moves_made_is_removed_once_the_trash_empties_it() {
         !waited.contains(&c.root.join("Mixed/clip.mov"))
             && !waited.contains(&c.root.join("Old/solo.jpg"))
     );
-    // The photo went to the Trash with its RAW and XMP, from its new folder.
+    // The photo, its RAW and their XMP went to the Trash from the new folder.
     for name in [
         "photo.jpg",
         "photo.ARW",
@@ -629,7 +617,7 @@ fn a_folder_the_moves_made_is_removed_once_the_trash_empties_it() {
         .collect();
     assert_eq!(listed, [(c.root.join("Old"), Vec::new())]);
     let decisions = HashMap::from([rejected("Old/x.jpg"), rejected("Old/y.jpg")]);
-    let mut plan = operations::decisions_plan(&c, &decisions, true).unwrap();
+    let mut plan = operations::decisions_plan(&c, &decisions).unwrap();
     operations::remove_folders_emptied_by_trash(&mut plan, &c, &[], &listed, || false).unwrap();
     assert_eq!(plan.actions.len(), 3, "two photos, then the folder");
     let done = std::cell::Cell::new(0);

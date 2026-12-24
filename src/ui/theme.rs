@@ -530,6 +530,25 @@ pub(super) struct Segment {
     pub name: String,
     pub hover: Option<String>,
 }
+/// The track's edge around its segments.
+const SEGMENT_PAD: f32 = 2.0;
+fn segment_widths(ui: &egui::Ui, segments: &[Segment]) -> Vec<f32> {
+    let size = ui.style().text_styles[&TextStyle::Button].size;
+    segments
+        .iter()
+        .map(|s| {
+            ui.painter()
+                .layout_no_wrap(s.shown.clone(), medium(size), colors().ink)
+                .size()
+                .x
+                + 2.0 * S3
+        })
+        .collect()
+}
+/// How wide `segmented` draws these.
+pub(super) fn segmented_width(ui: &egui::Ui, segments: &[Segment]) -> f32 {
+    segment_widths(ui, segments).iter().sum::<f32>() + 2.0 * SEGMENT_PAD
+}
 /// A row of options on a recessed track. The selected one sits on a lifted
 /// pill that slides to the new option when the selection changes. Returns the
 /// clicked index.
@@ -553,17 +572,8 @@ pub(super) fn segmented_on(
     track_fill: Color32,
 ) -> Option<usize> {
     let font = egui::FontId::proportional(ui.style().text_styles[&TextStyle::Button].size);
-    let pad = 2.0;
-    let widths: Vec<f32> = segments
-        .iter()
-        .map(|s| {
-            ui.painter()
-                .layout_no_wrap(s.shown.clone(), medium(font.size), colors().ink)
-                .size()
-                .x
-                + 2.0 * S3
-        })
-        .collect();
+    let pad = SEGMENT_PAD;
+    let widths = segment_widths(ui, segments);
     let total = widths.iter().sum::<f32>() + 2.0 * pad;
     let (track, _) = ui.allocate_exact_size(egui::vec2(total, height), egui::Sense::hover());
     let painter = ui.painter_at(track.expand(4.0));

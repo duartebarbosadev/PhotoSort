@@ -151,7 +151,11 @@ impl PhotoSortApp {
             if self.step == Step::Organize {
                 self.group_mode = view.group_mode;
             }
-            self.delete_categories = view.delete_categories.iter().copied().collect();
+            // One group's tab, or All, which has every group there is now.
+            self.delete_categories = match view.delete_categories[..] {
+                [tab] => [tab].into(),
+                _ => crate::core::delete_review::Category::ALL.into(),
+            };
             // Fix Rotation shows only its suggestions unless they were
             // turned off while there were any.
             if self.step == Step::Rotation {

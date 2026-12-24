@@ -132,9 +132,8 @@ impl Files<'_> {
             IoWork::PlanTrash {
                 catalog,
                 request,
-                companions,
                 cancelled,
-            } => self.plan_trash(&catalog, &request, companions, &cancelled),
+            } => self.plan_trash(&catalog, &request, &cancelled),
             IoWork::PlanOrganize {
                 cancelled,
                 directories,
@@ -175,7 +174,6 @@ impl Files<'_> {
             IoWork::PlanDecisions {
                 catalog,
                 decisions,
-                companions,
                 followers,
                 created,
                 tidy,
@@ -184,7 +182,7 @@ impl Files<'_> {
             } => self.plan_decisions(
                 &catalog,
                 &decisions,
-                (companions, followers.as_ref(), &created),
+                (followers.as_ref(), &created),
                 &tidy,
                 policy,
                 &cancelled,
@@ -327,11 +325,9 @@ impl Files<'_> {
         &self,
         catalog: &Catalog,
         request: &operations::TrashRequest,
-        companions: bool,
         cancelled: &AtomicBool,
     ) -> anyhow::Result<()> {
-        let result =
-            operations::trash_plan(catalog, request, companions, || self.stopped(cancelled));
+        let result = operations::trash_plan(catalog, request, || self.stopped(cancelled));
         self.send_plan(result, cancelled)
     }
 
@@ -363,11 +359,7 @@ impl Files<'_> {
         &self,
         catalog: &Catalog,
         decisions: &HashMap<MediaId, Decision>,
-        (companions, followers, created): (
-            bool,
-            Option<&std::collections::HashSet<MediaId>>,
-            &[PathBuf],
-        ),
+        (followers, created): (Option<&std::collections::HashSet<MediaId>>, &[PathBuf]),
         tidy: &[(PathBuf, Vec<String>)],
         policy: crate::core::metadata::WritePolicy,
         cancelled: &AtomicBool,
@@ -376,7 +368,6 @@ impl Files<'_> {
         let result = operations::decisions_plan_with_followers(
             catalog,
             decisions,
-            companions,
             followers,
             policy,
             |media| {

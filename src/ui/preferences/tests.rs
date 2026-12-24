@@ -424,7 +424,7 @@ fn settings_preserve_live_history_and_render_compactly_without_image_or_analysis
         .collect();
     assert_eq!(pending, [Section::Storage]);
     // "Show again" for prompts turned off is a change to save on its own.
-    app.preferences.limit_prompts.wanted_raw = Some(crate::core::preferences::WantedRaw::Keep);
+    app.preferences.limit_prompts.open_large = true;
     let mut draft = app.preferences.clone();
     assert!(draft.limit_prompts.any() && !pages::has_pending(&draft, &app.preferences));
     draft.limit_prompts = Default::default();

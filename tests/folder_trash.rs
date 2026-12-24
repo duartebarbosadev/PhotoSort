@@ -33,7 +33,7 @@ fn request(c: &Catalog) -> TrashRequest {
     }
 }
 fn plan(c: &Catalog) -> Plan {
-    operations::trash_plan(c, &request(c), true, || false).unwrap()
+    operations::trash_plan(c, &request(c), || false).unwrap()
 }
 fn run(p: &Plan) -> operations::Report {
     let log = tempfile::tempdir().unwrap();
@@ -83,7 +83,7 @@ fn folder_trash_deduplicates_roots_files_and_lists_the_complete_discovery_invent
     let mut r = request(&c);
     r.folders.extend([c.root.join("A/child"), c.root.join("A")]);
     r.files.push(MediaId::for_path(&c.root.join("A/a.jpg")));
-    let p = operations::trash_plan(&c, &r, true, || false).unwrap();
+    let p = operations::trash_plan(&c, &r, || false).unwrap();
     assert_eq!(p.actions.len(), 1);
     let Action::TrashDirectory(folder) = &p.actions[0] else {
         panic!()
@@ -113,35 +113,31 @@ fn folder_trash_deduplicates_roots_files_and_lists_the_complete_discovery_invent
 fn folder_trash_and_staged_decisions_share_companion_expansion_without_ratings() {
     let (_dir, c) = fixture();
     let id = MediaId::for_path(&c.root.join("A/a.jpg"));
-    for companions in [false, true] {
-        let explicit = operations::trash_plan(
-            &c,
-            &TrashRequest {
-                files: vec![id],
-                ..Default::default()
+    let explicit = operations::trash_plan(
+        &c,
+        &TrashRequest {
+            files: vec![id],
+            ..Default::default()
+        },
+        || false,
+    )
+    .unwrap();
+    let staged = operations::decisions_plan(
+        &c,
+        &HashMap::from([(
+            id,
+            Decision {
+                rejected: true,
+                rating: Some(5),
+                turns: 1,
             },
-            companions,
-            || false,
-        )
-        .unwrap();
-        let staged = operations::decisions_plan(
-            &c,
-            &HashMap::from([(
-                id,
-                Decision {
-                    rejected: true,
-                    rating: Some(5),
-                    turns: 1,
-                },
-            )]),
-            companions,
-        )
-        .unwrap();
-        assert_eq!(
-            serde_json::to_value(explicit.actions).unwrap(),
-            serde_json::to_value(staged.actions).unwrap()
-        );
-    }
+        )]),
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(explicit.actions).unwrap(),
+        serde_json::to_value(staged.actions).unwrap()
+    );
 }
 #[test]
 fn folder_trash_rejects_root_outside_missing_unknown_and_cancelled_requests() {
@@ -158,7 +154,6 @@ fn folder_trash_rejects_root_outside_missing_unknown_and_cancelled_requests() {
                     folders: vec![folder],
                     ..Default::default()
                 },
-                true,
                 || false
             )
             .is_err()
@@ -171,14 +166,13 @@ fn folder_trash_rejects_root_outside_missing_unknown_and_cancelled_requests() {
                 files: vec![MediaId(u64::MAX)],
                 ..Default::default()
             },
-            true,
             || false
         )
         .is_err()
     );
     let calls = Cell::new(0);
     assert!(
-        operations::trash_plan(&c, &request(&c), true, || {
+        operations::trash_plan(&c, &request(&c), || {
             calls.set(calls.get() + 1);
             calls.get() > 6
         })
@@ -202,7 +196,7 @@ fn folder_trash_rejects_changed_discovery_and_review_contents_without_mutation()
             _ => fs::create_dir(c.root.join("A/new-empty")).unwrap(),
         }
         assert!(
-            operations::trash_plan(&c, &request(&c), true, || false).is_err(),
+            operations::trash_plan(&c, &request(&c), || false).is_err(),
             "{change}"
         );
         let report = run(&p);
@@ -225,7 +219,7 @@ fn folder_trash_rejects_symlinks_at_discovery_and_after_review() {
         } else {
             c
         };
-        assert!(operations::trash_plan(&c, &request(&c), true, || false).is_err());
+        assert!(operations::trash_plan(&c, &request(&c), || false).is_err());
         assert_eq!(run(&p).errors.len(), 1);
         assert!(c.root.join("A-1/b.jpg").is_file());
     }
@@ -411,7 +405,6 @@ fn folder_trash_replaced_empty_folder_never_inherits_a_persisted_rename() {
                 folders: vec![original],
                 ..Default::default()
             },
-            true,
             || false
         )
         .is_err()

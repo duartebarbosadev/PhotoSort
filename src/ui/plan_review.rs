@@ -51,9 +51,6 @@ pub(super) struct Rows {
     /// of the file worker once the list is made; "Tidying up" names them
     /// and Apply removes no other.
     emptied: Vec<(PathBuf, Vec<String>)>,
-    /// RAW files the user rated, rotated or chose to keep whose JPEG is
-    /// listed for the Trash: Apply asks what happens to them.
-    wanted_raws: Vec<review_step::WantedRawFile>,
     /// Shown on the Review step: each photo has an Undo button, and the
     /// folder sections a link back to Organize.
     pub(super) editable: bool,
@@ -69,17 +66,6 @@ fn ids_of(by_mark: &HashMap<MediaId, Vec<PathBuf>>) -> HashSet<MediaId> {
         .flatten()
         .map(|p| MediaId::for_path(p))
         .collect()
-}
-
-/// The files that go to the Trash with the listed Trash marks.
-#[derive(Default)]
-struct Followers {
-    /// The files, by the marked photo they follow: RAW first, then XMP.
-    /// A file shared by two marks follows the first, as Apply sends it.
-    by_mark: HashMap<MediaId, Vec<PathBuf>>,
-    /// The RAW files among them, or left out of them, that the user rated,
-    /// rotated or chose to keep.
-    wanted: Vec<review_step::WantedRawFile>,
 }
 
 /// One photo in the plain view: a plan group, or a choice staged for after
@@ -413,7 +399,6 @@ impl Rows {
         self.moves_first.clear();
         self.trash_paths.clear();
         self.emptied.clear();
-        self.wanted_raws.clear();
         self.layout.clear();
         self.width = 0.0;
         self.summary = Summary::default();
@@ -669,13 +654,9 @@ impl Rows {
     pub(super) fn total(&self) -> usize {
         self.summary.total()
     }
-    /// The RAW and XMP files listed as going to the Trash with a staged mark.
+    /// The XMP files listed as going to the Trash with a staged mark.
     pub(super) fn follower_ids(&self) -> HashSet<MediaId> {
         self.follower_ids.clone()
-    }
-    /// The RAW files Apply asks about before it trashes their JPEG.
-    pub(super) fn wanted_raws(&self) -> &[review_step::WantedRawFile] {
-        &self.wanted_raws
     }
     /// Nothing to show: no file operation and no staged choice.
     pub(super) fn is_empty(&self) -> bool {
@@ -2120,15 +2101,8 @@ impl PhotoSortApp {
         } else {
             Vec::new()
         };
-        let follow = self.trash_followers(&staged);
-        // A RAW that goes to the Trash with its JPEG is listed there only:
-        // its rating or rotation is never written.
-        let follower_ids = ids_of(&follow.by_mark);
-        let listed: Vec<(MediaId, Decision)> = staged
-            .into_iter()
-            .filter(|(id, _)| !follower_ids.contains(id))
-            .collect();
-        let videos: HashSet<MediaId> = listed
+        let followers = self.trash_followers(&staged);
+        let videos: HashSet<MediaId> = staged
             .iter()
             .filter(|(id, _)| {
                 self.index
@@ -2138,27 +2112,25 @@ impl PhotoSortApp {
             .map(|(id, _)| *id)
             .collect();
         self.plan_rows
-            .replace(plan.as_ref(), &listed, &follow.by_mark, &videos);
+            .replace(plan.as_ref(), &staged, &followers, &videos);
         // Where each file listed for the Trash is now, for "Tidying up".
-        self.plan_rows.trash_paths = listed
+        self.plan_rows.trash_paths = staged
             .iter()
             .filter(|(_, decision)| decision.rejected)
             .filter_map(|(id, _)| self.index.get(id))
             .map(|i| self.media[*i].path.clone())
-            .chain(follow.by_mark.into_values().flatten())
+            .chain(followers.into_values().flatten())
             .collect();
         self.plan_rows.editable = listing && plan.is_some();
         self.plan = plan;
-        self.plan_rows.wanted_raws = follow.wanted;
     }
 
-    /// The files Apply sends to the Trash with each listed Trash mark: its
-    /// XMP sidecars ("IMG.xmp", "IMG.JPG.xmp") and RAW twin, a video's XMP. A file with a mark of its own is listed on
-    /// its own. A RAW the user rated, rotated or chose to keep follows only
-    /// once they said so for it; kept, it keeps the XMP it shares with the
-    /// photo.
-    fn trash_followers(&self, staged: &[(MediaId, Decision)]) -> Followers {
-        let mut found = Followers::default();
+    /// The XMP files Apply sends to the Trash with each listed Trash mark,
+    /// by the photo they follow. An XMP shared by two marks follows the
+    /// first, as Apply sends it. One with a mark of its own is listed on its
+    /// own.
+    fn trash_followers(&self, staged: &[(MediaId, Decision)]) -> HashMap<MediaId, Vec<PathBuf>> {
+        let mut found = HashMap::new();
         let rejected: HashSet<MediaId> = staged
             .iter()
             .filter(|(_, d)| d.rejected)
@@ -2168,128 +2140,21 @@ impl PhotoSortApp {
             return found;
         };
         let index = catalog.companion_index();
-        // Kept over another photo in Pick Best or Easy Delete. Only a RAW
-        // beside a JPEG follows, and only with companions on.
-        let mut chosen = HashSet::new();
-        if self.companions {
-            chosen.extend(self.pick_review.chosen(&self.decisions));
-            chosen.extend(self.delete_review.chosen(&self.decisions));
-        }
-        let is_xmp = |p: &Path| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("xmp"));
-        // A RAW following `photo` that the user rated, rotated or kept.
-        let wanted = |p: &Path, photo: &Path| {
-            let id = MediaId::for_path(p);
-            let decision = self.decisions.get(&id);
-            let file = review_step::WantedRawFile {
-                id,
-                raw: p.to_path_buf(),
-                photo: photo.to_path_buf(),
-                sidecars: Vec::new(),
-                rating: decision.and_then(|d| d.rating),
-                turns: decision.map_or(0, |d| d.turns % 4),
-                kept: chosen.contains(&id),
-            };
-            (MediaKind::from_path(p) == Some(MediaKind::Raw)
-                && (file.rating.is_some() || file.turns != 0 || file.kept))
-                .then_some(file)
-        };
-        // The marks in the order Apply goes through them: a file two marks
-        // share, such as the RAW of "IMG_1.JPG" and "IMG_1.HEIC", goes with
-        // the first.
         let mut claimed: HashSet<PathBuf> = HashSet::new();
-        let marks: Vec<MediaId> = catalog
-            .organize_files()
-            .into_iter()
-            .map(|(id, _)| id)
-            .filter(|id| rejected.contains(id))
-            .collect();
-        for id in &marks {
-            let Some(media) = self.index.get(id).map(|i| &self.media[*i]) else {
+        for (id, path) in catalog.organize_files() {
+            if !rejected.contains(&id) || !self.index.contains_key(&id) {
                 continue;
-            };
-            let mut followers: Vec<PathBuf> = crate::core::operations::trash_followers_for(
-                &index,
-                &media.path,
-                self.companions,
-                &rejected,
-            )
-            .into_iter()
-            .filter(|path| !rejected.contains(&MediaId::for_path(path)) && !claimed.contains(path))
-            .collect();
-            let kept: Vec<review_step::WantedRawFile> = followers
-                .iter()
-                .filter_map(|p| wanted(p, &media.path))
-                .collect();
-            // A kept RAW keeps its own "IMG.CR2.xmp" and the "IMG.xmp" it
-            // shares. A sidecar naming a file that goes still goes.
-            let left = |followers: &[PathBuf], raws: &[&Path]| -> Vec<PathBuf> {
-                let going: Vec<&Path> = std::iter::once(media.path.as_path())
-                    .chain(followers.iter().map(PathBuf::as_path))
-                    .filter(|p| !is_xmp(p) && !raws.contains(p))
-                    .collect();
-                followers
-                    .iter()
-                    .filter(|p| {
-                        raws.contains(&p.as_path())
-                            || is_xmp(p)
-                                && !going
-                                    .iter()
-                                    .any(|g| *g == p.as_path() || *g == p.with_extension(""))
-                    })
-                    .cloned()
-                    .collect()
-            };
-            // The sidecars that go only with a kept RAW: its own, and one
-            // shared with the photo, named with the RAW listed first.
-            let raws: Vec<&Path> = kept.iter().map(|k| k.raw.as_path()).collect();
-            let mut sidecars: Vec<PathBuf> = left(&followers, &raws)
-                .into_iter()
-                .filter(|p| is_xmp(p))
-                .collect();
-            for file in &kept {
-                let own: Vec<PathBuf> = sidecars
-                    .extract_if(.., |p| p.with_extension("") == file.raw)
-                    .collect();
-                if !found.wanted.iter().any(|w| w.id == file.id) {
-                    found.wanted.push(review_step::WantedRawFile {
-                        sidecars: own,
-                        ..file.clone()
-                    });
-                }
             }
-            if let Some(first) = found
-                .wanted
-                .iter_mut()
-                .filter(|w| kept.iter().any(|k| k.id == w.id))
-                .min_by(|a, b| a.raw.cmp(&b.raw))
-            {
-                // Two marks of one name, "IMG_1.JPG" and "IMG_1.HEIC", share it.
-                for sidecar in sidecars {
-                    if !first.sidecars.contains(&sidecar) {
-                        first.sidecars.push(sidecar);
-                    }
-                }
-                first.sidecars.sort();
-            }
-            // The RAW files the user has not said go stay, with their XMP.
-            let staying: Vec<&Path> = kept
-                .iter()
-                .filter(|k| !self.raw_goes(&k.id))
-                .map(|k| k.raw.as_path())
-                .collect();
-            if !staying.is_empty() {
-                let stay = left(&followers, &staying);
-                followers.retain(|p| !stay.contains(p));
-            }
+            let mut followers =
+                crate::core::operations::trash_followers_for(&index, path, &rejected);
+            followers.retain(|p| !rejected.contains(&MediaId::for_path(p)) && !claimed.contains(p));
             if followers.is_empty() {
                 continue;
             }
-            // RAW first, then XMP, whatever order the folder lists them in.
-            followers.sort_by(|a, b| (is_xmp(a), a).cmp(&(is_xmp(b), b)));
+            followers.sort();
             claimed.extend(followers.iter().cloned());
-            found.by_mark.insert(*id, followers);
+            found.insert(id, followers);
         }
-        found.wanted.sort_by(|a, b| a.raw.cmp(&b.raw));
         found
     }
 
@@ -2342,12 +2207,9 @@ impl PhotoSortApp {
         if trash.is_empty() && rotate.is_empty() && rate.is_empty() && moves.is_empty() {
             return;
         }
-        // What the RAW answer changed is no longer the whole story.
-        self.review_notice = None;
         // The list is made again without these photos, where it was scrolled to.
         self.plan_rows.hold_scroll();
         if !trash.is_empty() {
-            // With their RAW, JPEG and XMP companions, as they were marked.
             self.stage_manual(trash, crate::core::decisions::Change::Trash(false));
         }
         for &id in &rotate {

@@ -209,7 +209,6 @@ pub enum IoWork {
     PlanTrash {
         catalog: Arc<Catalog>,
         request: operations::TrashRequest,
-        companions: bool,
         cancelled: Arc<AtomicBool>,
     },
     PlanOrganize {
@@ -226,7 +225,6 @@ pub enum IoWork {
     PlanDecisions {
         catalog: Arc<Catalog>,
         decisions: HashMap<MediaId, Decision>,
-        companions: bool,
         /// The only files that may follow a rejected photo to the Trash.
         followers: Option<HashSet<MediaId>>,
         /// Folders the moves of the same Apply made: removed again when the

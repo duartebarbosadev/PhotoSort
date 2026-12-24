@@ -1188,6 +1188,7 @@ impl PhotoSortApp {
             title: String::new(),
             state_text: None,
             photos,
+            choice: None,
             buttons: Vec::new(),
             // The selected group, outlined while the panel is hidden too:
             // the keys still act on it.
@@ -1233,7 +1234,7 @@ impl PhotoSortApp {
                 }
             }
             CardEvent::Undo => self.undo_pick_group(group),
-            CardEvent::Button(_) => {}
+            CardEvent::Button(_) | CardEvent::Choose(_) => {}
         }
     }
 }

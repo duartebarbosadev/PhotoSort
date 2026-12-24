@@ -212,9 +212,15 @@ fn review_holding(
         assigned.extend([pair.0, pair.1]);
         result.push(pair.2);
     }
+    // A RAW with a JPEG of its name is the same photo: its JPEG stands for
+    // both, and the RAW is never a near-duplicate of it or of another shot.
+    let raws: HashSet<MediaId> = crate::core::catalog::raw_pairs(inputs.iter().map(|i| &i.media))
+        .into_iter()
+        .map(|(raw, _)| raw)
+        .collect();
     let mut groups = BTreeMap::<usize, Vec<usize>>::new();
     for (i, input) in inputs.iter().enumerate() {
-        if !assigned.contains(&i) {
+        if !assigned.contains(&i) && !raws.contains(&input.media.id) {
             groups.entry(input.group).or_default().push(i);
         }
     }

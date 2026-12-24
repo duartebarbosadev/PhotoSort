@@ -39,7 +39,6 @@ fn plan(root: &Path, decision: Decision, policy: WritePolicy) -> (Catalog, Plan)
     let plan = operations::decisions_plan_with_metadata(
         &catalog,
         &decisions,
-        false,
         policy,
         |m| pipeline.metadata(m),
         || false,
