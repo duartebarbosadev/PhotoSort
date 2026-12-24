@@ -425,6 +425,27 @@ fn conflicting_raw_jpeg_sidecar_edits_require_resolution() {
     assert!(operations::decisions_plan(&c, &decisions, true).is_err());
 }
 #[test]
+fn saving_again_keeps_the_sidecars_own_name() {
+    // On Windows and macOS "photo.XMP" also finds "photo.xmp".
+    for name in ["photo.xmp", "photo.XMP"] {
+        let temp = tempfile::tempdir().unwrap();
+        let photo = temp.path().join("photo.ARW");
+        fs::write(&photo, b"fixture").unwrap();
+        metadata::write_sidecar(&photo, Some(1), None).unwrap();
+        fs::rename(temp.path().join("photo.xmp"), temp.path().join(name)).unwrap();
+        for rating in [2, 3] {
+            metadata::write_sidecar(&photo, Some(rating), None).unwrap();
+            assert_eq!(metadata::read(&photo).rating, rating);
+            let mut names: Vec<_> = fs::read_dir(temp.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            assert_eq!(names, ["photo.ARW", name]);
+        }
+    }
+}
+#[test]
 fn metadata_plan_detects_external_sidecar_edits() {
     let d = TempDir::new().unwrap();
     let m = photo(d.path(), "a.png");
