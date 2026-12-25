@@ -1419,8 +1419,22 @@ fn a_list_that_was_not_fully_checked_is_never_left_to_apply() {
         assert_eq!(app.review_blocked, Some(review_step::Blocked::Unchecked));
         assert!(app.plan.is_none() && !app.busy && !app.review_stale);
     }
-    app.review_blocked = None;
-    app.list_review(Plan::default());
+    // "List again", cancelled while Organize's moves are still being planned:
+    // with no output folder set, every photo has one.
+    app.review_stale = true;
+    app.refresh_review();
+    assert!(app.review_blocked.is_none() && app.busy && app.review_preview);
+    let stop = app.plan_stop.as_ref().unwrap();
+    stop.store(true, std::sync::atomic::Ordering::Release);
+    listed(&mut app);
+    app.refresh_review();
+    assert_eq!(app.review_blocked, Some(review_step::Blocked::Unchecked));
+    assert!(app.plan.is_none() && !app.busy);
+    // "List again", with the photos staying where they are.
+    app.output = app.root.as_ref().unwrap().display().to_string();
+    app.review_stale = true;
+    app.refresh_review();
+    assert!(app.review_blocked.is_none() && app.plan.is_some());
     let old = app.plan_stop.clone().unwrap();
     let undo = app.plan_rows.ratings[1];
     app.undo_review_item(List::Rate, undo);
