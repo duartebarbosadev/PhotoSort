@@ -534,7 +534,7 @@ impl Report {
 /// - A sidecar that names the file in full ("IMG.CR2.xmp", "clip.MOV.xmp")
 ///   goes with that file.
 /// - "IMG.xmp" belongs to every photo and RAW of that name and goes once none
-///   of them is kept. Beside videos only, it goes once every video of that
+///   of them is kept, in one step with them. Beside videos only, it goes once every video of that
 ///   name is trashed.
 pub fn trash_followers_for(
     index: &HashMap<PathBuf, Vec<PathBuf>>,
@@ -596,6 +596,41 @@ fn move_cohort(
         .collect()
 }
 
+/// The files that go to the Trash in one step with the rejected file at
+/// `path`. An XMP it shares goes last, after every photo of its name: one
+/// that cannot go keeps the XMP. With `only`, no other XMP file goes.
+fn trash_cohort(
+    index: &HashMap<PathBuf, Vec<PathBuf>>,
+    path: &Path,
+    rejected: &HashSet<MediaId>,
+    only: Option<&HashSet<MediaId>>,
+) -> Vec<PathBuf> {
+    let group = index.get(&path.with_extension(""));
+    let followers = |path: &Path| -> (Vec<PathBuf>, Vec<PathBuf>) {
+        trash_followers_for(index, path, rejected)
+            .into_iter()
+            .filter(|p| only.is_none_or(|only| only.contains(&MediaId::for_path(p))))
+            .partition(|p| {
+                group.is_some_and(|group| super::catalog::sidecar_owner(group, p).is_some())
+            })
+    };
+    let (own, shared) = followers(path);
+    let mut files = vec![path.to_path_buf()];
+    files.extend(own);
+    if !shared.is_empty() {
+        let owners = group.into_iter().flatten().filter(|p| *p != path);
+        for owner in owners.filter(|p| MediaKind::from_path(p).is_some()) {
+            let (own, theirs) = followers(owner);
+            if theirs == shared {
+                files.push(owner.clone());
+                files.extend(own);
+            }
+        }
+    }
+    files.extend(shared);
+    files
+}
+
 /// Shared Trash expansion for staged decisions and explicit context-menu requests.
 /// With `only`, a file follows a rejected photo only if it is in that set.
 fn trash_actions(
@@ -621,13 +656,7 @@ fn trash_actions(
     for (id, path) in catalog.organize_files() {
         anyhow::ensure!(!cancelled(), "File planning cancelled");
         if rejected.contains(&id) {
-            let mut files = vec![path.to_path_buf()];
-            files.extend(
-                trash_followers_for(&index, path, rejected)
-                    .into_iter()
-                    .filter(|p| only.is_none_or(|only| only.contains(&MediaId::for_path(p)))),
-            );
-            let files = files
+            let files = trash_cohort(&index, path, rejected, only)
                 .into_iter()
                 .filter(|p| seen.insert(p.clone()))
                 .map(|path| {
@@ -638,7 +667,7 @@ fn trash_actions(
                             "File changed since discovery: {}",
                             crate::core::text::shown(&source.path)
                         );
-                    } else if MediaId::for_path(&source.path) == id {
+                    } else if rejected.contains(&MediaId::for_path(&source.path)) {
                         anyhow::bail!(
                             "File identity is unavailable: {}",
                             crate::core::text::shown(&source.path)

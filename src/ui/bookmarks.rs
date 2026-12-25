@@ -110,6 +110,7 @@ impl PhotoSortApp {
         }
         self.decisions.clear();
         self.by_hand.clear();
+        self.pair_choices.clear();
         self.pick_modes.subject_hand.clear();
         self.accepted.clear();
         // Back to the defaults: with suggestions applied automatically, Easy

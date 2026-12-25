@@ -315,6 +315,47 @@ fn a_raw_and_its_jpeg_are_a_choice_that_only_the_user_makes() {
         assert_eq!(marked(&d), goes);
         assert_eq!(r.format_choice(&first, &d), Some(choice));
     }
+    // With the first RAW going, the copy's RAW is the last one: it stays.
+    r.choose_formats(&first, FormatChoice::Companion, &mut d);
+    let mut on_its_own = d.clone();
+    let hand = [id(1), id(2)].into();
+    r.accept_sparing(&ids, &Default::default(), &mut d, &hand);
+    assert_eq!(marked(&d), [1, 4, 5, 8, 10]);
+    r.stage_new_suggestions(&mut on_its_own);
+    assert_eq!(marked(&on_its_own), [1, 4, 5, 8, 10]);
+    // Blurry RAWs that are not taken for that as well: one whose identical
+    // copy goes, two that are identical beside different JPEGs, and one kept
+    // instead of a photo like it.
+    let media = [
+        file(1, "IMG_1.ARW"),
+        file(2, "IMG_1.JPG"),
+        file(3, "backup/IMG_1.ARW"),
+        file(4, "IMG_2.ARW"),
+        file(5, "IMG_2.JPG"),
+        file(6, "copy/IMG_2.ARW"),
+        file(7, "copy/IMG_2.JPG"),
+        file(8, "IMG_3.ARW"),
+        file(9, "IMG_3.JPG"),
+        file(10, "edit.JPG"),
+    ];
+    let blurry = Analysis {
+        issues: vec!["Possibly soft".into()],
+        ..Default::default()
+    };
+    let a: HashMap<_, _> = media.iter().map(|m| (m.id, blurry.clone())).collect();
+    let mut pairs = [pair(id(1), id(3)), pair(id(4), id(6)), near(10, 8)];
+    delete_review::keep_paired(&media, &mut pairs);
+    r.replace(delete_review::from_analysis(
+        &media,
+        &a,
+        &HashMap::new(),
+        &pairs,
+        &[],
+    ));
+    let ids: Vec<_> = r.entries().iter().map(|e| e.subject).collect();
+    let mut d = HashMap::new();
+    r.accept_sparing(&ids, &Default::default(), &mut d, &Default::default());
+    assert_eq!(marked(&d), [2, 3, 5, 7, 9, 10]);
 }
 #[test]
 fn capture_sorting_changes_order_without_changing_pair_ownership() {

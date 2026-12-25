@@ -12,6 +12,9 @@ use std::{
 /// removed: this app only touches the entries it creates itself.
 const FOLDER: &str = "PhotoSort";
 
+/// The other file of a pair and the choice made for the two.
+pub type PairChoices = HashMap<MediaId, (MediaId, super::delete_review::FormatChoice)>;
+
 /// Application data (preferences, sessions, saved views, models). Set
 /// `PHOTOSORT_DATA_ROOT` to relocate it, e.g. for portable or isolated runs.
 pub fn data_dir() -> PathBuf {
@@ -152,6 +155,11 @@ pub struct Session {
     /// its Similar mode leaves them as they are, and the other way round.
     #[serde(default)]
     pub pick_subject_hand: HashSet<MediaId>,
+    /// The choice last made for each pair of two files of one shot, by the
+    /// pair's first file, with its other file. The choice for the whole
+    /// group changes these pairs and leaves others decided by hand.
+    #[serde(default)]
+    pub pair_choices: PairChoices,
     /// What this folder's unfinished file plan does not say itself, while
     /// that plan waits for Retry. An earlier build skips it; one that
     /// cannot be read is dropped and never costs the staged choices.
@@ -260,6 +268,11 @@ impl Session {
         }
         remap_media_ids(&mut self.decisions, changes);
         remap_media_ids(&mut self.trash_steps, changes);
+        remap_media_ids(&mut self.pair_choices, changes);
+        let moved: HashMap<_, _> = changes.iter().map(|(old, new, _)| (*old, *new)).collect();
+        for (other, _) in self.pair_choices.values_mut() {
+            *other = moved.get(other).copied().unwrap_or(*other);
+        }
         for (old, new, _) in changes {
             for staged in [
                 &mut self.suggested,
@@ -300,6 +313,7 @@ impl Session {
         self.rotations_staged.extend(other.rotations_staged);
         self.rotations_by_hand.extend(other.rotations_by_hand);
         self.by_hand.extend(other.by_hand);
+        self.pair_choices.extend(other.pair_choices);
         self.fingerprints
             .extend(other.fingerprints.iter().map(|(id, f)| (*id, *f)));
     }

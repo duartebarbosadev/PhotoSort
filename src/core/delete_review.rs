@@ -69,7 +69,7 @@ impl Category {
 }
 
 /// Which file of one shot saved as two to keep.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FormatChoice {
     Both,
     Subject,
@@ -86,7 +86,7 @@ impl FormatChoice {
         }
     }
     /// Keep flags for (subject, companion).
-    fn keeps(self) -> [bool; 2] {
+    pub fn keeps(self) -> [bool; 2] {
         [self != Self::Companion, self != Self::Subject]
     }
 }
@@ -159,6 +159,8 @@ fn kept(decisions: &HashMap<MediaId, Decision>, id: MediaId) -> bool {
 pub struct Review {
     entries: Vec<Entry>,
     index: HashMap<MediaId, usize>,
+    /// The RAWs beside each photo of a RAW + JPEG pair.
+    raws: HashMap<MediaId, Vec<MediaId>>,
     /// Photos whose suggestion was staged once; see `Session::suggested`.
     suggested: HashSet<MediaId>,
     /// The stamp of the last change to the review itself.
@@ -183,6 +185,12 @@ impl Review {
             .enumerate()
             .map(|(i, e)| (e.subject, i))
             .collect();
+        self.raws.clear();
+        for pair in entries.iter().filter(|e| e.category == Category::RawJpeg) {
+            if let Some(photo) = pair.companion {
+                self.raws.entry(photo).or_default().push(pair.subject);
+            }
+        }
         self.entries = entries;
         self.revision = super::revision::next();
     }
@@ -219,9 +227,15 @@ impl Review {
         // A RAW + JPEG pair suggests nothing, and its JPEG may still have a
         // suggestion of its own.
         let suggesting = |e: &&Entry| e.category != Category::RawJpeg;
-        for entry in self.entries.iter().filter(suggesting) {
-            let keeper_kept = entry.companion.is_none_or(|id| kept(decisions, id));
-            for (id, keep) in entry.candidates().into_iter().zip(entry.suggestion()) {
+        let cards: Vec<_> = self
+            .entries
+            .iter()
+            .filter(suggesting)
+            .map(|e| (e.companion, self.suggestion(e, decisions)))
+            .collect();
+        for (keeper, suggestion) in cards {
+            let keeper_kept = keeper.is_none_or(|id| kept(decisions, id));
+            for (id, keep) in suggestion {
                 if self.suggested.insert(id) && !keep && keeper_kept && !by_hand.contains(&id) {
                     marks.push((id, true));
                 }
@@ -255,11 +269,30 @@ impl Review {
         self.entry(id)
             .is_some_and(|e| e.suggestion().iter().any(|keep| !keep))
     }
+    /// Each photo of a card and whether the card suggests keeping it, as
+    /// things are now. The RAW beside an identical copy goes with the copy
+    /// only while the RAW beside the photo to keep stays.
+    pub fn suggestion(
+        &self,
+        entry: &Entry,
+        decisions: &HashMap<MediaId, Decision>,
+    ) -> Vec<(MediaId, bool)> {
+        let twins = entry
+            .companion
+            .filter(|_| entry.category == Category::Exact)
+            .and_then(|keeper| self.raws.get(&keeper));
+        let raw_goes = twins.is_some_and(|raws| raws.iter().any(|raw| !kept(decisions, *raw)));
+        entry
+            .candidates()
+            .into_iter()
+            .zip(entry.suggestion())
+            .map(|(id, keep)| (id, keep || (raw_goes && entry.extra.contains(&id))))
+            .collect()
+    }
     pub fn changed(&self, id: MediaId, decisions: &HashMap<MediaId, Decision>) -> bool {
         self.entry(id).is_some_and(|e| {
-            e.candidates()
+            self.suggestion(e, decisions)
                 .into_iter()
-                .zip(e.suggestion())
                 .any(|(id, keep)| kept(decisions, id) != keep)
         })
     }
@@ -294,7 +327,13 @@ impl Review {
     }
     /// Puts each card back to its suggestion.
     pub fn accept(&self, ids: &[MediaId], decisions: &mut HashMap<MediaId, Decision>) {
-        update_trash(decisions, self.suggested_marks(ids));
+        let marks: Vec<_> = ids
+            .iter()
+            .filter_map(|id| self.entry(*id))
+            .flat_map(|e| self.suggestion(e, decisions))
+            .map(|(id, keep)| (id, !keep))
+            .collect();
+        update_trash(decisions, marks);
     }
     /// Accept all: every card of these that nobody decided by hand takes its
     /// suggestion; a card with a choice made by hand stays as it is. No card
@@ -311,7 +350,7 @@ impl Review {
         let cards: Vec<Vec<(MediaId, bool)>> = ids
             .iter()
             .filter_map(|id| self.entry(*id))
-            .map(|entry| Self::undecided_marks(entry, decisions, by_hand))
+            .map(|entry| self.undecided_marks(entry, decisions, by_hand))
             .collect();
         let mut marks: Vec<(MediaId, bool)> = cards.iter().flatten().copied().collect();
         groups.spare(decisions, &mut marks);
@@ -338,20 +377,19 @@ impl Review {
     /// card with a photo to keep, none goes to Trash where that would leave
     /// no photo of it kept.
     fn undecided_marks(
+        &self,
         entry: &Entry,
         decisions: &HashMap<MediaId, Decision>,
         by_hand: &HashSet<MediaId>,
     ) -> Vec<(MediaId, bool)> {
-        let candidates = entry.candidates();
         // A card the user has started on stays as it is, and a RAW + JPEG
         // pair is only ever chosen by hand.
         if entry.category == Category::RawJpeg || Self::chosen_by_hand(entry, decisions, by_hand) {
             return Vec::new();
         }
-        let mut marks: Vec<(MediaId, bool)> = candidates
-            .iter()
-            .copied()
-            .zip(entry.suggestion())
+        let mut marks: Vec<(MediaId, bool)> = self
+            .suggestion(entry, decisions)
+            .into_iter()
             .filter(|(id, keep)| kept(decisions, *id) != *keep)
             .map(|(id, keep)| (id, !keep))
             .collect();
@@ -361,18 +399,10 @@ impl Review {
                 .find(|(marked, _)| marked == id)
                 .map_or(!kept(decisions, *id), |(_, trash)| *trash)
         };
-        if entry.companion.is_some() && candidates.iter().all(goes) {
+        if entry.companion.is_some() && entry.candidates().iter().all(goes) {
             marks.retain(|(_, trash)| !trash);
         }
         marks
-    }
-    /// Each photo of these cards, and whether its suggestion is Trash.
-    fn suggested_marks(&self, ids: &[MediaId]) -> Vec<(MediaId, bool)> {
-        ids.iter()
-            .filter_map(|id| self.entry(*id))
-            .flat_map(|e| e.candidates().into_iter().zip(e.suggestion()))
-            .map(|(id, keep)| (id, !keep))
-            .collect()
     }
     /// The photos of a card whose Trash suggestion is held back: each is
     /// in `last_kept`, the last photos still kept of their Pick Best groups.
@@ -396,7 +426,7 @@ impl Review {
         by_hand: &HashSet<MediaId>,
     ) -> bool {
         self.entry(id).is_some_and(|e| {
-            Self::undecided_marks(e, decisions, by_hand)
+            self.undecided_marks(e, decisions, by_hand)
                 .iter()
                 .any(|(id, trash)| !trash || !last_kept.contains(id))
         })
@@ -471,6 +501,22 @@ fn raw_entries(media: &[super::model::Media]) -> Vec<Entry> {
         .collect()
 }
 
+/// Of two identical files, the one whose RAW or JPEG is beside it stays.
+pub fn keep_paired(
+    media: &[super::model::Media],
+    pairs: &mut [super::near_duplicates::batch::Pair],
+) {
+    let paired: HashSet<MediaId> = super::catalog::raw_pairs(media.iter())
+        .into_iter()
+        .flat_map(|(raw, photo)| [raw, photo.id])
+        .collect();
+    for pair in pairs.iter_mut().filter(|pair| pair.kind == Kind::Exact) {
+        if paired.contains(&pair.discard) && !paired.contains(&pair.keep) {
+            std::mem::swap(&mut pair.discard, &mut pair.keep);
+        }
+    }
+}
+
 /// Adapt the application's existing analysis output; never scan or decode here.
 pub fn from_analysis(
     media: &[super::model::Media],
@@ -485,8 +531,6 @@ pub fn from_analysis(
     // said on its JPEG's card, below.
     let raw_pairs = raw_entries(media);
     let raws: HashSet<MediaId> = raw_pairs.iter().map(|e| e.subject).collect();
-    let paired: HashSet<MediaId> = raw_pairs.iter().flat_map(Entry::candidates).collect();
-    // Of two identical files, the one whose RAW or JPEG is beside it stays.
     let raw_copies = pairs
         .iter()
         .filter(|p| p.kind == Kind::Exact && p.assessment.accepted());
@@ -495,17 +539,8 @@ pub fn from_analysis(
         .collect();
     let pairs: Vec<_> = pairs
         .iter()
-        .cloned()
-        .map(|mut pair| {
-            if pair.kind == Kind::Exact
-                && paired.contains(&pair.discard)
-                && !paired.contains(&pair.keep)
-            {
-                std::mem::swap(&mut pair.discard, &mut pair.keep);
-            }
-            pair
-        })
         .filter(|pair| !raws.contains(&pair.discard))
+        .cloned()
         .collect();
     // Closed eyes and near-duplicates are found by comparing shots: there the
     // JPEG is compared and its RAW is not.
@@ -647,7 +682,9 @@ pub fn from_analysis(
         fits
     });
     // A RAW with the problem of its JPEG, or a copy like it, is on that card
-    // too: Trash only takes the files a card shows.
+    // too: Trash only takes the files a card shows. Not a RAW another card
+    // keeps, nor one with an identical copy: that is no reason to lose both.
+    let copied: HashSet<MediaId> = raw_copies.iter().map(|[raw, _]| *raw).collect();
     let mut raws_of: HashMap<MediaId, Vec<MediaId>> = HashMap::new();
     for pair in &raw_pairs {
         if let Some(photo) = pair.companion {
@@ -663,12 +700,13 @@ pub fn from_analysis(
                 kept.any(|other| raw_copies.contains(&[**raw, *other]))
             }
             (Category::Blur | Category::Dark | Category::Bright, _) => {
-                analysis.get(raw).and_then(problem) == Some(entry.category)
+                !copied.contains(raw) && analysis.get(raw).and_then(problem) == Some(entry.category)
             }
             _ => false,
         };
         let found: Vec<MediaId> = beside(&entry.subject)
             .iter()
+            .filter(|raw| !owned.contains_key(raw))
             .filter(same)
             .copied()
             .collect();

@@ -391,6 +391,17 @@ fn trash_takes_only_marked_files_and_the_xmp_nothing_kept_needs() {
             .map(|n| c.root.join(n))
             .into()
     );
+    // The JPEG was edited after the review, so it cannot go: the XMP it still
+    // needs stays, and everything of that name waits for Retry together.
+    let bin = tempfile::tempdir().unwrap();
+    operations::trash_stand_in(&c.root, bin.path());
+    let plan = operations::decisions_plan(&c, &marks(&["pair.jpg", "pair.ARW"])).unwrap();
+    fs::write(c.root.join("pair.jpg"), b"edited after the review").unwrap();
+    let journal = tempfile::tempdir().unwrap();
+    let report = operations::execute(&plan, journal.path(), || false, |_, _| {}).unwrap();
+    assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
+    assert!(c.root.join("pair.jpg").is_file() && c.root.join("pair.xmp").is_file());
+    assert_eq!(paths(&report.remaining), paths(&plan));
 }
 
 /// darktable and digiKam name a sidecar after the whole file ("IMG.CR2.xmp"),

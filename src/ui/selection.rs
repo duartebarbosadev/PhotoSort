@@ -100,6 +100,7 @@ impl PhotoSortApp {
         self.pick_review.restore_suggested(Default::default());
         // Starting over: nothing counts as decided by hand any more.
         self.by_hand.clear();
+        self.pair_choices.clear();
         self.pick_modes.subject_hand.clear();
         self.accepted.clear();
         self.pending_bookmark = None;

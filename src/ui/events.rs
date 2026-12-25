@@ -254,6 +254,7 @@ impl PhotoSortApp {
         self.decisions = session.decisions.into();
         self.trash_steps = session.trash_steps;
         self.by_hand = session.by_hand;
+        self.pair_choices = session.pair_choices;
         self.pick_modes.subject_hand = session.pick_subject_hand;
         self.accepted.clear();
         self.trash_steps
@@ -1028,6 +1029,7 @@ impl PhotoSortApp {
         self.decisions = session.decisions.clone().into();
         self.trash_steps = session.trash_steps.clone();
         self.by_hand = session.by_hand.clone();
+        self.pair_choices = session.pair_choices.clone();
         self.pick_modes.subject_hand = session.pick_subject_hand.clone();
         self.accepted.clear();
         self.delete_review

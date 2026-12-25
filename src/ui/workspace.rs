@@ -407,6 +407,8 @@ pub struct PhotoSortApp {
     /// Photos whose Keep or Trash was chosen by hand, in any step: Accept
     /// all suggestions leaves them as they are. Saved with the session.
     by_hand: HashSet<MediaId>,
+    /// See `Session::pair_choices`.
+    pair_choices: crate::core::session::PairChoices,
     /// What each step's Accept all suggestions changed, so its Undo all
     /// takes back that and nothing else. Not saved with the session.
     accepted: HashMap<Step, Vec<AcceptedPhoto>>,
@@ -745,6 +747,7 @@ impl PhotoSortApp {
             catalog_identities: Default::default(),
             trash_steps: HashMap::new(),
             by_hand: HashSet::new(),
+            pair_choices: Default::default(),
             accepted: HashMap::new(),
             trash_last: None,
             grids: Default::default(),
@@ -806,6 +809,7 @@ impl PhotoSortApp {
             rotations_by_hand: self.rotation_review.by_hand().clone(),
             trash_steps: self.trash_steps.clone(),
             by_hand: self.by_hand.clone(),
+            pair_choices: self.pair_choices.clone(),
             pick_subject_hand: self.pick_modes.subject_hand.clone(),
             waiting: (!self.waiting.is_empty()).then(|| self.waiting.clone()),
             // Nothing staged in Organize: nothing of the catalog is read.
@@ -925,6 +929,7 @@ impl PhotoSortApp {
         self.decisions.clear();
         self.trash_steps.clear();
         self.by_hand.clear();
+        self.pair_choices.clear();
         self.pick_modes.subject_hand.clear();
         self.accepted.clear();
         self.trash_last = None;
@@ -1053,6 +1058,7 @@ impl PhotoSortApp {
     fn changed_items(&mut self, ids: impl IntoIterator<Item = MediaId>) {
         let ids: Vec<MediaId> = ids.into_iter().collect();
         self.note_trash_steps(&ids, self.step);
+        self.forget_pair_choices();
         self.review_stale |= self.step == Step::Review;
         if self.step == Step::Organize {
             // A turn changes a photo's shape on the board.
@@ -1080,6 +1086,7 @@ impl PhotoSortApp {
         }
         self.trash_steps
             .retain(|id, _| self.decisions.get(id).is_some_and(|d| d.rejected));
+        self.forget_pair_choices();
         if self.browse_ready {
             self.runtime.browsing.decisions(self.decisions.clone());
         }
