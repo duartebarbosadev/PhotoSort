@@ -420,11 +420,16 @@ fn clear_all_trash_after_keep_reviewing_invalidates_only_the_cached_plan() {
     // The visible grid loads its previews; let that settle so the check
     // below measures only what clearing the marks does.
     use super::super::compact_cull_tests::rendered;
-    for _ in 0..200 {
+    let until = std::time::Instant::now() + worker_patience();
+    loop {
         rendered(&mut app, &ctx, size);
         if app.requested.is_empty() {
             break;
         }
+        assert!(
+            std::time::Instant::now() < until,
+            "previews did not finish loading"
+        );
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     let image_work = (app.stats.decodes, app.stats.metadata_reads);
