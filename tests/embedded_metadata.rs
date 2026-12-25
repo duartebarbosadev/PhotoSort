@@ -667,6 +667,7 @@ fn embedded_rotation_preserves_unapplied_ratings_and_saved_focus_across_reload()
         trash_steps: Default::default(),
         by_hand: Default::default(),
         pick_subject_hand: Default::default(),
+        pick_similar_hand: Default::default(),
         pair_choices: Default::default(),
         organize: None,
         manual_groups: Default::default(),

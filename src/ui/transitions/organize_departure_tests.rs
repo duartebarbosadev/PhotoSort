@@ -1216,6 +1216,7 @@ fn external_output_retry_preserves_earlier_moves_and_existing_destination_marks(
         trash_steps: Default::default(),
         by_hand: Default::default(),
         pick_subject_hand: Default::default(),
+        pick_similar_hand: Default::default(),
         pair_choices: Default::default(),
         waiting: None,
     }

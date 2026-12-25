@@ -1811,6 +1811,20 @@ mod tests {
         assert!(app.decision(MediaId(2)).rejected);
         app.undo_pick_group(0);
         assert!(!app.decision(MediaId(2)).rejected && app.by_hand.contains(&jpeg));
+        // With only that choice left there, no button does nothing.
+        assert_eq!(app.pick_link(0), None);
+        // A JPEG kept by hand in Cull stays so after that Undo as well.
+        app.by_hand.clear();
+        app.step = Step::Cull;
+        app.reject(jpeg);
+        app.reject(jpeg);
+        app.step = Step::PickBest;
+        app.toggle_pick(MediaId(2));
+        assert_eq!(app.pick_link(0), Some(GroupLink::Undo));
+        app.undo_pick_group(0);
+        app.step = Step::EasyDelete;
+        assert!(!app.decision(MediaId(2)).rejected && app.choice_ids(&[raw]).is_empty());
+        app.choose_delete_formats(&[raw], FormatChoice::Both);
         // The choice is still known when the folder is opened again.
         let saved = serde_json::to_vec(&app.session_snapshot()).unwrap();
         let saved: crate::core::session::Session = serde_json::from_slice(&saved).unwrap();

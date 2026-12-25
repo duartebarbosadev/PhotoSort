@@ -814,6 +814,7 @@ impl PhotoSortApp {
             by_hand: self.by_hand.clone(),
             pair_choices: self.pair_choices.clone(),
             pick_subject_hand: self.pick_modes.subject_hand.clone(),
+            pick_similar_hand: self.pick_modes.similar_hand.clone(),
             waiting: (!self.waiting.is_empty()).then(|| self.waiting.clone()),
             // Nothing staged in Organize: nothing of the catalog is read.
             organize: self
@@ -934,6 +935,7 @@ impl PhotoSortApp {
         self.by_hand.clear();
         self.pair_choices.clear();
         self.pick_modes.subject_hand.clear();
+        self.pick_modes.similar_hand.clear();
         self.accepted.clear();
         self.trash_last = None;
         self.review_blocked = None;

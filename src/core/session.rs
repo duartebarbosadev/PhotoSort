@@ -155,6 +155,9 @@ pub struct Session {
     /// its Similar mode leaves them as they are, and the other way round.
     #[serde(default)]
     pub pick_subject_hand: HashSet<MediaId>,
+    /// The same for its Similar mode.
+    #[serde(default)]
+    pub pick_similar_hand: HashSet<MediaId>,
     /// The choice last made for each pair of two files of one shot, by the
     /// pair's first file, with its other file. The choice for the whole
     /// group changes these pairs and leaves others decided by hand.

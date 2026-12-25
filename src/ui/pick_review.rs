@@ -87,10 +87,11 @@ pub(super) struct PickModes {
     /// photo never checked for people.
     hidden: usize,
     unchecked: usize,
-    /// Photos last chosen by hand in Same subject mode. The other photos
-    /// chosen by hand belong to Similar (or to another step): each mode's
-    /// Undo leaves the other's choices as they are.
+    /// Photos last chosen by hand in Same subject mode: each mode's Undo
+    /// leaves the other's choices, and another step's, as they are.
     pub(super) subject_hand: HashSet<MediaId>,
+    /// The same for Similar.
+    pub(super) similar_hand: HashSet<MediaId>,
 }
 
 impl PickModes {
@@ -277,24 +278,41 @@ impl PhotoSortApp {
     }
     /// Notes the mode these photos were chosen by hand in.
     fn note_pick_hand(&mut self, ids: impl IntoIterator<Item = MediaId>) {
+        let modes = &mut self.pick_modes;
+        let (this, other) = match modes.mode {
+            PickMode::SameSubject => (&mut modes.subject_hand, &mut modes.similar_hand),
+            PickMode::Similar => (&mut modes.similar_hand, &mut modes.subject_hand),
+        };
         for id in ids {
-            if self.pick_modes.mode == PickMode::SameSubject {
-                self.pick_modes.subject_hand.insert(id);
-            } else {
-                self.pick_modes.subject_hand.remove(&id);
-            }
+            this.insert(id);
+            other.remove(&id);
         }
     }
-    /// Of these photos, those chosen by hand in the other mode (or, for
-    /// Same subject, in another step): this mode's Undo leaves them alone.
+    /// Of these photos, those chosen by hand in the other mode, on their RAW
+    /// and JPEG pair or in another step: this mode's Undo leaves them alone.
+    /// Similar's still takes back a Trash mark set in another step.
     fn chosen_elsewhere(&self, ids: &[MediaId]) -> HashSet<MediaId> {
-        let subject = self.pick_modes.mode == PickMode::SameSubject;
+        let modes = &self.pick_modes;
+        let elsewhere = |id: &MediaId| match modes.mode {
+            PickMode::SameSubject => !modes.subject_hand.contains(id),
+            PickMode::Similar => {
+                modes.subject_hand.contains(id)
+                    || (!modes.similar_hand.contains(id) && !self.decision(*id).rejected)
+            }
+        };
         ids.iter()
-            .filter(|id| {
-                self.by_hand.contains(id) && self.pick_modes.subject_hand.contains(id) != subject
-            })
+            .filter(|id| self.by_hand.contains(id) && (elsewhere(id) || self.chosen_in_pair(**id)))
             .copied()
             .collect()
+    }
+    /// Whether a group's Undo has a photo to take back: one decided, and not
+    /// somewhere else.
+    fn pick_undoable(&self, group: usize) -> bool {
+        let members = &self.pick_review.clusters()[group].ordered;
+        let spared = self.chosen_elsewhere(members);
+        members.iter().any(|id| {
+            !spared.contains(id) && (self.by_hand.contains(id) || self.decision(*id).rejected)
+        })
     }
 }
 
@@ -533,10 +551,8 @@ impl PhotoSortApp {
             return;
         };
         let clear = !self.pick_undecided(group) && !self.preferences.pick_best_auto;
-        // A photo chosen by hand in the other mode, or by its RAW + JPEG
-        // pair, stays as it was chosen.
-        let mut spared = self.chosen_elsewhere(&members);
-        spared.extend(members.iter().filter(|id| self.chosen_in_pair(**id)));
+        // A photo chosen by hand somewhere else stays as it was chosen.
+        let spared = self.chosen_elsewhere(&members);
         if !clear {
             self.pick_review
                 .accept(&[group], &spared, &mut self.decisions);
@@ -547,6 +563,7 @@ impl PhotoSortApp {
             .collect();
         for id in &members {
             self.pick_modes.subject_hand.remove(id);
+            self.pick_modes.similar_hand.remove(id);
         }
         self.undo_group(members, clear);
     }
@@ -615,7 +632,7 @@ impl PhotoSortApp {
     /// What a group's header offers, if anything: Accept while nobody has
     /// decided it (an undecided group differs from its suggestion), then
     /// Undo.
-    fn pick_link(&self, group: usize) -> Option<GroupLink> {
+    pub(super) fn pick_link(&self, group: usize) -> Option<GroupLink> {
         let changed = self.pick_review.changed(group, &self.decisions);
         GroupLink::of(
             self.pick_enabled(),
@@ -624,6 +641,7 @@ impl PhotoSortApp {
             self.preferences.pick_best_auto,
             changed,
         )
+        .filter(|link| *link != GroupLink::Undo || self.pick_undoable(group))
     }
     /// A group nobody has decided yet: no photo of it marked for Trash and
     /// none chosen by hand. It shows its suggestion and nothing else.

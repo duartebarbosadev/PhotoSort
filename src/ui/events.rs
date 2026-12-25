@@ -259,6 +259,7 @@ impl PhotoSortApp {
         self.by_hand = session.by_hand;
         self.pair_choices = session.pair_choices;
         self.pick_modes.subject_hand = session.pick_subject_hand;
+        self.pick_modes.similar_hand = session.pick_similar_hand;
         self.accepted.clear();
         self.trash_steps
             .retain(|id, _| self.decisions.get(id).is_some_and(|d| d.rejected));
@@ -1036,6 +1037,7 @@ impl PhotoSortApp {
         self.by_hand = session.by_hand.clone();
         self.pair_choices = session.pair_choices.clone();
         self.pick_modes.subject_hand = session.pick_subject_hand.clone();
+        self.pick_modes.similar_hand = session.pick_similar_hand.clone();
         self.accepted.clear();
         self.delete_review
             .restore_suggested(session.suggested.clone());

@@ -369,12 +369,19 @@ fn a_raw_and_its_jpeg_are_a_choice_that_only_the_user_makes() {
         file(7, "IMG_2.JPG"),
         file(8, "IMG_3.ARW"),
         file(9, "IMG_3.JPG"),
+        file(10, "IMG_4.ARW"),
+        file(11, "IMG_4.DNG"),
+        file(12, "IMG_4.JPG"),
+        file(13, "IMG_5.ARW"),
+        file(14, "IMG_5.JPG"),
+        file(15, "IMG_6.ARW"),
+        file(16, "IMG_6.JPG"),
     ];
     let mut a: HashMap<_, _> = media.iter().map(|m| (m.id, Analysis::default())).collect();
-    for n in [2, 4, 5, 7, 9] {
+    for n in [2, 4, 5, 7, 9, 10, 12] {
         a.insert(id(n), blurry.clone());
     }
-    let pairs = [pair(id(1), id(3)), pair(id(2), id(4))];
+    let pairs = [pair(id(1), id(3)), pair(id(2), id(4)), near(14, 16)];
     r = Review::default();
     r.replace(delete_review::from_analysis(
         &media,
@@ -387,16 +394,27 @@ fn a_raw_and_its_jpeg_are_a_choice_that_only_the_user_makes() {
     let ids: Vec<_> = r.entries().iter().map(|e| e.subject).collect();
     let mut d = HashMap::new();
     r.choose_formats(&[id(1), id(3)], FormatChoice::Subject, &mut d);
-    r.choose_formats(&[id(6)], FormatChoice::Companion, &mut d);
-    assert_eq!(marked(&d), [2, 4, 6]);
+    // The RAW of a blurry JPEG, one of two RAWs beside another, and those of
+    // two JPEGs that are alike: of these the better JPEG stays instead.
+    for n in [6, 11, 13, 15] {
+        d.insert(
+            id(n),
+            Decision {
+                rejected: true,
+                ..Default::default()
+            },
+        );
+    }
+    let marked =
+        |d: &HashMap<MediaId, Decision>| (1..=16).filter(|n| rejected(d, *n)).collect::<Vec<u64>>();
     let mut on_its_own = d.clone();
-    let hand = [1, 2, 3, 4, 6].map(id).into();
+    let hand = [1, 2, 3, 4, 6, 11, 13, 15].map(id).into();
     r.accept_sparing(&ids, &Default::default(), &mut d, &hand);
-    assert_eq!(marked(&d), [2, 4, 6, 9]);
+    assert_eq!(marked(&d), [2, 4, 6, 9, 11, 12, 13, 14, 15]);
     assert_eq!(r.held_last(id(5), &d), [id(5)]);
     assert!(!r.pending(id(5), &d, &Default::default(), &hand));
     r.stage_new_suggestions_sparing(&Default::default(), &hand, &mut on_its_own);
-    assert_eq!(marked(&on_its_own), [2, 4, 6, 9]);
+    assert_eq!(marked(&on_its_own), marked(&d));
 }
 #[test]
 fn capture_sorting_changes_order_without_changing_pair_ownership() {
@@ -760,6 +778,7 @@ mod eyes_closed {
         // Both copies are staged, and either can be kept alone.
         let mut review = Review::default();
         review.replace(rows);
+        review.set_copies(vec![vec![id(1), id(2)]]);
         let mut d = HashMap::new();
         let mut marked = review.stage_new_suggestions(&mut d);
         marked.sort_by_key(|m| m.0);

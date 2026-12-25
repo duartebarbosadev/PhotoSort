@@ -161,8 +161,11 @@ pub struct Review {
     index: HashMap<MediaId, usize>,
     /// The RAWs beside each photo of a RAW + JPEG pair.
     raws: HashMap<MediaId, Vec<MediaId>>,
-    /// The photos beside each RAW of a RAW + JPEG pair.
-    photos: HashMap<MediaId, Vec<MediaId>>,
+    /// The photo beside each RAW of a RAW + JPEG pair.
+    photo_of: HashMap<MediaId, MediaId>,
+    /// The photos on a card that keeps no other photo instead of them, such
+    /// as a blurry one.
+    alone: HashSet<MediaId>,
     /// Every set of identical files, and the set each file is in.
     copies: Vec<Vec<MediaId>>,
     copies_of: HashMap<MediaId, usize>,
@@ -191,11 +194,16 @@ impl Review {
             .map(|(i, e)| (e.subject, i))
             .collect();
         self.raws.clear();
-        self.photos.clear();
+        self.photo_of.clear();
+        self.alone = entries
+            .iter()
+            .filter(|e| e.companion.is_none())
+            .flat_map(Entry::candidates)
+            .collect();
         for pair in entries.iter().filter(|e| e.category == Category::RawJpeg) {
             if let Some(photo) = pair.companion {
                 self.raws.entry(photo).or_default().push(pair.subject);
-                self.photos.entry(pair.subject).or_default().push(photo);
+                self.photo_of.insert(pair.subject, photo);
             }
         }
         self.entries = entries;
@@ -212,9 +220,9 @@ impl Review {
         self.revision = super::revision::next();
     }
     /// Whether a photo is the last one left of itself once those `gone` go:
-    /// all its identical copies go, or, with none, the file of its RAW +
-    /// JPEG pair was marked before. Two files of a pair that nobody marked
-    /// may still go together, both blurry say.
+    /// all its identical copies go, or, with none, every other file of its
+    /// RAW + JPEG pair and one of them was marked before. The files of a
+    /// pair that nobody marked may still go together, all blurry say.
     fn last_left(
         &self,
         id: MediaId,
@@ -226,15 +234,21 @@ impl Review {
                 .iter()
                 .all(|copy| *copy == id || gone(*copy));
         }
-        let beside = [&self.raws, &self.photos];
-        let beside = beside.iter().filter_map(|of| of.get(&id)).flatten();
-        beside.clone().any(|other| !kept(decisions, *other)) && beside.copied().all(gone)
+        // One photo, and the RAWs beside it: there can be two.
+        let photo = self.photo_of.get(&id).copied().unwrap_or(id);
+        let raws = self.raws.get(&photo).into_iter().flatten().copied();
+        let beside = raws.chain([photo]).filter(|other| *other != id);
+        beside.clone().any(|other| !kept(decisions, other)) && beside.clone().all(gone)
     }
     /// The photos of a card whose Trash suggestion is held back because each
-    /// is the last one left of itself.
+    /// is the last one left of itself. None where the card's own photo to
+    /// keep stays: that one is kept instead.
     pub fn held_last(&self, id: MediaId, decisions: &HashMap<MediaId, Decision>) -> Vec<MediaId> {
         let gone = |other| !kept(decisions, other);
-        self.entry(id).map_or_else(Vec::new, |e| {
+        let entry = self
+            .entry(id)
+            .filter(|e| e.companion.is_none_or(|keeper| !kept(decisions, keeper)));
+        entry.map_or_else(Vec::new, |e| {
             self.suggestion(e, decisions)
                 .into_iter()
                 .filter(|(id, keep)| !keep && kept(decisions, *id))
@@ -244,23 +258,28 @@ impl Review {
         })
     }
     /// Takes the Trash marks out of `marks` that would leave nothing of a
-    /// photo.
+    /// photo. A card with a photo to keep has that one instead, so only the
+    /// others are held back.
     fn spare(&self, decisions: &HashMap<MediaId, Decision>, marks: &mut Vec<(MediaId, bool)>) {
         let back: HashSet<MediaId> = marks
             .iter()
             .filter_map(|(id, trash)| (!trash).then_some(*id))
             .collect();
-        let mut going = HashSet::new();
+        let mut going: HashSet<MediaId> = marks
+            .iter()
+            .filter_map(|(id, trash)| (*trash && !self.alone.contains(id)).then_some(*id))
+            .collect();
         marks.retain(|(id, trash)| {
             let gone = |other: MediaId| {
                 going.contains(&other) || (!kept(decisions, other) && !back.contains(&other))
             };
-            if *trash && self.last_left(*id, decisions, gone) {
+            if !trash || !self.alone.contains(id) {
+                return true;
+            }
+            if self.last_left(*id, decisions, gone) {
                 return false;
             }
-            if *trash {
-                going.insert(*id);
-            }
+            going.insert(*id);
             true
         });
     }

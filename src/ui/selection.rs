@@ -102,6 +102,7 @@ impl PhotoSortApp {
         self.by_hand.clear();
         self.pair_choices.clear();
         self.pick_modes.subject_hand.clear();
+        self.pick_modes.similar_hand.clear();
         self.accepted.clear();
         self.pending_bookmark = None;
         // A closed preview is a derived snapshot; unfinished recovery stays guarded.
@@ -138,6 +139,11 @@ impl PhotoSortApp {
         // A Trash mark set or taken back here is the user's own choice.
         if matches!(change, Change::Trash(_) | Change::ToggleTrash) {
             self.by_hand.extend(changed.iter().copied());
+            // Not Pick Best's any more: its Undo leaves this choice.
+            for id in &changed {
+                self.pick_modes.subject_hand.remove(id);
+                self.pick_modes.similar_hand.remove(id);
+            }
         }
         // So is a turn: Fix Rotation's Accept all leaves it.
         if matches!(change, Change::Rotate(_)) {
