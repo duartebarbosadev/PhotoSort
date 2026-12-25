@@ -102,9 +102,12 @@ impl PhotoSortApp {
                 groups,
             } => self.on_general_groups(run, automatic, choices, groups),
             Event::DuplicateStarted { run } => self.on_duplicate_started(run),
-            Event::DuplicatePairs { run, pairs, blinks } => {
-                self.on_duplicate_pairs(run, pairs, blinks)
-            }
+            Event::DuplicatePairs {
+                run,
+                pairs,
+                copies,
+                blinks,
+            } => self.on_duplicate_pairs(run, pairs, copies, blinks),
             Event::SubjectStarted { run } => self.on_subject_started(run),
             Event::FaceGroups { run, groups } => self.on_face_groups(run, groups),
             Event::SubjectGroups { run, groups } => self.on_subject_groups(run, groups),
@@ -254,7 +257,9 @@ impl PhotoSortApp {
         self.decisions = session.decisions.into();
         self.trash_steps = session.trash_steps;
         self.by_hand = session.by_hand;
+        self.pair_choices = session.pair_choices;
         self.pick_modes.subject_hand = session.pick_subject_hand;
+        self.pick_modes.similar_hand = session.pick_similar_hand;
         self.accepted.clear();
         self.trash_steps
             .retain(|id, _| self.decisions.get(id).is_some_and(|d| d.rejected));
@@ -738,10 +743,12 @@ impl PhotoSortApp {
         &mut self,
         run: u64,
         pairs: Vec<crate::core::near_duplicates::batch::Pair>,
+        copies: Vec<Vec<MediaId>>,
         blinks: Vec<crate::core::eyes::Blink>,
     ) {
         if self.analysis_run == Some(run) && self.delete_run == Some(run) {
             self.delete_pairs = pairs;
+            self.delete_copies = copies;
             self.delete_blinks = blinks;
         }
     }
@@ -1028,7 +1035,9 @@ impl PhotoSortApp {
         self.decisions = session.decisions.clone().into();
         self.trash_steps = session.trash_steps.clone();
         self.by_hand = session.by_hand.clone();
+        self.pair_choices = session.pair_choices.clone();
         self.pick_modes.subject_hand = session.pick_subject_hand.clone();
+        self.pick_modes.similar_hand = session.pick_similar_hand.clone();
         self.accepted.clear();
         self.delete_review
             .restore_suggested(session.suggested.clone());

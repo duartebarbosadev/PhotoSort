@@ -122,7 +122,7 @@ pub(super) struct Chain {
     /// The listed Trash marks, ratings and rotations, by each photo's id
     /// after the moves.
     pub decisions: HashMap<MediaId, Decision>,
-    /// The RAW and XMP files listed as going to the Trash with those marks,
+    /// The XMP files listed as going to the Trash with those marks,
     /// by id after the moves. Nothing else follows a mark there.
     pub followers: HashSet<MediaId>,
     /// The folders the moves made: one left empty by the Trash marks is
@@ -135,148 +135,6 @@ pub(super) struct Chain {
     pub source: PathBuf,
     /// The folder read again after the moves; set once they are applied.
     pub root: Option<PathBuf>,
-}
-
-/// Asked by the Review step's Apply, before anything changes on disk: RAW
-/// files the user rated, rotated or chose to keep would go to the Trash
-/// with the JPEG that shares their name.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct RawQuestion {
-    /// The RAW files it is about.
-    pub files: Vec<WantedRawFile>,
-    /// "Don't ask again" is ticked: the answer is remembered.
-    pub quiet: bool,
-}
-
-/// A RAW file the user rated, rotated or chose to keep, whose JPEG is
-/// listed for the Trash.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct WantedRawFile {
-    pub id: MediaId,
-    pub raw: PathBuf,
-    /// The photo listed for the Trash that shares its name.
-    pub photo: PathBuf,
-    /// The XMP files that go to the Trash only if the RAW does.
-    pub sidecars: Vec<PathBuf>,
-    pub rating: Option<u8>,
-    /// Quarter turns staged for it.
-    pub turns: u8,
-    /// Kept over another photo in Pick Best or Easy Delete.
-    pub kept: bool,
-}
-
-fn name_of(path: &Path) -> String {
-    path.file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into()
-}
-
-/// "a", "a and b", "a, b and c", with `last` in place of "and".
-fn joined(words: &[&str], last: &str) -> String {
-    match words {
-        [] => String::new(),
-        [one] => (*one).to_owned(),
-        [rest @ .., end] => format!("{} {last} {end}", rest.join(", ")),
-    }
-}
-
-impl WantedRawFile {
-    /// What the user did to it: "★★★★", "Rotated", "Kept".
-    pub(super) fn did(&self) -> String {
-        let mut parts = Vec::new();
-        match self.rating {
-            Some(0) => parts.push("Rating cleared".to_owned()),
-            Some(n) => parts.push("★".repeat(n.into())),
-            None => {}
-        }
-        if self.turns != 0 {
-            parts.push("Rotated".to_owned());
-        }
-        if self.kept {
-            parts.push("Kept".to_owned());
-        }
-        parts.join(" · ")
-    }
-    /// The sidecars that go with it, under its name: "+ IMG_1.xmp".
-    pub(super) fn sidecar_line(&self) -> Option<String> {
-        let names: Vec<String> = self.sidecars.iter().map(|p| name_of(p)).collect();
-        (!names.is_empty()).then(|| format!("+ {}", names.join(", ")))
-    }
-    /// What the user did, as the question says it.
-    fn verbs(&self) -> Vec<&'static str> {
-        [
-            (self.rating.is_some_and(|n| n > 0), "rated"),
-            (self.turns != 0, "rotated"),
-            (self.kept, "kept"),
-            (self.rating == Some(0), "cleared the rating of"),
-        ]
-        .into_iter()
-        .filter_map(|(done, verb)| done.then_some(verb))
-        .collect()
-    }
-}
-
-impl RawQuestion {
-    pub(super) fn title(&self) -> String {
-        match self.files.as_slice() {
-            [file] => format!("Keep {}?", name_of(&file.raw)),
-            files => format!("Keep {} RAW files?", files.len()),
-        }
-    }
-    /// The photos it is about, each once, in the order of their RAW files.
-    fn photos(&self) -> Vec<&Path> {
-        let mut photos: Vec<&Path> = Vec::new();
-        for file in &self.files {
-            if !photos.contains(&file.photo.as_path()) {
-                photos.push(&file.photo);
-            }
-        }
-        photos
-    }
-    pub(super) fn sentence(&self) -> String {
-        let mut verbs: Vec<&str> = Vec::new();
-        for verb in self.files.iter().flat_map(WantedRawFile::verbs) {
-            if !verbs.contains(&verb) {
-                verbs.push(verb);
-            }
-        }
-        // "rotated or cleared the rating of": the odd one last.
-        verbs.sort_by_key(|verb| *verb == "cleared the rating of");
-        match (self.photos().as_slice(), self.files.len()) {
-            ([photo], 1) => format!(
-                "{} is going to the {TRASH}, but you {} its RAW file. Trash the RAW too, or keep it?",
-                name_of(photo),
-                joined(&verbs, "and")
-            ),
-            ([photo], raws) => format!(
-                "{} is going to the {TRASH}, but you {} its {raws} RAW files. Trash the RAWs too, or keep them?",
-                name_of(photo),
-                joined(&verbs, "or")
-            ),
-            (photos, _) => format!(
-                "{} photos are going to the {TRASH}, but you {} their RAW files. Trash the RAWs too, or keep them?",
-                photos.len(),
-                joined(&verbs, "or")
-            ),
-        }
-    }
-    /// Said over the Review list once "Trash RAW too" changed it.
-    pub(super) fn trashed_notice(&self) -> String {
-        let with = match self.photos().as_slice() {
-            [photo] => name_of(photo),
-            _ => "their photos".to_owned(),
-        };
-        let what = match self.files.as_slice() {
-            [file] => match file.sidecars.len() {
-                0 => format!("{} now goes", name_of(&file.raw)),
-                1 => format!("{} and its XMP now go", name_of(&file.raw)),
-                n => format!("{} and its {n} XMP files now go", name_of(&file.raw)),
-            },
-            files => format!("{} RAW files now go", files.len()),
-        };
-        format!("{what} to the {TRASH} with {with}. Check the list, then apply.")
-    }
 }
 
 /// The same folder, however it is spelled: the scan resolves links, and a
@@ -553,7 +411,6 @@ impl PhotoSortApp {
             .io(IoWork::PlanDecisions {
                 catalog,
                 decisions: updates,
-                companions: self.companions,
                 followers: None,
                 created: Vec::new(),
                 tidy: Vec::new(),
@@ -574,12 +431,7 @@ impl PhotoSortApp {
     /// folder is read again, the Trash marks, ratings and rotations of the
     /// moved photos, with no second review.
     pub(super) fn apply_review(&mut self) {
-        if self.busy
-            || self.scanning
-            || self.review_stale
-            || self.retry_plan.is_some()
-            || self.raw_question.is_some()
-        {
+        if self.busy || self.scanning || self.review_stale || self.retry_plan.is_some() {
             return;
         }
         let Some(plan) = &self.plan else {
@@ -595,26 +447,7 @@ impl PhotoSortApp {
             self.review_stale = true;
             return;
         }
-        // RAW files the user kept would follow their JPEG to the Trash:
-        // that is theirs to say, once for each, unless they answered for good.
-        let unanswered: Vec<WantedRawFile> = self
-            .plan_rows
-            .wanted_raws()
-            .iter()
-            .filter(|file| !self.raw_answers.contains_key(&file.id))
-            .cloned()
-            .collect();
-        if !unanswered.is_empty() && self.preferences.limit_prompts.wanted_raw.is_none() {
-            self.raw_question = Some(RawQuestion {
-                files: unanswered,
-                quiet: false,
-            });
-            return;
-        }
         let listed = live;
-        // The answers were for this Apply: the next list asks again.
-        self.raw_answers.clear();
-        self.review_notice = None;
         let moves = !plan.actions.is_empty();
         // A new Apply: nothing of an earlier one counts toward it.
         self.applied_before = 0;
@@ -653,137 +486,6 @@ impl PhotoSortApp {
                 self.apply_planned = false;
                 self.review_outcome = None;
             }
-        }
-    }
-
-    /// Ends the RAW question. "Keep" changes nothing on the list, so the
-    /// Apply goes on. "Trash" lists the changes again with the RAW files
-    /// under the Trash and says so over the list: the user checks it and
-    /// presses Apply again. "Don't ask again" remembers the answer. Without
-    /// an answer nothing changes.
-    pub(super) fn answer_raw_question(
-        &mut self,
-        answer: Option<crate::core::preferences::WantedRaw>,
-    ) {
-        let Some(question) = self.raw_question.take() else {
-            return;
-        };
-        let Some(answer) = answer else {
-            return;
-        };
-        if question.quiet {
-            self.preferences.limit_prompts.wanted_raw = Some(answer);
-            self.save_preferences();
-        }
-        for file in &question.files {
-            self.raw_answers.insert(file.id, answer);
-        }
-        if answer == crate::core::preferences::WantedRaw::Keep {
-            self.apply_review();
-            return;
-        }
-        // The list, its "Tidying up" folders and the result said once
-        // applied all follow the answer.
-        if let Some(plan) = self.plan.clone() {
-            self.list_review(plan);
-            self.review_notice = Some(question.trashed_notice());
-        }
-    }
-
-    /// The RAW question, over the Review step until it is answered: each
-    /// RAW it is about, with what the user did to it and the sidecars that
-    /// would go with it.
-    pub(super) fn raw_question_dialog(&mut self, ctx: &egui::Context) {
-        use crate::core::preferences::WantedRaw;
-        const TILE: f32 = 48.0;
-        const ROWS: f32 = 4.0;
-        let Some(question) = self.raw_question.clone() else {
-            return;
-        };
-        let one = question.files.len() == 1;
-        let mut quiet = question.quiet;
-        let mut answer = None;
-        let mut cancel = false;
-        let response = modal(egui::Id::unique("wanted_raw")).show(ctx, |ui| {
-            ui.set_max_width(440.0_f32.min((ctx.content_rect().width() - 60.0).max(180.0)));
-            ui.heading(question.title());
-            ui.add(egui::Label::new(question.sentence()).wrap());
-            ui.add_space(S2);
-            let row = TILE + ui.spacing().item_spacing.y;
-            egui::ScrollArea::vertical()
-                .max_height(ROWS * row - ui.spacing().item_spacing.y)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    for file in &question.files {
-                        ui.horizontal(|ui| {
-                            let (tile, _) =
-                                ui.allocate_exact_size(egui::vec2(TILE, TILE), Sense::hover());
-                            self.paint_tile(ui, file.id, false, tile, file.turns, colors().panel);
-                            ui.vertical(|ui| {
-                                ui.set_min_height(TILE);
-                                ui.spacing_mut().item_spacing.y = 2.0;
-                                ui.add_space(S1);
-                                ui.horizontal(|ui| {
-                                    ui.add(egui::Label::new(name_of(&file.raw)).truncate());
-                                    ui.label(RichText::new(file.did()).color(colors().muted));
-                                });
-                                if let Some(line) = file.sidecar_line() {
-                                    ui.add(
-                                        egui::Label::new(RichText::new(line).small().color(colors().muted))
-                                            .truncate(),
-                                    );
-                                }
-                            });
-                        });
-                    }
-                });
-            ui.add_space(S1);
-            ui.label(
-                RichText::new(if one {
-                    "Trash RAW too lists it under the Trash for you to check before anything changes."
-                } else {
-                    "Trash RAWs too lists them under the Trash for you to check before anything changes."
-                })
-                .small()
-                .color(colors().muted),
-            );
-            ui.add_space(S2);
-            ui.horizontal(|ui| {
-                ui.checkbox(
-                    &mut quiet,
-                    RichText::new("Don't ask again").small().color(colors().muted),
-                )
-                .on_hover_text("Remembers your answer. Settings can bring the question back.");
-                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    if ui
-                        .add(primary(if one { "Keep RAW" } else { "Keep RAWs" }))
-                        .on_hover_text(format!("Only the JPEGs go to the {TRASH}"))
-                        .clicked()
-                    {
-                        answer = Some(WantedRaw::Keep);
-                    }
-                    if ui
-                        .button(if one {
-                            "Trash RAW too"
-                        } else {
-                            "Trash RAWs too"
-                        })
-                        .on_hover_text(format!("Each goes to the {TRASH} with its JPEG"))
-                        .clicked()
-                    {
-                        answer = Some(WantedRaw::Trash);
-                    }
-                    if ui.add(egui::Button::new("Cancel").frame(false)).clicked() {
-                        cancel = true;
-                    }
-                });
-            });
-        });
-        if let Some(question) = &mut self.raw_question {
-            question.quiet = quiet;
-        }
-        if answer.is_some() || cancel || response.should_close() {
-            self.answer_raw_question(answer);
         }
     }
 
@@ -999,11 +701,6 @@ impl PhotoSortApp {
             if let Some(text) = left_behind_text(outcome) {
                 ui.add(egui::Label::new(RichText::new(text).color(colors().muted)).wrap());
             }
-            ui.add_space(S1);
-        }
-        // What the RAW answer just changed on the list.
-        if let Some(notice) = &self.review_notice {
-            ui.add(egui::Label::new(RichText::new(notice).color(colors().accent)).wrap());
             ui.add_space(S1);
         }
         ui.add(

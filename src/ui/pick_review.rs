@@ -87,10 +87,11 @@ pub(super) struct PickModes {
     /// photo never checked for people.
     hidden: usize,
     unchecked: usize,
-    /// Photos last chosen by hand in Same subject mode. The other photos
-    /// chosen by hand belong to Similar (or to another step): each mode's
-    /// Undo leaves the other's choices as they are.
+    /// Photos last chosen by hand in Same subject mode: each mode's Undo
+    /// leaves the other's choices, and another step's, as they are.
     pub(super) subject_hand: HashSet<MediaId>,
+    /// The same for Similar.
+    pub(super) similar_hand: HashSet<MediaId>,
 }
 
 impl PickModes {
@@ -277,24 +278,44 @@ impl PhotoSortApp {
     }
     /// Notes the mode these photos were chosen by hand in.
     fn note_pick_hand(&mut self, ids: impl IntoIterator<Item = MediaId>) {
+        let modes = &mut self.pick_modes;
+        let (this, other) = match modes.mode {
+            PickMode::SameSubject => (&mut modes.subject_hand, &mut modes.similar_hand),
+            PickMode::Similar => (&mut modes.similar_hand, &mut modes.subject_hand),
+        };
         for id in ids {
-            if self.pick_modes.mode == PickMode::SameSubject {
-                self.pick_modes.subject_hand.insert(id);
-            } else {
-                self.pick_modes.subject_hand.remove(&id);
-            }
+            this.insert(id);
+            other.remove(&id);
         }
     }
-    /// Of these photos, those chosen by hand in the other mode (or, for
-    /// Same subject, in another step): this mode's Undo leaves them alone.
+    /// Of these photos, those chosen by hand in the other mode, on their RAW
+    /// and JPEG pair or in another step: this mode's Undo leaves them alone.
+    /// Similar's still takes back a Trash mark set in another step.
     fn chosen_elsewhere(&self, ids: &[MediaId]) -> HashSet<MediaId> {
-        let subject = self.pick_modes.mode == PickMode::SameSubject;
+        let modes = &self.pick_modes;
+        let elsewhere = |id: &MediaId| match modes.mode {
+            PickMode::SameSubject => !modes.subject_hand.contains(id),
+            PickMode::Similar => {
+                modes.subject_hand.contains(id)
+                    || (!modes.similar_hand.contains(id) && !self.decision(*id).rejected)
+            }
+        };
         ids.iter()
-            .filter(|id| {
-                self.by_hand.contains(id) && self.pick_modes.subject_hand.contains(id) != subject
-            })
+            .filter(|id| self.by_hand.contains(id) && (elsewhere(id) || self.chosen_in_pair(**id)))
             .copied()
             .collect()
+    }
+    /// Whether a group's Undo has a photo to take back: one not decided
+    /// somewhere else, and chosen by hand or not where the step started it.
+    fn pick_undoable(&self, group: usize) -> bool {
+        let cluster = &self.pick_review.clusters()[group];
+        let spared = self.chosen_elsewhere(&cluster.ordered);
+        let auto = self.preferences.pick_best_auto;
+        cluster.suggestion().any(|(id, keep)| {
+            let started = auto && !keep;
+            !spared.contains(&id)
+                && (self.by_hand.contains(&id) || self.decision(id).rejected != started)
+        })
     }
 }
 
@@ -378,7 +399,7 @@ impl PhotoSortApp {
                 let dot: f64 = a.iter().zip(b.iter()).map(|(x, y)| f64::from(x * y)).sum();
                 let norm = |v: &[f32]| v.iter().map(|x| f64::from(x * x)).sum::<f64>().sqrt();
                 let length = norm(a) * norm(b);
-                (length > 0.0).then(|| 1.0 - dot / length)
+                (length > 0.0).then_some(1.0 - dot / length)
             } else {
                 None
             }
@@ -520,7 +541,7 @@ impl PhotoSortApp {
     /// A group's Accept or Undo: one group, asked for by hand. Accept takes
     /// its suggestion in full, and Undo takes it back to where the step
     /// started it. Its photos count as undecided again.
-    fn undo_pick_group(&mut self, group: usize) {
+    pub(super) fn undo_pick_group(&mut self, group: usize) {
         if !self.pick_enabled() {
             return;
         }
@@ -533,7 +554,7 @@ impl PhotoSortApp {
             return;
         };
         let clear = !self.pick_undecided(group) && !self.preferences.pick_best_auto;
-        // A photo chosen by hand in the other mode stays as it was chosen.
+        // A photo chosen by hand somewhere else stays as it was chosen.
         let spared = self.chosen_elsewhere(&members);
         if !clear {
             self.pick_review
@@ -545,6 +566,7 @@ impl PhotoSortApp {
             .collect();
         for id in &members {
             self.pick_modes.subject_hand.remove(id);
+            self.pick_modes.similar_hand.remove(id);
         }
         self.undo_group(members, clear);
     }
@@ -613,7 +635,7 @@ impl PhotoSortApp {
     /// What a group's header offers, if anything: Accept while nobody has
     /// decided it (an undecided group differs from its suggestion), then
     /// Undo.
-    fn pick_link(&self, group: usize) -> Option<GroupLink> {
+    pub(super) fn pick_link(&self, group: usize) -> Option<GroupLink> {
         let changed = self.pick_review.changed(group, &self.decisions);
         GroupLink::of(
             self.pick_enabled(),
@@ -622,6 +644,7 @@ impl PhotoSortApp {
             self.preferences.pick_best_auto,
             changed,
         )
+        .filter(|link| *link != GroupLink::Undo || self.pick_undoable(group))
     }
     /// A group nobody has decided yet: no photo of it marked for Trash and
     /// none chosen by hand. It shows its suggestion and nothing else.
@@ -1188,6 +1211,7 @@ impl PhotoSortApp {
             title: String::new(),
             state_text: None,
             photos,
+            choice: None,
             buttons: Vec::new(),
             // The selected group, outlined while the panel is hidden too:
             // the keys still act on it.
@@ -1233,7 +1257,7 @@ impl PhotoSortApp {
                 }
             }
             CardEvent::Undo => self.undo_pick_group(group),
-            CardEvent::Button(_) => {}
+            CardEvent::Button(_) | CardEvent::Choose(_) => {}
         }
     }
 }

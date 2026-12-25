@@ -422,7 +422,7 @@ fn conflicting_raw_jpeg_sidecar_edits_require_resolution() {
             ..Default::default()
         },
     );
-    assert!(operations::decisions_plan(&c, &decisions, true).is_err());
+    assert!(operations::decisions_plan(&c, &decisions).is_err());
 }
 #[test]
 fn saving_again_keeps_the_sidecars_own_name() {
@@ -457,7 +457,7 @@ fn metadata_plan_detects_external_sidecar_edits() {
             ..Default::default()
         },
     )]);
-    let plan = operations::decisions_plan(&c, &decisions, false).unwrap();
+    let plan = operations::decisions_plan(&c, &decisions).unwrap();
     metadata::write_sidecar(&m.path, Some(2), None).unwrap();
     let result = operations::execute(&plan, d.path(), || false, |_, _| {}).unwrap();
     assert_eq!(result.errors.len(), 1);
@@ -475,6 +475,8 @@ fn session_drops_stale_decisions() {
         trash_steps: Default::default(),
         by_hand: Default::default(),
         pick_subject_hand: Default::default(),
+        pick_similar_hand: Default::default(),
+        pair_choices: Default::default(),
         organize: None,
         manual_groups: Default::default(),
         scene_groups: Default::default(),

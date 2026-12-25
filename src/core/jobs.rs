@@ -132,6 +132,8 @@ pub enum Event {
     DuplicatePairs {
         run: u64,
         pairs: Vec<super::near_duplicates::batch::Pair>,
+        /// Every set of identical files.
+        copies: Vec<Vec<MediaId>>,
         /// Photos with closed eyes and the other shots of their moment.
         blinks: Vec<super::eyes::Blink>,
     },
@@ -209,7 +211,6 @@ pub enum IoWork {
     PlanTrash {
         catalog: Arc<Catalog>,
         request: operations::TrashRequest,
-        companions: bool,
         cancelled: Arc<AtomicBool>,
     },
     PlanOrganize {
@@ -226,7 +227,6 @@ pub enum IoWork {
     PlanDecisions {
         catalog: Arc<Catalog>,
         decisions: HashMap<MediaId, Decision>,
-        companions: bool,
         /// The only files that may follow a rejected photo to the Trash.
         followers: Option<HashSet<MediaId>>,
         /// Folders the moves of the same Apply made: removed again when the

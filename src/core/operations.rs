@@ -470,8 +470,10 @@ impl Report {
             .collect()
     }
 
+    /// The files whose choices are done. One whose own way to the Trash
+    /// failed keeps its choice, also if the XMP it shares was written.
     pub fn applied_decisions(&self, media: &[Media]) -> HashSet<MediaId> {
-        Self {
+        let mut applied = Self {
             completed: self
                 .completed
                 .iter()
@@ -485,7 +487,15 @@ impl Report {
                 .collect(),
             ..Default::default()
         }
-        .affected_media(media)
+        .affected_media(media);
+        for action in &self.remaining.actions {
+            if matches!(action, Action::Trash { .. }) {
+                for path in action.sources() {
+                    applied.remove(&MediaId::for_path(path));
+                }
+            }
+        }
+        applied
     }
 
     /// A shared XMP write also affects RAW/JPEG companions. Resolve from the
@@ -518,21 +528,17 @@ impl Report {
     }
 }
 
-/// The files that go to the Trash with the file at `path` when everything in
-/// `rejected` is trashed, as Apply plans it. `index` is
-/// [`Catalog::companion_index`].
+/// The XMP files that go to the Trash with the file at `path` when everything
+/// in `rejected` is trashed, as Apply plans it. A photo, RAW or video only
+/// ever goes with a mark of its own. `index` is [`Catalog::companion_index`].
 /// - A sidecar that names the file in full ("IMG.CR2.xmp", "clip.MOV.xmp")
 ///   goes with that file.
-/// - With companions on, a RAW beside a JPEG/HEIC/... follows the photo, and
-///   takes its own sidecar along. Photos with the same name in other formats
-///   are separate shots and never follow.
-/// - "IMG.xmp" belongs to every photo of that name and follows once none of
-///   them is kept, so a kept photo keeps its RAW and XMP. Beside videos only,
-///   it follows once every video of that name is trashed.
+/// - "IMG.xmp" belongs to every photo and RAW of that name and goes once none
+///   of them is kept, in one step with them. Beside videos only, it goes once every video of that
+///   name is trashed.
 pub fn trash_followers_for(
     index: &HashMap<PathBuf, Vec<PathBuf>>,
     path: &Path,
-    companions: bool,
     rejected: &HashSet<MediaId>,
 ) -> Vec<PathBuf> {
     use super::catalog::sidecar_owner;
@@ -540,32 +546,20 @@ pub fn trash_followers_for(
     let (Some(own), Some(group)) = (kind(path), index.get(&path.with_extension(""))) else {
         return Vec::new();
     };
-    let is_rejected = |p: &Path| rejected.contains(&MediaId::for_path(p));
+    // A video beside photos has no part in the XMP they share.
     let still = |p: &Path| matches!(kind(p), Some(MediaKind::Photo | MediaKind::Raw));
-    let has_photo = group.iter().any(|p| kind(p) == Some(MediaKind::Photo));
-    let raw_follows = |p: &Path| companions && has_photo && kind(p) == Some(MediaKind::Raw);
-    // Whether the photos of this name all go, and their RAW and XMP with them.
-    let photos_go = own != MediaKind::Video
+    let videos_only = !group.iter().any(|p| still(p));
+    let shared_goes = (videos_only || own != MediaKind::Video)
         && group
             .iter()
-            .filter(|p| still(p) && !raw_follows(p))
-            .all(|p| is_rejected(p));
-    let videos_only = !group.iter().any(|p| still(p));
-    let videos_go = group
-        .iter()
-        .filter(|p| kind(p) == Some(MediaKind::Video))
-        .all(|p| is_rejected(p));
+            .filter(|p| still(p) || (videos_only && kind(p).is_some()))
+            .all(|p| rejected.contains(&MediaId::for_path(p)));
     group
         .iter()
-        .filter(|p| p.as_path() != path)
-        .filter(|p| match (kind(p), sidecar_owner(group, p)) {
-            (Some(_), _) => photos_go && raw_follows(p),
-            // A RAW with a mark of its own takes its sidecar itself.
-            (None, Some(owner)) => {
-                owner == path || (photos_go && raw_follows(owner) && !is_rejected(owner))
-            }
-            (None, None) if videos_only => videos_go,
-            (None, None) => photos_go,
+        .filter(|p| kind(p).is_none())
+        .filter(|p| match sidecar_owner(group, p) {
+            Some(owner) => owner == path,
+            None => shared_goes,
         })
         .cloned()
         .collect()
@@ -602,12 +596,46 @@ fn move_cohort(
         .collect()
 }
 
+/// The files that go to the Trash in one step with the rejected file at
+/// `path`. An XMP it shares goes last, after every photo of its name: one
+/// that cannot go keeps the XMP. With `only`, no other XMP file goes.
+fn trash_cohort(
+    index: &HashMap<PathBuf, Vec<PathBuf>>,
+    path: &Path,
+    rejected: &HashSet<MediaId>,
+    only: Option<&HashSet<MediaId>>,
+) -> Vec<PathBuf> {
+    let group = index.get(&path.with_extension(""));
+    let followers = |path: &Path| -> (Vec<PathBuf>, Vec<PathBuf>) {
+        trash_followers_for(index, path, rejected)
+            .into_iter()
+            .filter(|p| only.is_none_or(|only| only.contains(&MediaId::for_path(p))))
+            .partition(|p| {
+                group.is_some_and(|group| super::catalog::sidecar_owner(group, p).is_some())
+            })
+    };
+    let (own, shared) = followers(path);
+    let mut files = vec![path.to_path_buf()];
+    files.extend(own);
+    if !shared.is_empty() {
+        let owners = group.into_iter().flatten().filter(|p| *p != path);
+        for owner in owners.filter(|p| MediaKind::from_path(p).is_some()) {
+            let (own, theirs) = followers(owner);
+            if theirs == shared {
+                files.push(owner.clone());
+                files.extend(own);
+            }
+        }
+    }
+    files.extend(shared);
+    files
+}
+
 /// Shared Trash expansion for staged decisions and explicit context-menu requests.
 /// With `only`, a file follows a rejected photo only if it is in that set.
 fn trash_actions(
     catalog: &Catalog,
     rejected: &HashSet<MediaId>,
-    companions: bool,
     only: Option<&HashSet<MediaId>>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(Vec<Action>, HashSet<PathBuf>)> {
@@ -628,13 +656,7 @@ fn trash_actions(
     for (id, path) in catalog.organize_files() {
         anyhow::ensure!(!cancelled(), "File planning cancelled");
         if rejected.contains(&id) {
-            let mut files = vec![path.to_path_buf()];
-            files.extend(
-                trash_followers_for(&index, path, companions, rejected)
-                    .into_iter()
-                    .filter(|p| only.is_none_or(|only| only.contains(&MediaId::for_path(p)))),
-            );
-            let files = files
+            let files = trash_cohort(&index, path, rejected, only)
                 .into_iter()
                 .filter(|p| seen.insert(p.clone()))
                 .map(|path| {
@@ -645,7 +667,7 @@ fn trash_actions(
                             "File changed since discovery: {}",
                             crate::core::text::shown(&source.path)
                         );
-                    } else if MediaId::for_path(&source.path) == id {
+                    } else if rejected.contains(&MediaId::for_path(&source.path)) {
                         anyhow::bail!(
                             "File identity is unavailable: {}",
                             crate::core::text::shown(&source.path)
@@ -671,7 +693,6 @@ pub struct TrashRequest {
 pub fn trash_plan(
     catalog: &Catalog,
     request: &TrashRequest,
-    companions: bool,
     cancelled: impl Fn() -> bool,
 ) -> Result<Plan> {
     anyhow::ensure!(!cancelled(), "Trash planning cancelled");
@@ -692,7 +713,7 @@ pub fn trash_plan(
         }
     }
     let inventories = directory::Inventory::capture(catalog, &roots, &cancelled)?;
-    let (mut actions, _) = trash_actions(catalog, &rejected, companions, None, &cancelled)?;
+    let (mut actions, _) = trash_actions(catalog, &rejected, None, &cancelled)?;
     for (path, inventory) in roots.into_iter().zip(inventories) {
         inventory.verify(&path, &cancelled)?;
         actions.push(Action::TrashDirectory(TrashDirectory {
@@ -710,15 +731,10 @@ pub fn trash_plan(
     })
 }
 
-pub fn decisions_plan(
-    catalog: &Catalog,
-    decisions: &HashMap<MediaId, Decision>,
-    companions: bool,
-) -> Result<Plan> {
+pub fn decisions_plan(catalog: &Catalog, decisions: &HashMap<MediaId, Decision>) -> Result<Plan> {
     decisions_plan_with_metadata(
         catalog,
         decisions,
-        companions,
         metadata::WritePolicy::SidecarOnly,
         |m| Ok(metadata::read(&m.path)),
         || false,
@@ -729,22 +745,18 @@ pub fn decisions_plan(
 pub fn decisions_plan_with_metadata(
     catalog: &Catalog,
     decisions: &HashMap<MediaId, Decision>,
-    companions: bool,
     policy: metadata::WritePolicy,
     load: impl FnMut(&Media) -> Result<Metadata>,
     cancelled: impl Fn() -> bool,
 ) -> Result<Plan> {
-    decisions_plan_with_followers(
-        catalog, decisions, companions, None, policy, load, cancelled,
-    )
+    decisions_plan_with_followers(catalog, decisions, None, policy, load, cancelled)
 }
 /// [`decisions_plan_with_metadata`] where, with `followers`, only those files
-/// may go to the Trash with a rejected photo: the RAW and XMP files a review
-/// listed, so a file that reached the photo's name since never follows.
+/// may go to the Trash with a rejected photo: the XMP files a review listed,
+/// so a file that reached the photo's name since never follows.
 pub fn decisions_plan_with_followers(
     catalog: &Catalog,
     decisions: &HashMap<MediaId, Decision>,
-    companions: bool,
     followers: Option<&HashSet<MediaId>>,
     policy: metadata::WritePolicy,
     mut load: impl FnMut(&Media) -> Result<Metadata>,
@@ -755,7 +767,7 @@ pub fn decisions_plan_with_followers(
         .filter(|(_, d)| d.rejected)
         .map(|(id, _)| *id)
         .collect();
-    let (mut actions, seen) = trash_actions(catalog, &rejected, companions, followers, &cancelled)?;
+    let (mut actions, seen) = trash_actions(catalog, &rejected, followers, &cancelled)?;
     // The action that writes each sidecar, by its place in `actions`.
     let mut writes: HashMap<PathBuf, usize> = HashMap::new();
     let mut prepared = Vec::new();

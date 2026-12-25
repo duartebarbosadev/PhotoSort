@@ -663,6 +663,44 @@ pub fn sidecar_owner<'a>(group: &'a [PathBuf], sidecar: &Path) -> Option<&'a Pat
         .find(|path| **path == named && MediaKind::from_path(path).is_some())
 }
 
+/// Every RAW file with a photo of its name in its folder, as
+/// [`Catalog::companion_index`] groups them, and that photo: the JPEG where
+/// there is one, otherwise the first by path. By name only, without the disk.
+pub fn raw_pairs<'a>(media: impl Iterator<Item = &'a Media> + Clone) -> Vec<(MediaId, &'a Media)> {
+    let raws: HashSet<PathBuf> = media
+        .clone()
+        .filter(|m| m.kind == MediaKind::Raw)
+        .map(|m| m.path.with_extension(""))
+        .collect();
+    if raws.is_empty() {
+        return Vec::new();
+    }
+    let order = |m: &Media| (!is_jpeg(&m.path), m.path.clone());
+    let mut photos: HashMap<PathBuf, &Media> = HashMap::new();
+    for photo in media.clone().filter(|m| m.kind == MediaKind::Photo) {
+        let name = photo.path.with_extension("");
+        if raws.contains(&name) {
+            photos
+                .entry(name)
+                .and_modify(|first| {
+                    if order(photo) < order(first) {
+                        *first = photo;
+                    }
+                })
+                .or_insert(photo);
+        }
+    }
+    media
+        .filter(|m| m.kind == MediaKind::Raw)
+        .filter_map(|raw| Some((raw.id, *photos.get(&raw.path.with_extension(""))?)))
+        .collect()
+}
+
+fn is_jpeg(path: &Path) -> bool {
+    use super::near_duplicates::formats::Family;
+    Family::of(path) == Some(Family::Jpeg)
+}
+
 /// Whether `a` and `b` are one folder on disk under two spellings. The
 /// volume answers (device and inode, or volume and file index on Windows).
 /// Neither may be a link, and a folder that cannot be opened counts as no.

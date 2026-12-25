@@ -11,6 +11,9 @@ pub(super) const SUGGESTED: &str = "Suggested by PhotoSort.";
 /// On a photo PhotoSort suggests moving to Trash and left unmarked: every
 /// other photo of its Pick Best group is going there already.
 pub(super) const LAST_KEPT: &str = "Only photo kept from its group";
+/// The same, where its identical copies, or the other file of its RAW + JPEG
+/// pair, are going there already.
+const LAST_LEFT: &str = "Last one left of this photo";
 
 /// The long side, in pixels, a closed-eyes card's zoomed eyes are cut at.
 const EYE_EDGE: f32 = 480.0;
@@ -111,14 +114,15 @@ struct SectionCounts {
     acts_on: usize,
     changed: usize,
     frees: u64,
-    /// For two formats of one shot: what each choice frees, and the choice
-    /// every card has, if they agree.
-    formats: [u64; 3],
+    /// For one shot saved as two files: what each choice is called and
+    /// frees, and the choice every card has, if they agree.
+    formats: Vec<(FormatChoice, String, u64)>,
     choice: Option<FormatChoice>,
 }
 
 impl PhotoSortApp {
     pub(super) fn finish_delete_analysis(&mut self) {
+        delete_review::keep_paired(&self.media, &mut self.delete_pairs);
         let entries = delete_review::from_analysis(
             &self.media,
             &self.analysis,
@@ -148,6 +152,13 @@ impl PhotoSortApp {
             self.update_browse_item(id);
         }
         self.delete_review.replace(entries);
+        // A copy that is no longer in the folder keeps nothing.
+        let mut copies = self.delete_copies.clone();
+        for set in &mut copies {
+            set.retain(|id| self.index.contains_key(id));
+        }
+        copies.retain(|set| set.len() > 1);
+        self.delete_review.set_copies(copies);
         if self.step == Step::EasyDelete {
             self.trash_last = None;
         }
@@ -169,9 +180,11 @@ impl PhotoSortApp {
         if !self.preferences.easy_delete_auto || !self.view_data_ready.contains(&Step::EasyDelete) {
             return;
         }
-        let marked = self
-            .delete_review
-            .stage_new_suggestions_sparing(&self.pick_review, &mut self.decisions);
+        let marked = self.delete_review.stage_new_suggestions_sparing(
+            &self.pick_review,
+            &self.by_hand,
+            &mut self.decisions,
+        );
         if !marked.is_empty() {
             self.note_trash_steps(&marked, Step::EasyDelete);
             self.changed_items(marked);
@@ -263,13 +276,15 @@ impl PhotoSortApp {
             return;
         }
         // An untouched card has every photo kept: the others stay so, now by
-        // hand.
-        if !self.card_started(&candidates) {
-            self.by_hand.extend(candidates.iter().copied());
+        // hand. Marking one file of a pair is a choice about both.
+        let pair = self.delete_current.and_then(|id| self.choice_pair(id));
+        if pair.is_some() || !self.card_started(&candidates) {
+            self.decided_by_hand(&candidates);
         }
         let trash = !self.decision(chosen).rejected;
         crate::core::model::update_trash(&mut self.decisions, [(chosen, trash)]);
-        self.by_hand.insert(chosen);
+        self.decided_by_hand(&[chosen]);
+        self.note_pair_choices(self.delete_current);
         self.active = Some(chosen);
         self.focused_slot = side as u64;
         self.changed_items(candidates);
@@ -288,7 +303,12 @@ impl PhotoSortApp {
         {
             self.delete_review
                 .toggle(review, candidate, &mut self.decisions);
-            self.by_hand.insert(candidate);
+            self.decided_by_hand(&[candidate]);
+            // Marking one file of a pair is a choice about both.
+            if let Some(pair) = self.choice_pair(review) {
+                self.decided_by_hand(&pair);
+                self.note_pair_choices([review]);
+            }
             self.active = Some(candidate);
             self.focused_slot = side as u64;
             self.changed_items([candidate]);
@@ -337,7 +357,23 @@ impl PhotoSortApp {
         if !clear {
             self.delete_review.accept(&[id], &mut self.decisions);
         }
-        self.undo_group(self.delete_candidates(&[id]), clear);
+        self.forget_pair_choices();
+        // The photo this card keeps may be kept by its pair's own choice, or
+        // by hand in another step, where nothing else on the card was
+        // decided by hand: that choice stands.
+        let keeper = self.delete_review.entry(id).and_then(|e| {
+            let elsewhere = |keeper: &MediaId| {
+                let mut others = e.candidates().into_iter().filter(|other| other != keeper);
+                self.by_hand.contains(keeper) && !others.any(|id| self.by_hand.contains(&id))
+            };
+            e.companion
+                .filter(|_| !e.category.is_choice())
+                .filter(|keeper| Review::keeps(&self.decisions, *keeper))
+                .filter(|keeper| self.chosen_in_pair(*keeper) || elsewhere(keeper))
+        });
+        let mut photos = self.delete_candidates(&[id]);
+        photos.retain(|photo| Some(*photo) != keeper);
+        self.undo_group(photos, clear);
     }
     /// A: the selected card takes its suggestion, as its Accept suggestion
     /// button does. A card decided already stays as it is.
@@ -382,20 +418,70 @@ impl PhotoSortApp {
         if !self.delete_enabled() {
             return;
         }
+        // A choice, Keep both too, decides both files by hand, so no
+        // suggestion on another card changes them.
+        let is_choice = |id: &MediaId| {
+            let entry = self.delete_review.entry(*id);
+            entry.is_some_and(|e| e.category.is_choice())
+        };
+        let ids: Vec<_> = ids.iter().copied().filter(is_choice).collect();
+        let files = self.delete_candidates(&ids);
+        self.decided_by_hand(&files);
         self.delete_review
-            .choose_formats(ids, choice, &mut self.decisions);
-        // Only the two-format cards were decided, by hand.
-        let pairs: Vec<MediaId> = ids
+            .choose_formats(&ids, choice, &mut self.decisions);
+        self.note_pair_choices(ids);
+        self.changed_items(files);
+    }
+    /// The two files of a card that is a choice between them.
+    fn choice_pair(&self, id: MediaId) -> Option<Vec<MediaId>> {
+        self.delete_review
+            .entry(id)
+            .filter(|e| e.category.is_choice())
+            .map(Entry::candidates)
+    }
+    /// Remembers what these pairs were set to on their own cards or by their
+    /// group. Both files marked is no choice between them.
+    fn note_pair_choices(&mut self, ids: impl IntoIterator<Item = MediaId>) {
+        for id in ids {
+            let choice = self.delete_review.format_choice(&[id], &self.decisions);
+            let other = self.delete_review.entry(id).and_then(|e| e.companion);
+            if let (Some(choice), Some(other)) = (choice, other) {
+                self.pair_choices.insert(id, (other, choice));
+            }
+        }
+    }
+    /// Forgets the choices that another change has undone since.
+    pub(super) fn forget_pair_choices(&mut self) {
+        let (by_hand, decisions) = (&self.by_hand, &self.decisions);
+        self.pair_choices.retain(|id, (other, choice)| {
+            [*id, *other]
+                .iter()
+                .zip(choice.keeps())
+                .all(|(id, keep)| by_hand.contains(id) && Review::keeps(decisions, *id) == keep)
+        });
+    }
+    /// Whether a photo is as its pair's own choice left it.
+    pub(super) fn chosen_in_pair(&self, photo: MediaId) -> bool {
+        self.pair_choices
             .iter()
+            .any(|(id, (other, _))| *id == photo || *other == photo)
+    }
+    /// The cards a group's choice acts on: pairs nobody has touched, and
+    /// those last set by such a choice. It leaves alone a pair marked for
+    /// another reason, a blurry photo say, and one with a photo marked or
+    /// kept by hand somewhere else.
+    fn choice_ids(&self, ids: &[MediaId]) -> Vec<MediaId> {
+        let untouched =
+            |id: &MediaId| !self.by_hand.contains(id) && Review::keeps(&self.decisions, *id);
+        ids.iter()
             .copied()
             .filter(|id| {
-                self.delete_review
-                    .entry(*id)
-                    .is_some_and(|e| e.category == Category::Formats)
+                self.pair_choices.contains_key(id)
+                    || self
+                        .choice_pair(*id)
+                        .is_none_or(|pair| pair.iter().all(untouched))
             })
-            .collect();
-        self.by_hand.extend(self.delete_candidates(&pairs));
-        self.changed_items(self.delete_candidates(ids));
+            .collect()
     }
     /// The group tabs, with their counts. Only groups with suggestions get one.
     pub(super) fn delete_controls(&mut self, ui: &mut egui::Ui) {
@@ -585,6 +671,14 @@ impl PhotoSortApp {
                                 .get(&subjects[i])
                                 .is_some_and(|card| card.titled)
                         },
+                        |app, ui, i| {
+                            app.delete_review
+                                .entry(subjects[i])
+                                .and_then(|entry| app.raw_choice(entry))
+                                .map_or(0.0, |choice| {
+                                    super::review_card::choice_card_width(ui, &choice.short)
+                                })
+                        },
                         |app, ui, section| app.delete_section_header(ui, &shown, section),
                         |app, i| {
                             let entry = app.delete_review.entry(subjects[i])?.clone();
@@ -722,7 +816,7 @@ impl PhotoSortApp {
                 .collect(),
             aspects: self.delete_card_aspects(subject),
             facts: self.delete_card_has_facts(subject),
-            titled: !card_title(entry).is_empty(),
+            titled: entry.category == Category::RawJpeg || !card_title(entry).is_empty(),
         })
     }
 
@@ -756,11 +850,22 @@ impl PhotoSortApp {
             .zip(&shown.starts)
             .map(|((category, n), start)| {
                 let ids = &shown.subjects[*start..start + n];
-                if *category == Category::Formats {
+                if category.is_choice() {
                     differ += changed(ids);
+                    let acts_on = self.choice_ids(ids);
                     return SectionCounts {
-                        formats: FormatChoice::ALL
-                            .map(|choice| self.format_trash_bytes(ids, choice)),
+                        formats: FormatChoice::of(*category)
+                            .into_iter()
+                            .map(|choice| {
+                                (
+                                    choice,
+                                    self.choice_title(*category, ids, choice),
+                                    self.format_trash_bytes(&acts_on, choice),
+                                )
+                            })
+                            .collect(),
+                        // Of every pair, those it leaves alone too: a lit
+                        // Keep both is never beside a photo that goes.
                         choice: self.delete_review.format_choice(ids, &self.decisions),
                         ..Default::default()
                     };
@@ -854,27 +959,53 @@ impl PhotoSortApp {
         );
         let enabled = self.delete_enabled();
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            if category == Category::Formats {
+            if category.is_choice() {
                 // What each choice frees, measured on these files: which
                 // format is smaller depends on the camera and its settings.
-                let segments: Vec<Segment> = FormatChoice::ALL
-                    .into_iter()
-                    .zip(counts.formats)
-                    .map(|(choice, frees)| {
-                        let shown = match choice {
-                            FormatChoice::Both => choice.title().to_owned(),
-                            _ => format!("{} · frees {}", choice.title(), size_text(frees)),
+                let full: Vec<Segment> = counts
+                    .formats
+                    .iter()
+                    .map(|(choice, title, frees)| {
+                        let name = match choice {
+                            FormatChoice::Both => title.clone(),
+                            _ => format!("{title} · frees {}", size_text(*frees)),
                         };
                         Segment {
-                            name: shown.clone(),
-                            shown,
-                            hover: None,
+                            shown: name.clone(),
+                            hover: Some(choice_hover(*choice, &counts.formats)),
+                            name,
                         }
                     })
                     .collect();
+                // Beside the open panel the heading comes first: the sizes
+                // go to the hover, then the word "Keep".
+                let fits = |s: &Vec<Segment>| segmented_width(ui, s) <= ui.available_width();
+                let shorter = |word: fn(&str) -> String| -> Vec<Segment> {
+                    full.iter()
+                        .zip(&counts.formats)
+                        .map(|(segment, (_, title, _))| Segment {
+                            name: segment.name.clone(),
+                            shown: word(title),
+                            hover: segment
+                                .hover
+                                .as_ref()
+                                .map(|hover| format!("{}\n{hover}", segment.name)),
+                        })
+                        .collect()
+                };
+                let segments = if fits(&full) {
+                    full
+                } else {
+                    let plain = shorter(str::to_owned);
+                    if fits(&plain) {
+                        plain
+                    } else {
+                        shorter(short_choice)
+                    }
+                };
                 let selected = counts
                     .choice
-                    .and_then(|c| FormatChoice::ALL.iter().position(|o| *o == c));
+                    .and_then(|c| counts.formats.iter().position(|(o, ..)| *o == c));
                 ui.add_enabled_ui(enabled, |ui| {
                     if let Some(clicked) = segmented(
                         ui,
@@ -883,7 +1014,19 @@ impl PhotoSortApp {
                         selected,
                         ui.spacing().interact_size.y,
                     ) {
-                        self.choose_delete_formats(ids, FormatChoice::ALL[clicked]);
+                        let acts_on = self.choice_ids(ids);
+                        self.choose_delete_formats(&acts_on, counts.formats[clicked].0);
+                        // No choice lights up then: say why.
+                        match ids.len() - acts_on.len() {
+                            0 => {}
+                            1 => self.set_status(
+                                "1 pair was already changed somewhere else and stays as it is"
+                                    .into(),
+                            ),
+                            n => self.set_status(format!(
+                                "{n} pairs were already changed somewhere else and stay as they are"
+                            )),
+                        }
                     }
                 });
                 return;
@@ -897,7 +1040,7 @@ impl PhotoSortApp {
                 Category::Near => "Trashes the weaker photo of each pair",
                 Category::EyesClosed => "Trashes each closed-eyes shot that has a better one",
                 Category::Blur | Category::Dark | Category::Bright => "Trashes every photo here",
-                Category::Formats => unreachable!(),
+                Category::Formats | Category::RawJpeg => unreachable!(),
             };
             let label = format!("Accept all · frees {}", size_text(counts.frees));
             if ui
@@ -941,7 +1084,7 @@ impl PhotoSortApp {
 
 /// Whether `entry` suggests keeping `id` over the other photo of its card.
 fn keeps_for(entry: &Entry, id: MediaId) -> bool {
-    entry.companion == Some(id) && entry.subject != id && entry.category != Category::Formats
+    entry.companion == Some(id) && entry.subject != id && !entry.category.is_choice()
 }
 
 /// The suggested keeper's star tooltip for `entry`: whose choice it is,
@@ -952,6 +1095,31 @@ fn keep_why_text(entry: &Entry) -> Option<String> {
     } else {
         format!("{SUGGESTED} {}", entry.keep_why)
     })
+}
+
+/// "Both", "RAW" or "JPEG" for a choice's title.
+fn short_choice(title: &str) -> String {
+    let word = title.trim_start_matches("Keep ");
+    word[..1].to_uppercase() + &word[1..]
+}
+
+/// What a choice for every pair of a group does.
+fn choice_hover(choice: FormatChoice, formats: &[(FormatChoice, String, u64)]) -> String {
+    let file = |of: FormatChoice| {
+        formats
+            .iter()
+            .find(|(c, ..)| *c == of)
+            .map_or("file", |(_, title, _)| title.trim_start_matches("Keep "))
+    };
+    let (raw, photo) = (file(FormatChoice::Subject), file(FormatChoice::Companion));
+    let does = match choice {
+        FormatChoice::Both => "Both files of each pair stay.".to_owned(),
+        FormatChoice::Subject => format!("Each {raw} stays and its {photo} goes {TO_TRASH}."),
+        FormatChoice::Companion => format!("Each {photo} stays and its {raw} goes {TO_TRASH}."),
+    };
+    format!(
+        "{does} This also changes pairs you chose here before. Pairs you changed somewhere else, or that go {TO_TRASH} for another reason, like blurry, stay as they are."
+    )
 }
 
 /// A card's title: its tag, only where it adds to the group's heading and
@@ -1048,9 +1216,7 @@ impl PhotoSortApp {
             .iter()
             .map(|id| {
                 let path = &media(id)?.path;
-                crate::core::near_duplicates::formats::Family::of(path)
-                    .map(|f| f.title().to_owned())
-                    .or_else(|| path.extension().map(|e| e.to_string_lossy().to_uppercase()))
+                Some(crate::core::near_duplicates::formats::title(path))
             })
             .collect();
         let size = (
@@ -1061,7 +1227,7 @@ impl PhotoSortApp {
             (0..ids.len())
                 // Two formats of one shot: the smaller file saves space.
                 .map(|i| {
-                    entry.category == Category::Formats
+                    entry.category.is_choice()
                         && pair
                         && (0..ids.len()).all(|j| j == i || bytes[i] < bytes[j])
                 })
@@ -1089,7 +1255,7 @@ impl PhotoSortApp {
             (0..ids.len())
                 .map(|i| {
                     let values: Vec<f64> = sharpness.iter().map(|v| v.unwrap_or(0.0)).collect();
-                    entry.category != Category::Formats && higher(&values, i, 0.05)
+                    !entry.category.is_choice() && higher(&values, i, 0.05)
                 })
                 .collect(),
         );
@@ -1174,22 +1340,82 @@ impl PhotoSortApp {
     fn suggested_trash_bytes(&self, ids: &[MediaId]) -> u64 {
         ids.iter()
             .filter_map(|id| self.delete_review.entry(*id))
-            .flat_map(|e| e.candidates().into_iter().zip(e.suggestion()))
+            .flat_map(|e| self.delete_review.suggestion(e, &self.decisions))
             .filter(|(_, keep)| !keep)
             .map(|(id, _)| self.delete_bytes(id))
             .sum()
     }
 
-    /// The bytes one format choice moves to Trash across these cards.
+    /// The three choices of a RAW + JPEG pair, in its card's header.
+    fn raw_choice(&self, entry: &Entry) -> Option<super::review_card::CardChoice> {
+        if entry.category != Category::RawJpeg {
+            return None;
+        }
+        let subject = entry.subject;
+        let choices = FormatChoice::of(entry.category);
+        let name = self.pair_name(subject);
+        let titles = choices.map(|c| self.choice_title(entry.category, &[subject], c));
+        let picked = self
+            .delete_review
+            .format_choice(&[subject], &self.decisions);
+        Some(super::review_card::CardChoice {
+            options: titles
+                .iter()
+                .map(|title| Segment {
+                    name: format!("{name}: {title}"),
+                    shown: title.clone(),
+                    hover: None,
+                })
+                .collect(),
+            short: titles
+                .iter()
+                .map(|title| Segment {
+                    name: format!("{name}: {title}"),
+                    shown: short_choice(title),
+                    hover: Some(title.clone()),
+                })
+                .collect(),
+            selected: choices.iter().position(|c| Some(*c) == picked),
+            enabled: self.delete_enabled(),
+        })
+    }
+    /// What a choice of a group is called, by the formats of its cards: a
+    /// RAW may have a HEIC or a PNG beside it instead of a JPEG.
+    fn choice_title(&self, category: Category, ids: &[MediaId], choice: FormatChoice) -> String {
+        match (category, choice) {
+            (_, FormatChoice::Both) => "Keep both".into(),
+            (Category::RawJpeg, FormatChoice::Subject) => "Keep RAW".into(),
+            (Category::RawJpeg, FormatChoice::Companion) => {
+                let mut formats = ids
+                    .iter()
+                    .filter_map(|id| self.delete_review.entry(*id)?.companion)
+                    .filter_map(|id| self.index.get(&id))
+                    .map(|i| crate::core::near_duplicates::formats::title(&self.media[*i].path));
+                let first = formats.next().unwrap_or_default();
+                if formats.all(|format| format == first) {
+                    format!("Keep {first}")
+                } else {
+                    "Keep photo".into()
+                }
+            }
+            (_, FormatChoice::Subject) => "Keep JPEG".into(),
+            (_, FormatChoice::Companion) => "Keep HEIC".into(),
+        }
+    }
+
+    /// The bytes one format choice moves to Trash across these cards. A
+    /// JPEG beside two RAWs is on two cards and counts once.
     fn format_trash_bytes(&self, ids: &[MediaId], choice: FormatChoice) -> u64 {
+        let mut seen = HashSet::new();
         ids.iter()
             .filter_map(|id| self.delete_review.entry(*id))
-            .filter(|e| e.category == Category::Formats)
+            .filter(|e| e.category.is_choice())
             .filter_map(|e| match choice {
                 FormatChoice::Both => None,
-                FormatChoice::Heic => Some(e.subject),
-                FormatChoice::Jpeg => e.companion,
+                FormatChoice::Companion => Some(e.subject),
+                FormatChoice::Subject => e.companion,
             })
+            .filter(|id| seen.insert(*id))
             .map(|id| self.delete_bytes(id))
             .sum()
     }
@@ -1205,15 +1431,17 @@ impl PhotoSortApp {
         let leaders = entry.candidates();
         let mut facts = self.delete_facts(entry, &leaders);
         // A suggestion held back says why, first, where it is not cut off.
-        for held in self
+        let group = self
             .delete_review
-            .held(subject, &self.grids.delete.last_kept)
-        {
+            .held(subject, &self.grids.delete.last_kept);
+        let last = self.delete_review.held_last(subject, &self.decisions);
+        let held = last.into_iter().map(|id| (id, LAST_LEFT));
+        for (held, why) in group.into_iter().map(|id| (id, LAST_KEPT)).chain(held) {
             if let Some(side) = leaders.iter().position(|id| *id == held) {
                 facts[side].insert(
                     0,
                     Fact {
-                        text: LAST_KEPT.into(),
+                        text: why.into(),
                         better: false,
                     },
                 );
@@ -1269,8 +1497,14 @@ impl PhotoSortApp {
             (false, 1) => "Mark this photo for Trash · A".to_owned(),
             (false, n) => format!("Mark these {n} photos for Trash · A"),
         };
+        let choice = self.raw_choice(entry);
         ReviewCard {
-            title: card_title(entry),
+            title: if choice.is_some() {
+                self.pair_name(subject)
+            } else {
+                card_title(entry)
+            },
+            choice,
             state_text: None,
             photos,
             buttons: Vec::new(),
@@ -1288,6 +1522,15 @@ impl PhotoSortApp {
             undo_icon: (only_trash && undecided).then_some(egui_phosphor::regular::TRASH),
             filled: undecided,
         }
+    }
+
+    /// The name the two files of a pair share: "IMG_0042".
+    fn pair_name(&self, id: MediaId) -> String {
+        self.index
+            .get(&id)
+            .map(|i| std::path::PathBuf::from(self.shown_name(&self.media[*i])))
+            .and_then(|name| Some(name.file_stem()?.to_string_lossy().into()))
+            .unwrap_or_default()
     }
 
     /// The eyes of a closed-eyes card's photo, zoomed and cut sharp from the
@@ -1346,6 +1589,9 @@ impl PhotoSortApp {
             }
             CardEvent::Toggle(side) => self.press_delete_candidate(side),
             CardEvent::Undo => self.undo_delete(),
+            CardEvent::Choose(index) => {
+                self.choose_delete_formats(&[subject], FormatChoice::of(Category::RawJpeg)[index]);
+            }
             CardEvent::Button(_) => {}
         }
     }
@@ -1417,6 +1663,198 @@ mod tests {
         assert_eq!(app.delete_current, None);
         app.set_active(MediaId(1));
         app
+    }
+    /// Each choice for a pair, Keep both too, holds where another card
+    /// suggests to trash its files, until Undo. The group's choice brings
+    /// back no photo that was marked for another reason.
+    #[test]
+    fn a_raw_jpeg_choice_holds_and_only_changes_pairs_it_is_about() {
+        let mut app = app();
+        app.preferences.easy_delete_auto = false;
+        let (jpeg, raw, heic) = (MediaId(3), MediaId(4), MediaId(5));
+        app.decisions.clear();
+        let mut dark = entry(3, None, Category::Dark);
+        dark.extra = vec![raw];
+        app.delete_review.replace(vec![
+            dark,
+            entry(5, Some(3), Category::Formats),
+            entry(4, Some(3), Category::RawJpeg),
+            entry(2, Some(1), Category::RawJpeg),
+        ]);
+        let trashed = |app: &PhotoSortApp| [raw, jpeg].map(|id| app.decision(id).rejected);
+        for (choice, goes) in [
+            (FormatChoice::Subject, [false, true]),
+            (FormatChoice::Companion, [true, false]),
+            (FormatChoice::Both, [false, false]),
+        ] {
+            app.choose_delete_formats(&app.choice_ids(&[raw]), choice);
+            app.accept_delete_defaults();
+            assert_eq!(trashed(&app), goes);
+        }
+        app.undo_delete_of(raw);
+        assert_eq!(trashed(&app), [false, false]);
+        // Accept all takes both files of the dark photo: its card shows both.
+        app.accept_delete_defaults();
+        assert_eq!(trashed(&app), [true, true]);
+        assert!(app.choice_ids(&[raw]).is_empty());
+        // Marked in Cull, one file is one file, and the group leaves it.
+        // So it is after an older choice for the pair, and after its RAW was
+        // marked in Cull too and then kept again.
+        app.choose_delete_formats(&[raw, heic], FormatChoice::Both);
+        app.step = Step::Cull;
+        app.reject(jpeg);
+        assert_eq!(trashed(&app), [false, true]);
+        app.reject(raw);
+        app.reject(raw);
+        assert_eq!(trashed(&app), [false, true]);
+        // The group does not say Keep both while a photo of it goes.
+        app.step = Step::EasyDelete;
+        assert!(app.choice_ids(&[raw, heic]).is_empty());
+        app.refilter();
+        let shown = app.delete_deck();
+        let counts = app.delete_counts(&shown, &HashSet::new());
+        assert!(
+            counts
+                .sections
+                .iter()
+                .all(|s| s.choice != Some(FormatChoice::Both))
+        );
+        // Its own card still brings it back, and Accept all leaves it then.
+        app.choose_delete_formats(&[raw], FormatChoice::Both);
+        app.accept_delete_defaults();
+        assert_eq!(trashed(&app), [false, false]);
+        // Nor does applying suggestions on their own mark a file kept by hand.
+        app.preferences.easy_delete_auto = true;
+        app.view_data_ready.insert(Step::EasyDelete);
+        app.delete_review.restore_suggested(HashSet::new());
+        app.stage_delete_suggestions();
+        assert_eq!(trashed(&app), [false, false]);
+        // A photo kept with its RAW still leaves its identical copy to take.
+        app.preferences.easy_delete_auto = false;
+        app.delete_review
+            .replace(vec![entry(1, Some(3), Category::Exact)]);
+        app.accept_delete_suggestions(&[MediaId(1)]);
+        assert!(app.decision(MediaId(1)).rejected && !app.decision(jpeg).rejected);
+    }
+    /// The group's choice changes the pairs nobody has touched and those it
+    /// or their own card set. A photo marked or kept by hand anywhere else
+    /// stays as it is.
+    #[test]
+    fn the_raw_jpeg_group_leaves_what_was_decided_somewhere_else() {
+        let mut app = app();
+        app.preferences.easy_delete_auto = false;
+        let (jpeg, raw) = (MediaId(3), MediaId(4));
+        let mut dark = entry(3, None, Category::Dark);
+        dark.extra = vec![raw];
+        app.delete_review.replace(vec![
+            entry(1, Some(3), Category::Exact),
+            dark,
+            entry(4, Some(3), Category::RawJpeg),
+            entry(5, Some(3), Category::RawJpeg),
+        ]);
+        let trashed = |app: &PhotoSortApp| [raw, jpeg].map(|id| app.decision(id).rejected);
+        let start = |app: &mut PhotoSortApp| {
+            app.decisions.clear();
+            app.by_hand.clear();
+            app.step = Step::EasyDelete;
+            app.changed_items([raw, jpeg]);
+            assert_eq!(app.choice_ids(&[raw]), [raw]);
+        };
+        // Marked by the group and kept again in Review, or marked and kept
+        // again in Cull.
+        start(&mut app);
+        app.choose_delete_formats(&[raw], FormatChoice::Subject);
+        assert_eq!(app.choice_ids(&[raw]), [raw]);
+        app.step = Step::Review;
+        app.reject(jpeg);
+        assert_eq!(trashed(&app), [false, false]);
+        app.step = Step::EasyDelete;
+        assert!(app.choice_ids(&[raw]).is_empty());
+        start(&mut app);
+        app.step = Step::Cull;
+        app.reject(jpeg);
+        app.reject(jpeg);
+        app.step = Step::EasyDelete;
+        assert!(app.choice_ids(&[raw]).is_empty());
+        // Taking its identical copy, and Undo of that, do not change this.
+        for copy_goes in [true, false] {
+            app.undo_delete_of(MediaId(1));
+            assert_eq!(app.decision(MediaId(1)).rejected, copy_goes);
+            assert!(app.choice_ids(&[raw]).is_empty());
+        }
+        // Its JPEG marked on the dark photo's card, which keeps the RAW.
+        start(&mut app);
+        app.delete_current = Some(jpeg);
+        app.press_delete_candidate(0);
+        assert_eq!(trashed(&app), [false, true]);
+        assert!(app.choice_ids(&[raw]).is_empty());
+        // Taking an identical copy off the JPEG's hands, and Undo of that,
+        // leave the choice made for the pair.
+        start(&mut app);
+        app.choose_delete_formats(&[raw], FormatChoice::Both);
+        for copy_goes in [true, false] {
+            app.undo_delete_of(MediaId(1));
+            assert_eq!(app.decision(MediaId(1)).rejected, copy_goes);
+            assert!(app.by_hand.contains(&jpeg) && app.pair_choices.contains_key(&raw));
+        }
+        // So does Undo of the JPEG's group in Pick Best.
+        app.pick_modes.mode = super::super::pick_review::PickMode::Similar;
+        app.preferences.pick_best_auto = false;
+        app.pick_review = Default::default();
+        app.pick_review
+            .replace(vec![crate::core::pick_review::Cluster::new(
+                0,
+                vec![jpeg, MediaId(2)],
+                [(jpeg, 2.), (MediaId(2), 1.)].into(),
+            )]);
+        app.toggle_pick(MediaId(2));
+        assert!(app.decision(MediaId(2)).rejected);
+        app.undo_pick_group(0);
+        assert!(!app.decision(MediaId(2)).rejected && app.by_hand.contains(&jpeg));
+        // With only that choice left there, no button does nothing.
+        assert_eq!(app.pick_link(0), None);
+        // A JPEG kept by hand in Cull stays so after that Undo as well.
+        app.by_hand.clear();
+        app.step = Step::Cull;
+        app.reject(jpeg);
+        app.reject(jpeg);
+        app.step = Step::PickBest;
+        app.toggle_pick(MediaId(2));
+        assert_eq!(app.pick_link(0), Some(GroupLink::Undo));
+        app.undo_pick_group(0);
+        app.step = Step::EasyDelete;
+        assert!(!app.decision(MediaId(2)).rejected && app.choice_ids(&[raw]).is_empty());
+        // And one marked and kept again on its own card, after Pick Best.
+        app.by_hand.clear();
+        app.press_pick(MediaId(2));
+        app.delete_current = Some(jpeg);
+        app.toggle_delete_candidate(0);
+        app.toggle_delete_candidate(0);
+        app.undo_pick_group(0);
+        assert!(!app.decision(MediaId(2)).rejected && app.by_hand.contains(&jpeg));
+        // Where suggestions apply on their own, a group that has all it can
+        // take shows no Undo.
+        app.preferences.pick_best_auto = true;
+        app.pick_review = Default::default();
+        app.pick_review
+            .replace(vec![crate::core::pick_review::Cluster::new(
+                0,
+                vec![MediaId(1), jpeg, MediaId(2)],
+                [(MediaId(1), 3.), (jpeg, 2.), (MediaId(2), 1.)].into(),
+            )]);
+        app.undo_pick_group(0);
+        assert!(app.decision(MediaId(2)).rejected && !app.decision(jpeg).rejected);
+        assert_eq!(app.pick_link(0), None);
+        app.decisions.clear();
+        app.choose_delete_formats(&[raw], FormatChoice::Both);
+        // The choice is still known when the folder is opened again.
+        let saved = serde_json::to_vec(&app.session_snapshot()).unwrap();
+        let saved: crate::core::session::Session = serde_json::from_slice(&saved).unwrap();
+        assert_eq!(saved.pair_choices, app.pair_choices);
+        // One JPEG beside two RAWs is one file to free.
+        let one = app.format_trash_bytes(&[raw], FormatChoice::Subject);
+        let both = app.format_trash_bytes(&[raw, MediaId(5)], FormatChoice::Subject);
+        assert!(one > 0 && both == one);
     }
     /// The grid under the top bar's Accept all and photo size, as painted.
     fn render_with_actions(app: &mut PhotoSortApp, width: f32) -> String {
@@ -1779,12 +2217,12 @@ mod tests {
         app.accept_delete_suggestions(&[MediaId(1)]);
         assert!(trashed(&app, 1) && !trashed(&app, 3));
         // One choice for every JPEG + HEIC pair, made by hand.
-        app.choose_delete_formats(&app.delete_review_ids(), FormatChoice::Heic);
+        app.choose_delete_formats(&app.delete_review_ids(), FormatChoice::Companion);
         assert!(trashed(&app, 4) && !trashed(&app, 5));
         assert_eq!(
             app.delete_review
                 .format_choice(&app.delete_review_ids(), &app.decisions),
-            Some(FormatChoice::Heic)
+            Some(FormatChoice::Companion)
         );
         // By hand: the copy is kept and the photo it copies goes instead.
         app.delete_current = Some(MediaId(1));
@@ -2855,6 +3293,7 @@ mod tests {
             Event::DuplicatePairs {
                 run: 41,
                 pairs: Vec::new(),
+                copies: Vec::new(),
                 blinks: Vec::new(),
             },
             Event::AnalysisDone {

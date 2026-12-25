@@ -127,15 +127,15 @@ fn one_format_choice_applies_to_every_jpeg_heic_pair() {
     let mut d = HashMap::new();
     r.stage_new_suggestions(&mut d);
     assert_eq!(r.format_choice(&all, &d), Some(FormatChoice::Both));
-    r.choose_formats(&all, FormatChoice::Heic, &mut d);
+    r.choose_formats(&all, FormatChoice::Companion, &mut d);
     assert!(rejected(&d, 1) && rejected(&d, 3));
     assert!(!rejected(&d, 2) && !rejected(&d, 4));
     // Only the format pairs: the exact copy keeps its own decision.
     assert!(rejected(&d, 5) && !rejected(&d, 6));
-    assert_eq!(r.format_choice(&all, &d), Some(FormatChoice::Heic));
-    r.choose_formats(&all, FormatChoice::Jpeg, &mut d);
+    assert_eq!(r.format_choice(&all, &d), Some(FormatChoice::Companion));
+    r.choose_formats(&all, FormatChoice::Subject, &mut d);
     assert!(!rejected(&d, 1) && rejected(&d, 2) && rejected(&d, 4));
-    assert_eq!(r.format_choice(&all, &d), Some(FormatChoice::Jpeg));
+    assert_eq!(r.format_choice(&all, &d), Some(FormatChoice::Subject));
     // One pair changed by hand (back to both): no single choice is selected.
     r.toggle(id(1), id(2), &mut d);
     assert_eq!(r.format_choice(&all, &d), None);
@@ -230,6 +230,191 @@ fn two_formats_of_one_shot_become_their_own_group_keeping_both() {
         rows[1].reason,
         "No visible subject change detected. Suggest keeping the sharper photo."
     );
+}
+/// Every RAW with a photo of its name gets a card of its own, by name alone.
+/// Only a choice made for it marks anything. The photo keeps its other
+/// suggestions, and a RAW with the same problem is on that card too.
+#[test]
+fn a_raw_and_its_jpeg_are_a_choice_that_only_the_user_makes() {
+    let file = |n: u64, name: &str| Media {
+        path: format!("/{name}").into(),
+        kind: MediaKind::from_path(name.as_ref()).unwrap(),
+        ..media(n)
+    };
+    // One pair with a HEIC of its name, a blurry pair, a RAW alone, a pair
+    // whose JPEG alone is blurry and an identical copy of the first pair.
+    let media = [
+        file(1, "IMG_1.ARW"),
+        file(2, "IMG_1.JPG"),
+        file(3, "IMG_1.HEIC"),
+        file(4, "IMG_2.ARW"),
+        file(5, "IMG_2.JPG"),
+        file(6, "IMG_3.ARW"),
+        file(7, "IMG_4.ARW"),
+        file(8, "IMG_4.JPG"),
+        file(9, "copy/IMG_1.ARW"),
+        file(10, "copy/IMG_1.JPG"),
+    ];
+    let mut a: HashMap<_, _> = media.iter().map(|m| (m.id, Analysis::default())).collect();
+    for n in [4, 5, 8] {
+        a.get_mut(&id(n)).unwrap().issues = vec!["Possibly soft".into()];
+    }
+    // The analysis found both RAW + JPEG pairs alike too: no card of that.
+    let near = |discard, keep| {
+        let mut near = pair(id(discard), id(keep));
+        near.kind = photosort::core::near_duplicates::batch::Kind::Near;
+        near
+    };
+    let mut r = Review::default();
+    r.replace(delete_review::from_analysis(
+        &media,
+        &a,
+        &HashMap::new(),
+        &[
+            near(1, 2),
+            near(4, 5),
+            pair(id(9), id(1)),
+            pair(id(10), id(2)),
+        ],
+        &[],
+    ));
+    let cards: Vec<_> = r
+        .entries()
+        .iter()
+        .map(|e| (e.category, e.candidates()))
+        .collect();
+    assert_eq!(
+        cards,
+        [
+            (Category::Exact, vec![id(10), id(9), id(2)]),
+            (Category::RawJpeg, vec![id(1), id(2)]),
+            (Category::RawJpeg, vec![id(9), id(10)]),
+            (Category::RawJpeg, vec![id(4), id(5)]),
+            (Category::RawJpeg, vec![id(7), id(8)]),
+            (Category::Blur, vec![id(5), id(4)]),
+            (Category::Blur, vec![id(8)]),
+        ]
+    );
+    // Accept all marks every file those cards show, also where a card has
+    // nothing to keep, and chooses nothing for the pairs.
+    let mut d = HashMap::new();
+    let ids: Vec<_> = r.entries().iter().map(|e| e.subject).collect();
+    r.accept_sparing(&ids, &Default::default(), &mut d, &Default::default());
+    let marked =
+        |d: &HashMap<MediaId, Decision>| (1..=10).filter(|n| rejected(d, *n)).collect::<Vec<u64>>();
+    assert_eq!(marked(&d), [4, 5, 8, 9, 10]);
+    // Each choice trashes the other file only. The HEIC is no part of it.
+    let first = [id(1)];
+    let mut d = HashMap::new();
+    for (choice, goes) in [
+        (FormatChoice::Subject, vec![2]),
+        (FormatChoice::Companion, vec![1]),
+        (FormatChoice::Both, vec![]),
+    ] {
+        r.choose_formats(&first, choice, &mut d);
+        assert_eq!(marked(&d), goes);
+        assert_eq!(r.format_choice(&first, &d), Some(choice));
+    }
+    // With the first RAW going, the copy's RAW is the last one: it stays.
+    r.choose_formats(&first, FormatChoice::Companion, &mut d);
+    let mut on_its_own = d.clone();
+    let hand = [id(1), id(2)].into();
+    r.accept_sparing(&ids, &Default::default(), &mut d, &hand);
+    assert_eq!(marked(&d), [1, 4, 5, 8, 10]);
+    r.stage_new_suggestions(&mut on_its_own);
+    assert_eq!(marked(&on_its_own), [1, 4, 5, 8, 10]);
+    // Blurry RAWs that are not taken for that as well: one whose identical
+    // copy goes, two that are identical beside different JPEGs, and one kept
+    // instead of a photo like it.
+    let media = [
+        file(1, "IMG_1.ARW"),
+        file(2, "IMG_1.JPG"),
+        file(3, "backup/IMG_1.ARW"),
+        file(4, "IMG_2.ARW"),
+        file(5, "IMG_2.JPG"),
+        file(6, "copy/IMG_2.ARW"),
+        file(7, "copy/IMG_2.JPG"),
+        file(8, "IMG_3.ARW"),
+        file(9, "IMG_3.JPG"),
+        file(10, "edit.JPG"),
+    ];
+    let blurry = Analysis {
+        issues: vec!["Possibly soft".into()],
+        ..Default::default()
+    };
+    let a: HashMap<_, _> = media.iter().map(|m| (m.id, blurry.clone())).collect();
+    let mut pairs = [pair(id(1), id(3)), pair(id(4), id(6)), near(10, 8)];
+    delete_review::keep_paired(&media, &mut pairs);
+    r.replace(delete_review::from_analysis(
+        &media,
+        &a,
+        &HashMap::new(),
+        &pairs,
+        &[],
+    ));
+    let ids: Vec<_> = r.entries().iter().map(|e| e.subject).collect();
+    let mut d = HashMap::new();
+    r.accept_sparing(&ids, &Default::default(), &mut d, &Default::default());
+    assert_eq!(marked(&d), [2, 3, 5, 7, 9, 10]);
+    // Something of a blurry photo always stays: the last of three identical
+    // JPEGs, and a JPEG whose RAW was marked before. A blurry photo with
+    // nothing else of it marked goes.
+    let media = [
+        file(1, "IMG_1.ARW"),
+        file(2, "IMG_1.JPG"),
+        file(3, "copy/IMG_1.ARW"),
+        file(4, "copy/IMG_1.JPG"),
+        file(5, "small/IMG_1.JPG"),
+        file(6, "IMG_2.ARW"),
+        file(7, "IMG_2.JPG"),
+        file(8, "IMG_3.ARW"),
+        file(9, "IMG_3.JPG"),
+        file(10, "IMG_4.ARW"),
+        file(11, "IMG_4.DNG"),
+        file(12, "IMG_4.JPG"),
+        file(13, "IMG_5.ARW"),
+        file(14, "IMG_5.JPG"),
+        file(15, "IMG_6.ARW"),
+        file(16, "IMG_6.JPG"),
+    ];
+    let mut a: HashMap<_, _> = media.iter().map(|m| (m.id, Analysis::default())).collect();
+    for n in [2, 4, 5, 7, 9, 10, 12] {
+        a.insert(id(n), blurry.clone());
+    }
+    let pairs = [pair(id(1), id(3)), pair(id(2), id(4)), near(14, 16)];
+    r = Review::default();
+    r.replace(delete_review::from_analysis(
+        &media,
+        &a,
+        &HashMap::new(),
+        &pairs,
+        &[],
+    ));
+    r.set_copies(vec![vec![id(1), id(3)], vec![id(2), id(4), id(5)]]);
+    let ids: Vec<_> = r.entries().iter().map(|e| e.subject).collect();
+    let mut d = HashMap::new();
+    r.choose_formats(&[id(1), id(3)], FormatChoice::Subject, &mut d);
+    // The RAW of a blurry JPEG, one of two RAWs beside another, and those of
+    // two JPEGs that are alike: of these the better JPEG stays instead.
+    for n in [6, 11, 13, 15] {
+        d.insert(
+            id(n),
+            Decision {
+                rejected: true,
+                ..Default::default()
+            },
+        );
+    }
+    let marked =
+        |d: &HashMap<MediaId, Decision>| (1..=16).filter(|n| rejected(d, *n)).collect::<Vec<u64>>();
+    let mut on_its_own = d.clone();
+    let hand = [1, 2, 3, 4, 6, 11, 13, 15].map(id).into();
+    r.accept_sparing(&ids, &Default::default(), &mut d, &hand);
+    assert_eq!(marked(&d), [2, 4, 6, 9, 11, 12, 13, 14, 15]);
+    assert_eq!(r.held_last(id(5), &d), [id(5)]);
+    assert!(!r.pending(id(5), &d, &Default::default(), &hand));
+    r.stage_new_suggestions_sparing(&Default::default(), &hand, &mut on_its_own);
+    assert_eq!(marked(&on_its_own), marked(&d));
 }
 #[test]
 fn capture_sorting_changes_order_without_changing_pair_ownership() {
@@ -593,6 +778,7 @@ mod eyes_closed {
         // Both copies are staged, and either can be kept alone.
         let mut review = Review::default();
         review.replace(rows);
+        review.set_copies(vec![vec![id(1), id(2)]]);
         let mut d = HashMap::new();
         let mut marked = review.stage_new_suggestions(&mut d);
         marked.sort_by_key(|m| m.0);

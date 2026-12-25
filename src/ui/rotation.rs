@@ -472,6 +472,7 @@ impl PhotoSortApp {
                         |_, _| false,
                         // The rotate buttons sit in every card's header.
                         |_, _| true,
+                        |_, _, _| 0.0,
                         |_, ui, section| {
                             // The status bar counts the suggestions.
                             let (part, _) = sections[section];
@@ -718,6 +719,7 @@ impl PhotoSortApp {
             title: String::new(),
             state_text: None,
             photos,
+            choice: None,
             buttons: vec![
                 CardButton::new(icon::ARROW_COUNTER_CLOCKWISE, "Rotate left").enabled(enabled),
                 CardButton::new(icon::ARROW_CLOCKWISE, "Rotate right").enabled(enabled),
@@ -748,6 +750,7 @@ impl PhotoSortApp {
                 // A click shows the card's photos large beside the grid.
                 self.rotation_panel = true;
             }
+            CardEvent::Choose(_) => {}
             CardEvent::Button(0) => self.rotate_card(id, 3),
             CardEvent::Button(_) => self.rotate_card(id, 1),
             CardEvent::Undo => {

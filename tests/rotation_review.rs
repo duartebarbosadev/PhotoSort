@@ -50,7 +50,7 @@ fn only_staged_turns_reach_the_shared_file_planner() {
     set_turns(&mut decisions, ids[1], 0);
     set_turns(&mut decisions, ids[2], 2);
     set_turns(&mut decisions, ids[2], 0);
-    let plan = operations::decisions_plan(&catalog, &decisions, false).unwrap();
+    let plan = operations::decisions_plan(&catalog, &decisions).unwrap();
     assert_eq!(plan.actions.len(), 1);
     match &plan.actions[0] {
         operations::Action::Metadata {
@@ -86,7 +86,7 @@ fn shared_sidecar_success_removes_both_companion_reviews() {
     review.replace_suggestions(catalog.media.iter().map(|m| (m.id, 1)).collect());
     let mut decisions = HashMap::new();
     review.stage_new_suggestions(&mut decisions);
-    let plan = operations::decisions_plan(&catalog, &decisions, false).unwrap();
+    let plan = operations::decisions_plan(&catalog, &decisions).unwrap();
     assert_eq!(
         plan.actions.len(),
         1,
@@ -117,7 +117,7 @@ fn partial_application_keeps_failed_rotation_for_retry() {
     review.replace_suggestions(catalog.media.iter().map(|m| (m.id, 1)).collect());
     let mut decisions = HashMap::new();
     review.stage_new_suggestions(&mut decisions);
-    let plan = operations::decisions_plan(&catalog, &decisions, false).unwrap();
+    let plan = operations::decisions_plan(&catalog, &decisions).unwrap();
     std::fs::write(
         photosort::core::metadata::sidecar(&catalog.media[1].path),
         b"Changed externally after review",

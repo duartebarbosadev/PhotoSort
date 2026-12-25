@@ -100,7 +100,9 @@ impl PhotoSortApp {
         self.pick_review.restore_suggested(Default::default());
         // Starting over: nothing counts as decided by hand any more.
         self.by_hand.clear();
+        self.pair_choices.clear();
         self.pick_modes.subject_hand.clear();
+        self.pick_modes.similar_hand.clear();
         self.accepted.clear();
         self.pending_bookmark = None;
         // A closed preview is a derived snapshot; unfinished recovery stays guarded.
@@ -136,7 +138,7 @@ impl PhotoSortApp {
         }
         // A Trash mark set or taken back here is the user's own choice.
         if matches!(change, Change::Trash(_) | Change::ToggleTrash) {
-            self.by_hand.extend(changed.iter().copied());
+            self.decided_by_hand(&changed);
         }
         // So is a turn: Fix Rotation's Accept all leaves it.
         if matches!(change, Change::Rotate(_)) {
@@ -144,6 +146,15 @@ impl PhotoSortApp {
                 .decided_by_hand(changed.iter().copied());
         }
         self.changed_items(changed);
+    }
+    /// Notes that these photos' Keep or Trash was chosen by hand outside
+    /// Pick Best, whose Undo then leaves the choice.
+    pub(super) fn decided_by_hand(&mut self, ids: &[MediaId]) {
+        for id in ids {
+            self.by_hand.insert(*id);
+            self.pick_modes.subject_hand.remove(id);
+            self.pick_modes.similar_hand.remove(id);
+        }
     }
     /// Whether photos can be opened and selected. Organize shows a folder's
     /// photos while it is still being read, and they open from the start.

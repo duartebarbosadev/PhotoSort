@@ -40,6 +40,18 @@ impl Family {
     }
 }
 
+/// What a photo's format is called: "JPEG", "HEIC", or its extension.
+pub fn title(path: &Path) -> String {
+    Family::of(path).map_or_else(
+        || {
+            path.extension()
+                .map(|e| e.to_string_lossy().to_uppercase())
+                .unwrap_or_default()
+        },
+        |family| family.title().to_owned(),
+    )
+}
+
 /// What the camera recorded about a capture, enough to tell two shots apart.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shot {

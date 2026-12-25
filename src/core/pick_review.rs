@@ -117,7 +117,7 @@ pub struct Review {
     /// stage with the shown ones, and nothing else acts on them.
     hidden: Vec<Cluster>,
     /// The other mode's groups, each photo kept or not: the guards that
-    /// read every group (`chosen`, `last_kept`) count them too.
+    /// read every group (`last_kept`) count them too.
     other: Vec<Vec<MediaId>>,
     /// Photos whose suggestion was staged once; see `Session::pick_suggested`.
     suggested: HashSet<MediaId>,
@@ -222,16 +222,6 @@ impl Review {
     }
     pub fn keeps(decisions: &HashMap<MediaId, Decision>, id: MediaId) -> bool {
         kept(decisions, id)
-    }
-    /// The photos kept in a group that has a photo marked for Trash: each
-    /// was chosen over that one, by the suggestion or by hand.
-    pub fn chosen(&self, decisions: &HashMap<MediaId, Decision>) -> HashSet<MediaId> {
-        self.every_group()
-            .filter(|ordered| ordered.iter().any(|id| !kept(decisions, *id)))
-            .flatten()
-            .copied()
-            .filter(|id| kept(decisions, *id))
-            .collect()
     }
     /// Whether anything in a group was decided: a photo of it is marked for
     /// Trash (here, in another step, or by its suggestion being accepted),
@@ -911,7 +901,7 @@ mod tests {
         let mut decisions = HashMap::new();
         pick.stage_new_suggestions(&mut decisions);
         // Staged on its own or accepted all at once, 2 stays.
-        let staged = delete.stage_new_suggestions_sparing(&pick, &mut decisions);
+        let staged = delete.stage_new_suggestions_sparing(&pick, &HashSet::new(), &mut decisions);
         assert!(!staged.contains(&MediaId(2)));
         delete.accept_sparing(&cards, &pick, &mut decisions, &HashSet::new());
         assert_eq!(trashed(&decisions), vec![1, 3]);

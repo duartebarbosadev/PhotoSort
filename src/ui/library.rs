@@ -1029,6 +1029,186 @@ fn check_mark(painter: &egui::Painter, center: egui::Pos2, selected: bool) {
     }
 }
 
+/// A section header's height in a grouped grid or strip.
+pub(super) const SET_HEADER: f32 = 26.0;
+
+/// The lines of a Cull grid or strip, see [`PhotoSortApp::photo_lines`].
+/// Every line is worked out when asked for, from the rows' height or the
+/// similar sets' tops, so a library of any size costs nothing to lay out.
+pub(super) struct Lines {
+    pub(super) columns: usize,
+    /// A row of photos' height.
+    pub(super) row: f32,
+    gap: f32,
+    /// A similar set's header height.
+    header: f32,
+    count: usize,
+    sections: Option<Sections>,
+}
+/// A grouped grid or strip's similar sets, with the top of each one's
+/// header and the height of them all.
+struct Sections {
+    sets: Arc<PhotoSets>,
+    tops: Arc<[f32]>,
+    height: f32,
+}
+/// Cull's shown photos split into similar sets, see
+/// [`PhotoSortApp::photo_sets`].
+pub(super) struct PhotoSets {
+    /// Each run of shown photos in one set, or in none: its set and its
+    /// first and past-the-end positions.
+    runs: Vec<(Option<usize>, usize, usize)>,
+}
+/// [`PhotoSets`] kept in the context between frames, with what they were
+/// worked out from.
+#[derive(Clone)]
+struct SetsCache {
+    key: (usize, u64, usize),
+    groups: std::sync::Weak<HashMap<MediaId, usize>>,
+    sets: Arc<PhotoSets>,
+}
+/// A cheap fingerprint of the photos shown, in order.
+pub(super) fn order_checksum(order: &[usize]) -> u64 {
+    order.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &i| {
+        (hash.rotate_left(5) ^ i as u64).wrapping_mul(0x5851_f42d_4c95_7f2d)
+    })
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Line {
+    pub(super) top: f32,
+    pub(super) kind: LineKind,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum LineKind {
+    /// A similar set (or `None`, photos in no set) shown from `start` to `end`.
+    Header {
+        group: Option<usize>,
+        start: usize,
+        end: usize,
+    },
+    /// Photos `start..end`, side by side.
+    Cells { start: usize, end: usize },
+}
+impl Lines {
+    fn stride(&self) -> f32 {
+        self.row + self.gap
+    }
+    fn rows(&self) -> usize {
+        self.count.div_ceil(self.columns)
+    }
+    pub(super) fn height(&self) -> f32 {
+        match &self.sections {
+            Some(sections) => sections.height,
+            None => (self.rows() as f32 * self.stride() - self.gap).max(0.0),
+        }
+    }
+    /// Row `row` of the photos from `start` to `end`, whose first row is at `top`.
+    fn row_line(&self, top: f32, start: usize, end: usize, row: usize) -> Line {
+        let first = start + row * self.columns;
+        Line {
+            top: top + row as f32 * self.stride(),
+            kind: LineKind::Cells {
+                start: first,
+                end: (first + self.columns).min(end),
+            },
+        }
+    }
+    /// The lines between `top` and `bottom`: the one `top` falls in, and
+    /// each after it that starts above `bottom`.
+    pub(super) fn visible(&self, top: f32, bottom: f32) -> Vec<Line> {
+        let stride = self.stride();
+        // The first row of `rows` starting at `first` that reaches below `top`.
+        let first_row = |first: f32, rows: usize| {
+            (((top - first) / stride).floor().max(0.0) as usize).min(rows.saturating_sub(1))
+        };
+        let Some(sections) = &self.sections else {
+            let rows = self.rows();
+            let first = (top / stride).floor().max(0.0) as usize;
+            let last = ((bottom / stride).ceil() as usize + 1).min(rows);
+            return (first..last)
+                .map(|row| self.row_line(0.0, 0, self.count, row))
+                .collect();
+        };
+        let runs = &sections.sets.runs;
+        let mut lines = Vec::new();
+        let first = sections
+            .tops
+            .partition_point(|t| *t <= top)
+            .saturating_sub(1);
+        for (n, (&(group, start, end), &header)) in runs
+            .iter()
+            .zip(sections.tops.iter())
+            .enumerate()
+            .skip(first)
+        {
+            if header >= bottom {
+                break;
+            }
+            let rows_top = header + self.header;
+            if n > first || rows_top > top {
+                lines.push(Line {
+                    top: header,
+                    kind: LineKind::Header { group, start, end },
+                });
+            }
+            let rows = (end - start).div_ceil(self.columns);
+            // Rows above `top` in a later set cannot be: it starts below.
+            let from = if n == first {
+                first_row(rows_top, rows)
+            } else {
+                0
+            };
+            for row in from..rows {
+                let line = self.row_line(rows_top, start, end, row);
+                if line.top >= bottom {
+                    break;
+                }
+                lines.push(line);
+            }
+        }
+        lines
+    }
+    /// The top of the row holding `position`.
+    pub(super) fn top(&self, position: usize) -> f32 {
+        let Some(sections) = &self.sections else {
+            return (position / self.columns) as f32 * self.stride();
+        };
+        let runs = &sections.sets.runs;
+        let at = runs
+            .partition_point(|(_, start, _)| *start <= position)
+            .saturating_sub(1);
+        match runs.get(at) {
+            Some(&(_, start, end)) if (start..end).contains(&position) => {
+                sections.tops[at]
+                    + self.header
+                    + ((position - start) / self.columns) as f32 * self.stride()
+            }
+            _ => 0.0,
+        }
+    }
+    /// The top of the row holding `position`, or of its section's header
+    /// when it is the first photo there.
+    pub(super) fn section_top(&self, position: usize) -> f32 {
+        if let Some(sections) = &self.sections
+            && let Ok(at) = sections
+                .sets
+                .runs
+                .binary_search_by_key(&position, |(_, start, _)| *start)
+        {
+            return sections.tops[at];
+        }
+        self.top(position)
+    }
+    /// The first photo on the line at `y`, or on the next line with photos.
+    pub(super) fn position_at(&self, y: f32) -> Option<usize> {
+        let lines = self.visible(y, y + self.stride() * 2.0);
+        lines.into_iter().find_map(|line| match line.kind {
+            LineKind::Cells { start, end } if start < end => Some(start),
+            _ => None,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1598,185 +1778,5 @@ mod tests {
             app.requested.len() < 40,
             "revealing focus must stay virtualized"
         );
-    }
-}
-
-/// A section header's height in a grouped grid or strip.
-pub(super) const SET_HEADER: f32 = 26.0;
-
-/// The lines of a Cull grid or strip, see [`PhotoSortApp::photo_lines`].
-/// Every line is worked out when asked for, from the rows' height or the
-/// similar sets' tops, so a library of any size costs nothing to lay out.
-pub(super) struct Lines {
-    pub(super) columns: usize,
-    /// A row of photos' height.
-    pub(super) row: f32,
-    gap: f32,
-    /// A similar set's header height.
-    header: f32,
-    count: usize,
-    sections: Option<Sections>,
-}
-/// A grouped grid or strip's similar sets, with the top of each one's
-/// header and the height of them all.
-struct Sections {
-    sets: Arc<PhotoSets>,
-    tops: Arc<[f32]>,
-    height: f32,
-}
-/// Cull's shown photos split into similar sets, see
-/// [`PhotoSortApp::photo_sets`].
-pub(super) struct PhotoSets {
-    /// Each run of shown photos in one set, or in none: its set and its
-    /// first and past-the-end positions.
-    runs: Vec<(Option<usize>, usize, usize)>,
-}
-/// [`PhotoSets`] kept in the context between frames, with what they were
-/// worked out from.
-#[derive(Clone)]
-struct SetsCache {
-    key: (usize, u64, usize),
-    groups: std::sync::Weak<HashMap<MediaId, usize>>,
-    sets: Arc<PhotoSets>,
-}
-/// A cheap fingerprint of the photos shown, in order.
-pub(super) fn order_checksum(order: &[usize]) -> u64 {
-    order.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &i| {
-        (hash.rotate_left(5) ^ i as u64).wrapping_mul(0x5851_f42d_4c95_7f2d)
-    })
-}
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Line {
-    pub(super) top: f32,
-    pub(super) kind: LineKind,
-}
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum LineKind {
-    /// A similar set (or `None`, photos in no set) shown from `start` to `end`.
-    Header {
-        group: Option<usize>,
-        start: usize,
-        end: usize,
-    },
-    /// Photos `start..end`, side by side.
-    Cells { start: usize, end: usize },
-}
-impl Lines {
-    fn stride(&self) -> f32 {
-        self.row + self.gap
-    }
-    fn rows(&self) -> usize {
-        self.count.div_ceil(self.columns)
-    }
-    pub(super) fn height(&self) -> f32 {
-        match &self.sections {
-            Some(sections) => sections.height,
-            None => (self.rows() as f32 * self.stride() - self.gap).max(0.0),
-        }
-    }
-    /// Row `row` of the photos from `start` to `end`, whose first row is at `top`.
-    fn row_line(&self, top: f32, start: usize, end: usize, row: usize) -> Line {
-        let first = start + row * self.columns;
-        Line {
-            top: top + row as f32 * self.stride(),
-            kind: LineKind::Cells {
-                start: first,
-                end: (first + self.columns).min(end),
-            },
-        }
-    }
-    /// The lines between `top` and `bottom`: the one `top` falls in, and
-    /// each after it that starts above `bottom`.
-    pub(super) fn visible(&self, top: f32, bottom: f32) -> Vec<Line> {
-        let stride = self.stride();
-        // The first row of `rows` starting at `first` that reaches below `top`.
-        let first_row = |first: f32, rows: usize| {
-            (((top - first) / stride).floor().max(0.0) as usize).min(rows.saturating_sub(1))
-        };
-        let Some(sections) = &self.sections else {
-            let rows = self.rows();
-            let first = (top / stride).floor().max(0.0) as usize;
-            let last = ((bottom / stride).ceil() as usize + 1).min(rows);
-            return (first..last)
-                .map(|row| self.row_line(0.0, 0, self.count, row))
-                .collect();
-        };
-        let runs = &sections.sets.runs;
-        let mut lines = Vec::new();
-        let first = sections
-            .tops
-            .partition_point(|t| *t <= top)
-            .saturating_sub(1);
-        for (n, (&(group, start, end), &header)) in runs
-            .iter()
-            .zip(sections.tops.iter())
-            .enumerate()
-            .skip(first)
-        {
-            if header >= bottom {
-                break;
-            }
-            let rows_top = header + self.header;
-            if n > first || rows_top > top {
-                lines.push(Line {
-                    top: header,
-                    kind: LineKind::Header { group, start, end },
-                });
-            }
-            let rows = (end - start).div_ceil(self.columns);
-            // Rows above `top` in a later set cannot be: it starts below.
-            let from = if n == first {
-                first_row(rows_top, rows)
-            } else {
-                0
-            };
-            for row in from..rows {
-                let line = self.row_line(rows_top, start, end, row);
-                if line.top >= bottom {
-                    break;
-                }
-                lines.push(line);
-            }
-        }
-        lines
-    }
-    /// The top of the row holding `position`.
-    pub(super) fn top(&self, position: usize) -> f32 {
-        let Some(sections) = &self.sections else {
-            return (position / self.columns) as f32 * self.stride();
-        };
-        let runs = &sections.sets.runs;
-        let at = runs
-            .partition_point(|(_, start, _)| *start <= position)
-            .saturating_sub(1);
-        match runs.get(at) {
-            Some(&(_, start, end)) if (start..end).contains(&position) => {
-                sections.tops[at]
-                    + self.header
-                    + ((position - start) / self.columns) as f32 * self.stride()
-            }
-            _ => 0.0,
-        }
-    }
-    /// The top of the row holding `position`, or of its section's header
-    /// when it is the first photo there.
-    pub(super) fn section_top(&self, position: usize) -> f32 {
-        if let Some(sections) = &self.sections
-            && let Ok(at) = sections
-                .sets
-                .runs
-                .binary_search_by_key(&position, |(_, start, _)| *start)
-        {
-            return sections.tops[at];
-        }
-        self.top(position)
-    }
-    /// The first photo on the line at `y`, or on the next line with photos.
-    pub(super) fn position_at(&self, y: f32) -> Option<usize> {
-        let lines = self.visible(y, y + self.stride() * 2.0);
-        lines.into_iter().find_map(|line| match line.kind {
-            LineKind::Cells { start, end } if start < end => Some(start),
-            _ => None,
-        })
     }
 }

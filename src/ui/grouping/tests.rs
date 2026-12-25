@@ -281,6 +281,8 @@ fn real_application_reopen_restores_groups_and_bookmark_without_ai() {
         trash_steps: Default::default(),
         by_hand: Default::default(),
         pick_subject_hand: Default::default(),
+        pick_similar_hand: Default::default(),
+        pair_choices: Default::default(),
         waiting: None,
     }
     .save(&catalog.root)

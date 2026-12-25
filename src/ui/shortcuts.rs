@@ -467,8 +467,8 @@ impl PhotoSortApp {
                 self.fit_view();
             }
             egui::Key::Enter if modifiers.shift => self.review_changes(),
-            // Marks the photo, with its RAW, JPEG and XMP companions as D
-            // does; the Review step applies it with the other changes.
+            // Marks the photo as D does; the Review step applies it with the
+            // other changes.
             egui::Key::Delete | egui::Key::Backspace if marks && !self.busy => {
                 if let Some(id) = self.active {
                     self.stage_manual([id], crate::core::decisions::Change::Trash(true));

@@ -96,8 +96,21 @@ impl CardButton {
     }
 }
 
+/// One choice for the whole card, at the right of its header in place of
+/// the Undo link: which file of a RAW + JPEG pair to keep.
+pub(super) struct CardChoice {
+    pub options: Vec<Segment>,
+    /// The same choices in fewer letters, for a narrow card. No card is
+    /// narrower than these: see `choice_card_width`.
+    pub short: Vec<Segment>,
+    pub selected: Option<usize>,
+    pub enabled: bool,
+}
+
 pub(super) struct ReviewCard {
     pub title: String,
+    /// The title gives way to it: the photos' names are under them.
+    pub choice: Option<CardChoice>,
     /// A quiet word at the right of the header, such as how many photos a
     /// Pick Best group has beyond those shown.
     pub state_text: Option<String>,
@@ -132,6 +145,8 @@ pub(super) enum CardEvent {
     Toggle(usize),
     /// The header's Undo link.
     Undo,
+    /// An option of its choice, by index.
+    Choose(usize),
 }
 
 /// The header action of an Easy Delete card or a Pick Best group, and of
@@ -560,6 +575,8 @@ struct CardInputs {
     aspects: Vec<f32>,
     facts: bool,
     titled: bool,
+    /// The narrowest it gets: what its header has to show in full.
+    narrowest: f32,
 }
 
 /// Something in a card grid that eases to a new place: a section's header,
@@ -659,7 +676,11 @@ impl CardRows {
             }
             let cards = &self.cards[start..start + len];
             tiles.clear();
-            tiles.extend(cards.iter().map(|card| card_tile(&card.aspects)));
+            tiles.extend(
+                cards
+                    .iter()
+                    .map(|card| card_tile(&card.aspects, card.narrowest)),
+            );
             for (n, mut row) in super::photo_rows::justify(&tiles, width, target, gap)
                 .into_iter()
                 .enumerate()
@@ -773,14 +794,19 @@ impl CardRows {
 }
 
 /// A card's place in a justified row: its photos' shapes side by side and
-/// the padding around them. It has no narrowest width, so a card always
-/// fits its photos; its header and pills shorten to fit a narrow one.
-pub(super) fn card_tile(aspects: &[f32]) -> super::photo_rows::Tile {
+/// the padding around them. A card fits its photos and its header and pills
+/// shorten to fit a narrow one, but it is never under `narrowest`.
+fn card_tile(aspects: &[f32], narrowest: f32) -> super::photo_rows::Tile {
     super::photo_rows::Tile {
         aspect: aspects.iter().sum(),
         extra: 2.0 * PAD + PHOTO_GAP * aspects.len().saturating_sub(1) as f32,
-        min_width: 0.0,
+        min_width: narrowest,
     }
+}
+
+/// How wide a card is at least, to show the short form of its choice.
+pub(super) fn choice_card_width(ui: &egui::Ui, short: &[Segment]) -> f32 {
+    segmented_width(ui, short) + 2.0 * PAD
 }
 
 impl PhotoSortApp {
@@ -909,12 +935,14 @@ impl PhotoSortApp {
         aspects: impl Fn(&Self, usize, &mut Vec<f32>),
         facts: impl Fn(&Self, usize) -> bool,
         titled: impl Fn(&Self, usize) -> bool,
+        narrowest: impl Fn(&Self, &egui::Ui, usize) -> f32,
         header: impl FnMut(&mut Self, &mut egui::Ui, usize),
         card: impl FnMut(&mut Self, usize) -> Option<ReviewCard>,
         current: Option<(usize, usize)>,
     ) -> Option<GridClick> {
         self.rows_card_grid(
-            ui, salt, sections, true, stamp, aspects, facts, titled, header, card, current,
+            ui, salt, sections, true, stamp, aspects, facts, titled, narrowest, header, card,
+            current,
         )
     }
 
@@ -940,6 +968,7 @@ impl PhotoSortApp {
             aspects,
             facts,
             |_, _| true,
+            |_, _, _| 0.0,
             |_, _, _| {},
             card,
             current,
@@ -957,6 +986,7 @@ impl PhotoSortApp {
         aspects: impl Fn(&Self, usize, &mut Vec<f32>),
         facts: impl Fn(&Self, usize) -> bool,
         titled: impl Fn(&Self, usize) -> bool,
+        narrowest: impl Fn(&Self, &egui::Ui, usize) -> f32,
         mut header: impl FnMut(&mut Self, &mut egui::Ui, usize),
         mut card: impl FnMut(&mut Self, usize) -> Option<ReviewCard>,
         current: Option<(usize, usize)>,
@@ -979,6 +1009,7 @@ impl PhotoSortApp {
                     aspects: shapes,
                     facts: facts(self, i),
                     titled: titled(self, i),
+                    narrowest: narrowest(self, ui, i),
                 });
             }
             grid.ask(salt, stamp, sections, headers, cards);
@@ -1158,8 +1189,39 @@ impl PhotoSortApp {
         // The link sits over the last photo on a card without a header, or
         // with one too narrow for even its icon beside the buttons.
         let mut link_over_photo = !layout.header;
+        let mut undo = card.undo.as_ref();
         if layout.header {
             let mut right = header.right();
+            // The title comes first on a narrow card: what is beside it gives
+            // way, so it is never cut for them nor drawn under them.
+            let needs = if card.title.is_empty() {
+                0.0
+            } else {
+                painter
+                    .layout_no_wrap(card.title.clone(), semibold(13.0), colors().ink)
+                    .size()
+                    .x
+                    + S3
+            };
+            if let Some(choice) = &card.choice {
+                let options = if needs + segmented_width(ui, &choice.options) <= header.width() {
+                    &choice.options
+                } else {
+                    &choice.short
+                };
+                let rect = Align2::RIGHT_CENTER.anchor_size(
+                    header.right_center(),
+                    egui::vec2(segmented_width(ui, options), HEADER + 2.0),
+                );
+                let mut bar = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                bar.add_enabled_ui(choice.enabled, |ui| {
+                    let id = ui.scope_id().with("choice");
+                    let clicked = segmented(ui, id, options, choice.selected, rect.height());
+                    event = clicked.map(CardEvent::Choose).or(event);
+                });
+                undo = None;
+                right = rect.left() - S2;
+            }
             // On a card narrower than its buttons they share its width.
             let buttons = card.buttons.len().max(1) as f32;
             let widest = (header.width() + 2.0) / buttons - 2.0;
@@ -1193,20 +1255,9 @@ impl PhotoSortApp {
             if !card.buttons.is_empty() {
                 right -= S1;
             }
-            // The title comes first on a narrow card: what is beside it gives
-            // way, so it is never cut for them nor drawn under them.
-            let needs = if card.title.is_empty() {
-                0.0
-            } else {
-                painter
-                    .layout_no_wrap(card.title.clone(), semibold(13.0), colors().ink)
-                    .size()
-                    .x
-                    + S3
-            };
             let full = card.state_text.as_deref().unwrap_or_default();
             let short = full.split(',').next().unwrap_or_default();
-            if let Some((label, hover)) = &card.undo {
+            if let Some((label, hover)) = undo {
                 // The link is its icon alone when its label would not fit
                 // beside the title and the short state text; the label is
                 // then in its hover. The card's first decision (filled)
@@ -1286,11 +1337,14 @@ impl PhotoSortApp {
                     colors().muted,
                 );
             }
-            let mut title = egui::text::LayoutJob::simple_singleline(
-                card.title.clone(),
-                semibold(13.0),
-                colors().ink,
-            );
+            // Beside a card's choice the title is whole or not there.
+            let title = if card.choice.is_some() && needs > room {
+                String::new()
+            } else {
+                card.title.clone()
+            };
+            let mut title =
+                egui::text::LayoutJob::simple_singleline(title, semibold(13.0), colors().ink);
             title.wrap = egui::text::TextWrapping::truncate_at_width((room - taken).max(0.0));
             let title = painter.layout_job(title);
             let title_rect = egui::Rect::from_min_size(
@@ -1481,7 +1535,7 @@ impl PhotoSortApp {
         // Such a link goes in the last photo's lower-right corner, clear of
         // the pills and the eye insets, and after the photos so it takes the
         // click.
-        if link_over_photo && let (Some((label, hover)), Some(last)) = (&card.undo, last) {
+        if link_over_photo && let (Some((label, hover)), Some(last)) = (undo, last) {
             // It may reach past a narrow last photo's left edge, but never
             // past the card's: it is its icon alone when its label would.
             let width =
@@ -2247,10 +2301,14 @@ mod tests {
         ];
         for width in [448.0, 1400.0] {
             let mut grid = CardRows::default();
-            let inputs = cards.iter().map(|aspects| CardInputs {
+            // The two portraits side by side have a choice in their header,
+            // which always fits.
+            let narrowest = |index: usize| if index == 4 { 190.0 } else { 0.0 };
+            let inputs = cards.iter().enumerate().map(|(i, aspects)| CardInputs {
                 aspects: aspects.clone(),
                 facts: false,
                 titled: true,
+                narrowest: narrowest(i),
             });
             grid.ask("test", 1, &[cards.len()], false, inputs.collect());
             let mut groups = Vec::new();
@@ -2270,7 +2328,8 @@ mod tests {
                             lines[layout.line_of(side)] += shape * layout.photo_height + PHOTO_GAP;
                         }
                         let photos = lines.into_iter().fold(0.0, f32::max);
-                        assert!((card - photos - 2.0 * PAD).abs() < 0.01, "{at}");
+                        let fitted = (photos + 2.0 * PAD).max(narrowest(index));
+                        assert!((card - fitted).abs() < 0.01, "{at}");
                         assert!(left + card <= width + 0.01, "{at}");
                         if shapes.len() < 5 {
                             // A small group always stays on one line.

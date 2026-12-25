@@ -393,6 +393,7 @@ impl Similarity<'_> {
                     Event::DuplicatePairs {
                         run: job.run,
                         pairs,
+                        copies: near_duplicates::batch::copies(&job.inputs),
                         blinks: blinks.unwrap_or_default(),
                     },
                 );

@@ -17,7 +17,6 @@ fn plan(catalog: &Catalog, decisions: &HashMap<MediaId, Decision>, policy: Write
     operations::decisions_plan_with_metadata(
         catalog,
         decisions,
-        false,
         policy,
         |m| pipeline.metadata(m),
         || false,
@@ -37,7 +36,7 @@ fn legacy_plans_remain_sidecar_only_and_policy_round_trips() {
             ..Default::default()
         },
     )]);
-    let p = operations::decisions_plan(&c, &d, false).unwrap();
+    let p = operations::decisions_plan(&c, &d).unwrap();
     let mut value = serde_json::to_value(&p).unwrap();
     value["actions"][0]["Metadata"]
         .as_object_mut()
@@ -96,7 +95,6 @@ fn shared_sidecars_are_resolved_before_any_companion_edit_is_accepted() {
     let independent = operations::decisions_plan_with_metadata(
         &c,
         &decisions,
-        false,
         WritePolicy::EmbedWhenSupported,
         load,
         || false,
@@ -120,7 +118,6 @@ fn shared_sidecars_are_resolved_before_any_companion_edit_is_accepted() {
         operations::decisions_plan_with_metadata(
             &c,
             &decisions,
-            false,
             WritePolicy::EmbedWhenSupported,
             load,
             || false
@@ -131,7 +128,6 @@ fn shared_sidecars_are_resolved_before_any_companion_edit_is_accepted() {
     let shared = operations::decisions_plan_with_metadata(
         &c,
         &single,
-        false,
         WritePolicy::EmbedWhenSupported,
         load,
         || false,
@@ -153,7 +149,6 @@ fn shared_sidecars_are_resolved_before_any_companion_edit_is_accepted() {
         operations::decisions_plan_with_metadata(
             &c,
             &single,
-            false,
             WritePolicy::EmbedWhenSupported,
             load,
             || true
@@ -297,7 +292,6 @@ fn a_raw_and_its_jpeg_share_edits_that_fit_in_one_sidecar() {
         operations::decisions_plan_with_metadata(
             &c,
             &decisions,
-            false,
             WritePolicy::EmbedWhenSupported,
             |_| {
                 Ok(Metadata {
@@ -530,7 +524,6 @@ fn the_file_worker_plans_embedded_edits_and_the_image_actor_reads_nothing_again(
                 ..Default::default()
             },
         )]),
-        companions: false,
         followers: None,
         created: Vec::new(),
         tidy: Vec::new(),
@@ -674,6 +667,8 @@ fn embedded_rotation_preserves_unapplied_ratings_and_saved_focus_across_reload()
         trash_steps: Default::default(),
         by_hand: Default::default(),
         pick_subject_hand: Default::default(),
+        pick_similar_hand: Default::default(),
+        pair_choices: Default::default(),
         organize: None,
         manual_groups: Default::default(),
         scene_groups: Default::default(),

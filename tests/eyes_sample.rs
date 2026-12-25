@@ -40,6 +40,7 @@ fn sample_closed_eyes_moments_survive_a_warm_cache() -> anyhow::Result<()> {
                         run: r,
                         pairs,
                         blinks,
+                        ..
                     } if r == run => result = Some((pairs, blinks)),
                     Event::AnalysisDone { run: r, .. } if r == run => break,
                     Event::RunError { run: r, error } if r == run => anyhow::bail!(error),

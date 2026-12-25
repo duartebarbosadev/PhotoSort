@@ -575,7 +575,7 @@ impl PhotoSortApp {
                         "Keep RAW, JPEG and edit files together",
                     ))
                     .on_hover_text(
-                        "IMG_0042.ARW, .JPG and .xmp go to the same folder, under the same name",
+                        "When files move or get a new name, IMG_0042.ARW, .JPG and .xmp go to the same folder, under the same name. What goes to the Trash does not change.",
                     )
                     .changed()
                 {
@@ -626,11 +626,22 @@ pub(super) struct Changes {
     /// The files that move or get a new name, each with the number of the
     /// photo it belongs to: a RAW and the JPEG it stays with are one photo.
     photos: HashMap<MediaId, usize>,
+    /// How many of those files each photo has, by its number.
+    files: HashMap<usize, usize>,
     /// The files among them that go to another folder.
     moved: HashSet<MediaId>,
     /// What the moves do to the folders: kept to tell which folders the
     /// Trash marks then finish emptying.
     folders: FolderMoves,
+}
+
+/// How many files of `photos` belong to each photo, by its number.
+fn files_by_photo(photos: &HashMap<MediaId, usize>) -> HashMap<usize, usize> {
+    let mut files = HashMap::new();
+    for photo in photos.values() {
+        *files.entry(*photo).or_default() += 1;
+    }
+    files
 }
 
 /// The folders a plan's moves touch, by path: what the last scan
@@ -758,8 +769,6 @@ pub(super) struct MarksKey {
     organize: u64,
     /// The staged choices, as one number.
     marks: u64,
-    /// Which RAW files the user said go to the Trash, as one number.
-    raws: u64,
 }
 
 /// What [`PhotoSortApp::organize_change_count`] was last worked out from.
@@ -817,8 +826,7 @@ impl PhotoSortApp {
     }
     /// The folders the Review step lists as going to the Trash because of
     /// the Trash marks: those left with only leftover files once the marked
-    /// photos are gone, with the RAW files that go with them, on top of the
-    /// folders Organize's moves empty by themselves. Worked out from the
+    /// photos are gone, on top of the folders Organize's moves empty by themselves. Worked out from the
     /// last scan, as the Review step later does from the disk, and again
     /// only when a staged choice or Organize's plan changes.
     pub(super) fn marks_folder_count(&self) -> usize {
@@ -827,7 +835,6 @@ impl PhotoSortApp {
         let key = MarksKey {
             organize: self.organize_generation.get(),
             marks: self.staged_choices_stamp(),
-            raws: self.raw_answers_stamp(),
         };
         if let Some((cached, count)) = self.marks_folders.get()
             && cached == key
@@ -856,28 +863,6 @@ impl PhotoSortApp {
                 )
             })
     }
-    /// Whether a RAW file the user rated, rotated or kept goes to the Trash
-    /// with its JPEG: they said so for it, or for every RAW for good.
-    pub(super) fn raw_goes(&self, id: &MediaId) -> bool {
-        use crate::core::preferences::WantedRaw;
-        self.raw_answers
-            .get(id)
-            .copied()
-            .or(self.preferences.limit_prompts.wanted_raw)
-            == Some(WantedRaw::Trash)
-    }
-    /// The RAW files the user said go to the Trash, as one number.
-    fn raw_answers_stamp(&self) -> u64 {
-        use crate::core::preferences::WantedRaw;
-        let mut stamp =
-            u64::from(self.preferences.limit_prompts.wanted_raw == Some(WantedRaw::Trash));
-        for (id, answer) in &self.raw_answers {
-            if *answer == WantedRaw::Trash {
-                stamp = stamp.wrapping_add(id.0.wrapping_mul(0xD6E8_FEB8_6659_FD93));
-            }
-        }
-        stamp
-    }
     fn count_marks_folders(&self) -> usize {
         use std::path::Path;
         let cached = self.organize_count.borrow();
@@ -887,26 +872,6 @@ impl PhotoSortApp {
         if self.scanning || changes.folders.elsewhere {
             return 0;
         }
-        let rejected = |id: &MediaId| {
-            self.decisions
-                .get(id)
-                .is_some_and(|decision| decision.rejected)
-        };
-        // A RAW the user rated, rotated or chose to keep stays unless they
-        // said otherwise. Looked up only when a RAW could go with a photo.
-        let mut chosen: Option<HashSet<MediaId>> = None;
-        let mut wanted = |id: &MediaId| {
-            self.decisions
-                .get(id)
-                .is_some_and(|d| d.rating.is_some() || d.turns % 4 != 0)
-                || chosen
-                    .get_or_insert_with(|| {
-                        let mut chosen = self.pick_review.chosen(&self.decisions);
-                        chosen.extend(self.delete_review.chosen(&self.decisions));
-                        chosen
-                    })
-                    .contains(id)
-        };
         // The files that go to the Trash from the folder they are in. One
         // that Organize moves first goes from where it was moved to, and
         // one in a folder that is renamed is not tidied after.
@@ -916,7 +881,6 @@ impl PhotoSortApp {
                 && (respelling.len() == 0 || *respelling.rebase(folder) == *folder)
         };
         let mut gone: HashMap<&Path, u32> = HashMap::new();
-        let mut followers = HashSet::new();
         for (id, decision) in &self.decisions {
             let Some(&at) = self.index.get(id).filter(|_| decision.rejected) else {
                 continue;
@@ -928,25 +892,6 @@ impl PhotoSortApp {
             if in_place(id, folder) {
                 *gone.entry(folder).or_default() += 1;
             }
-            // Its RAW goes with a photo once every photo of that name goes.
-            if !self.companions || media.kind != MediaKind::Photo {
-                continue;
-            }
-            let group = self.same_name(at);
-            let photos_go = group
-                .iter()
-                .filter(|other| other.kind == MediaKind::Photo)
-                .all(|other| rejected(&other.id));
-            for raw in group.iter().filter(|other| other.kind == MediaKind::Raw) {
-                if photos_go
-                    && !rejected(&raw.id)
-                    && !(wanted(&raw.id) && !self.raw_goes(&raw.id))
-                    && in_place(&raw.id, folder)
-                    && followers.insert(raw.id)
-                {
-                    *gone.entry(folder).or_default() += 1;
-                }
-            }
         }
         if gone.is_empty() {
             return 0;
@@ -956,43 +901,10 @@ impl PhotoSortApp {
             .left_for_trash(catalog, &gone)
             .saturating_sub(changes.folders.trashed)
     }
-    /// The other photos, RAW files and videos in the folder of the one at
-    /// `at` that have its name with another extension. The list is in path
-    /// order, so they are found right beside it.
-    fn same_name(&self, at: usize) -> Vec<&Media> {
-        let media = &self.media[at];
-        let (Some(folder), Some(stem)) = (media.path.parent(), media.path.file_stem()) else {
-            return Vec::new();
-        };
-        let stem = stem.as_encoded_bytes();
-        // Every name that starts with "stem." sorts together, a folder of
-        // such a name with what is in it included.
-        let near = |other: &&Media| {
-            other
-                .path
-                .strip_prefix(folder)
-                .ok()
-                .and_then(|inside| inside.components().next())
-                .is_some_and(|name| {
-                    let name = name.as_os_str().as_encoded_bytes();
-                    name.starts_with(stem) && name.get(stem.len()) == Some(&b'.')
-                })
-        };
-        let twin = |other: &&Media| {
-            other.path.parent() == Some(folder)
-                && other.path.file_stem().map(|s| s.as_encoded_bytes()) == Some(stem)
-        };
-        self.media[..at]
-            .iter()
-            .rev()
-            .take_while(near)
-            .chain(self.media[at + 1..].iter().take_while(near))
-            .filter(twin)
-            .collect()
-    }
     /// Photos marked for Trash that Organize also moves or renames. The
     /// Review step lists each once, under Trash, so they count once: a RAW
-    /// and JPEG that are both marked are still one photo that moves.
+    /// and JPEG that are both marked are still one photo that moves. With
+    /// one of the two marked, the other is still listed as moving.
     pub(super) fn moved_to_trash_count(&self) -> usize {
         // Brings the photos Organize changes up to date.
         if self.organize_change_count() == 0 {
@@ -1002,12 +914,18 @@ impl PhotoSortApp {
         let Some((_, changes)) = &*cached else {
             return 0;
         };
-        let mut counted = HashSet::new();
-        self.decisions
+        let mut marked: HashMap<usize, usize> = HashMap::new();
+        for (id, decision) in &self.decisions {
+            if decision.rejected
+                && self.index.contains_key(id)
+                && let Some(photo) = changes.photos.get(id)
+            {
+                *marked.entry(*photo).or_default() += 1;
+            }
+        }
+        marked
             .iter()
-            .filter(|(id, d)| d.rejected && self.index.contains_key(id))
-            .filter_map(|(id, _)| changes.photos.get(id))
-            .filter(|photo| counted.insert(**photo))
+            .filter(|(photo, marked)| changes.files.get(photo) == Some(marked))
             .count()
     }
     /// The staged new names as one number, to tell when any changed.
@@ -1043,9 +961,11 @@ impl PhotoSortApp {
                     photos.insert(id, photo);
                 },
             );
+            let files = files_by_photo(&photos);
             return Changes {
-                count: photos.values().collect::<HashSet<_>>().len(),
+                count: files.len(),
                 photos,
+                files,
                 ..Default::default()
             };
         }
@@ -1103,9 +1023,11 @@ impl PhotoSortApp {
         let renamed = respelling.len();
         let (made, folders) =
             self.organize_folder_changes(labels, draft, &leaving, receiving, respelling);
+        let files = files_by_photo(&photos);
         Changes {
-            count: photos.values().collect::<HashSet<_>>().len() + renamed + made + folders.trashed,
+            count: files.len() + renamed + made + folders.trashed,
             photos,
+            files,
             moved,
             folders,
         }

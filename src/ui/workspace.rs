@@ -258,6 +258,8 @@ pub struct PhotoSortApp {
     duplicates: HashMap<MediaId, MediaId>,
     near_duplicates: HashMap<MediaId, MediaId>,
     delete_pairs: Vec<crate::core::near_duplicates::batch::Pair>,
+    /// Every set of identical files.
+    delete_copies: Vec<Vec<MediaId>>,
     /// Photos with closed eyes and the other shots of their moment.
     delete_blinks: Vec<crate::core::eyes::Blink>,
     rotations: HashMap<MediaId, crate::core::models::RotationSuggestion>,
@@ -388,16 +390,6 @@ pub struct PhotoSortApp {
     review_outcome: Option<review_step::Outcome>,
     /// What the changes that wait for Retry leave unsaid: see `Waiting`.
     waiting: review_step::Waiting,
-    /// The Review step's Apply waits for an answer: what to do with the
-    /// RAW files the user kept whose JPEG goes to the Trash.
-    raw_question: Option<review_step::RawQuestion>,
-    /// What the user answered for each RAW file the Review step asked about:
-    /// the list shows it, and the next Apply uses it. A RAW without an
-    /// answer is asked about. Leaving the Review step or the folder, or an
-    /// Apply, forgets them.
-    raw_answers: HashMap<MediaId, crate::core::preferences::WantedRaw>,
-    /// Said once over the Review list after an answer changed it.
-    review_notice: Option<String>,
     /// An Undo or link clicked in the Review step's list this frame.
     review_action: Option<plan_review::ReviewAction>,
     /// The step the Review step was opened from, for its Back button.
@@ -417,6 +409,8 @@ pub struct PhotoSortApp {
     /// Photos whose Keep or Trash was chosen by hand, in any step: Accept
     /// all suggestions leaves them as they are. Saved with the session.
     by_hand: HashSet<MediaId>,
+    /// See `Session::pair_choices`.
+    pair_choices: crate::core::session::PairChoices,
     /// What each step's Accept all suggestions changed, so its Undo all
     /// takes back that and nothing else. Not saved with the session.
     accepted: HashMap<Step, Vec<AcceptedPhoto>>,
@@ -659,6 +653,7 @@ impl PhotoSortApp {
             duplicates: HashMap::new(),
             near_duplicates: HashMap::new(),
             delete_pairs: Vec::new(),
+            delete_copies: Vec::new(),
             delete_blinks: Vec::new(),
             rotations: HashMap::new(),
             rotation_review: Default::default(),
@@ -743,9 +738,6 @@ impl PhotoSortApp {
             review_stale: false,
             review_outcome: None,
             waiting: Default::default(),
-            raw_question: None,
-            raw_answers: HashMap::new(),
-            review_notice: None,
             review_listed: HashMap::new(),
             review_targets: false,
             review_tidy: false,
@@ -758,6 +750,7 @@ impl PhotoSortApp {
             catalog_identities: Default::default(),
             trash_steps: HashMap::new(),
             by_hand: HashSet::new(),
+            pair_choices: Default::default(),
             accepted: HashMap::new(),
             trash_last: None,
             grids: Default::default(),
@@ -819,7 +812,9 @@ impl PhotoSortApp {
             rotations_by_hand: self.rotation_review.by_hand().clone(),
             trash_steps: self.trash_steps.clone(),
             by_hand: self.by_hand.clone(),
+            pair_choices: self.pair_choices.clone(),
             pick_subject_hand: self.pick_modes.subject_hand.clone(),
+            pick_similar_hand: self.pick_modes.similar_hand.clone(),
             waiting: (!self.waiting.is_empty()).then(|| self.waiting.clone()),
             // Nothing staged in Organize: nothing of the catalog is read.
             organize: self
@@ -908,9 +903,6 @@ impl PhotoSortApp {
         self.review_outcome = None;
         self.review_targets = false;
         self.review_tidy = false;
-        self.raw_question = None;
-        self.raw_answers.clear();
-        self.review_notice = None;
         self.scan_folder(folder);
         // Another spelling of the same folder (a link, say) is only known to
         // be the same once the scan resolves it; it then gets its views back.
@@ -941,7 +933,9 @@ impl PhotoSortApp {
         self.decisions.clear();
         self.trash_steps.clear();
         self.by_hand.clear();
+        self.pair_choices.clear();
         self.pick_modes.subject_hand.clear();
+        self.pick_modes.similar_hand.clear();
         self.accepted.clear();
         self.trash_last = None;
         self.review_blocked = None;
@@ -990,6 +984,7 @@ impl PhotoSortApp {
         self.duplicates.clear();
         self.near_duplicates.clear();
         self.delete_pairs.clear();
+        self.delete_copies.clear();
         self.delete_blinks.clear();
         self.rotations.clear();
         self.delete_review = Default::default();
@@ -1069,8 +1064,8 @@ impl PhotoSortApp {
     fn changed_items(&mut self, ids: impl IntoIterator<Item = MediaId>) {
         let ids: Vec<MediaId> = ids.into_iter().collect();
         self.note_trash_steps(&ids, self.step);
+        self.forget_pair_choices();
         self.review_stale |= self.step == Step::Review;
-        self.review_notice = None;
         if self.step == Step::Organize {
             // A turn changes a photo's shape on the board.
             for id in &ids {
@@ -1092,12 +1087,12 @@ impl PhotoSortApp {
     /// made in; this does not guess one for marks it did not make.
     fn review_changed(&mut self) {
         self.review_stale |= self.step == Step::Review;
-        self.review_notice = None;
         if self.step == Step::Organize {
             self.board.reshaped.everything();
         }
         self.trash_steps
             .retain(|id, _| self.decisions.get(id).is_some_and(|d| d.rejected));
+        self.forget_pair_choices();
         if self.browse_ready {
             self.runtime.browsing.decisions(self.decisions.clone());
         }
@@ -1678,7 +1673,6 @@ impl PhotoSortApp {
             match self.runtime.io(IoWork::PlanDecisions {
                 catalog,
                 decisions,
-                companions: self.companions,
                 followers,
                 created,
                 tidy,
@@ -1784,7 +1778,6 @@ impl PhotoSortApp {
         match self.runtime.io(IoWork::PlanTrash {
             catalog,
             request,
-            companions: self.companions,
             cancelled: cancelled.clone(),
         }) {
             Ok(()) => {
@@ -2008,7 +2001,6 @@ impl PhotoSortApp {
             || self.browse_filters_open
             || self.pending_location_layout.is_some()
             || self.pending_faceless.is_some()
-            || self.raw_question.is_some()
             || self.board.confirm_reset
             || self.organize_departure.is_some()
             || self.help
