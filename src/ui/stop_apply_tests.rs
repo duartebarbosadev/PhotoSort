@@ -288,7 +288,9 @@ fn review_apply_never_waits_for_the_image_worker_and_closing_cancels_its_wait() 
     let (files_gate, images_gate) = (files.clone(), images.clone());
     let (files_notice, files_held) = mpsc::sync_channel(1);
     let (images_notice, images_held) = mpsc::sync_channel(1);
-    let once = AtomicBool::new(false);
+    // Set once the list is made: listing asks the file worker too.
+    let hold = Arc::new(AtomicBool::new(false));
+    let held = hold.clone();
     let runtime = Runtime::with_cache(
         move || match std::thread::current().name() {
             // Held at whatever it publishes, as it is while a model compiles.
@@ -297,7 +299,7 @@ fn review_apply_never_waits_for_the_image_worker_and_closing_cancels_its_wait() 
                 wait(&images_gate);
             }
             // Held once, at the save that goes before the plan.
-            Some("photosort-files") if !once.swap(true, Ordering::AcqRel) => {
+            Some("photosort-files") if held.swap(false, Ordering::AcqRel) => {
                 let _ = files_notice.send(());
                 wait(&files_gate);
             }
@@ -309,10 +311,12 @@ fn review_apply_never_waits_for_the_image_worker_and_closing_cancels_its_wait() 
     let (release_files, _release_images) = (Release(files), Release(images.clone()));
     // Only the two ratings are listed, no moves.
     app.list_review(Plan::default());
+    settle(&mut app);
     assert!(!app.busy && !app.plan_rows.is_empty());
     let photo = app.media[0].clone();
     app.runtime.image(ImageWork::Asset(photo, false)).unwrap();
     images_held.recv_timeout(worker_patience()).unwrap();
+    hold.store(true, Ordering::Release);
 
     app.apply_review();
     files_held.recv_timeout(worker_patience()).unwrap();

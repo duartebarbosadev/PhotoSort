@@ -104,7 +104,7 @@ impl Unfinished {
     }
 }
 
-/// Why the Review step lists nothing and waits for Organize instead.
+/// Why the Review step lists nothing and waits for the user instead.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Blocked {
     /// Organize's automatic grouping has no result yet, and only Organize
@@ -113,6 +113,8 @@ pub(super) enum Blocked {
     /// Organize's folders come from metadata some photos' files could not
     /// give: reading it again from here would only fail again.
     MetadataUnread,
+    /// The check of what the listed changes do was cancelled or failed.
+    Unchecked,
 }
 
 /// An Apply on the Review step whose moves come first: what it listed,
@@ -342,8 +344,8 @@ impl PhotoSortApp {
 
     /// Lists Organize's `plan` with every staged choice. Two details come
     /// from the file worker a moment later, with the list already shown:
-    /// which folders the Trash marks leave empty, and which rotations would
-    /// re-save the image.
+    /// which folders the Trash marks leave empty, and how the ratings and
+    /// rotations would be written.
     pub(super) fn list_review(&mut self, plan: Plan) {
         self.set_review_plan(Some(plan));
         self.review_listed = self.staged_choices().into_iter().collect();
@@ -382,48 +384,55 @@ impl PhotoSortApp {
         if asked {
             self.busy = true;
             self.review_tidy = true;
-            // Cancelling leaves the list as it is: no folder is removed.
+            // Cancelling drops the list: see `drop_unchecked_list`.
             self.plan_stop = Some(cancelled);
         }
         asked
     }
 
-    /// Asks which listed rotations would re-save the image, to say so on
-    /// their tiles.
+    /// The check that adds the details to the list was cancelled or failed.
+    /// A list without them is never left to apply: it could miss a photo
+    /// that changes too. Review offers to list everything again.
+    pub(super) fn drop_unchecked_list(&mut self) {
+        if self.step == Step::Review && (self.review_tidy || self.review_targets) {
+            self.review_tidy = false;
+            self.review_targets = false;
+            self.set_review_plan(None);
+            self.review_blocked = Some(Blocked::Unchecked);
+        }
+    }
+
+    /// Asks which listed ratings and rotations also change another photo,
+    /// and which rotations would re-save the image, to say so on their tiles.
     pub(super) fn ask_review_targets(&mut self) {
-        let policy = self.preferences.metadata_writes;
-        let updates: HashMap<MediaId, Decision> = self
+        if !self
             .review_listed
-            .iter()
-            .filter(|(_, d)| !d.rejected && d.turns % 4 != 0)
-            .map(|(id, d)| (*id, d.clone()))
-            .collect();
-        // Only this policy ever re-saves an image to turn it.
-        if policy != crate::core::metadata::WritePolicy::EmbedOrRotatePixels || updates.is_empty() {
+            .values()
+            .any(|d| !d.rejected && (d.rating.is_some() || d.turns % 4 != 0))
+        {
             return;
         }
-        let Some(catalog) = self.catalog.clone() else {
+        let (Some(catalog), Some(moves)) = (self.catalog.clone(), self.plan.clone()) else {
             return;
         };
         let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        if self
-            .runtime
-            .io(IoWork::PlanDecisions {
-                catalog,
-                decisions: updates,
-                followers: None,
-                created: Vec::new(),
-                tidy: Vec::new(),
-                policy,
-                cancelled: cancelled.clone(),
-            })
-            .is_ok()
-        {
-            self.busy = true;
-            self.review_targets = true;
-            // Cancelling leaves the list as it is, without this detail.
-            self.plan_stop = Some(cancelled);
-            self.set_status("Checking how the rotations are saved…".into());
+        self.review_targets = true;
+        match self.runtime.io(IoWork::PlanWrites {
+            catalog,
+            moves,
+            decisions: self.review_listed.clone(),
+            policy: self.preferences.metadata_writes,
+            cancelled: cancelled.clone(),
+        }) {
+            Ok(()) => {
+                self.busy = true;
+                self.plan_stop = Some(cancelled);
+                self.set_status("Checking how your changes are saved…".into());
+            }
+            Err(e) => {
+                self.drop_unchecked_list();
+                self.error = Some(e);
+            }
         }
     }
 
@@ -451,9 +460,6 @@ impl PhotoSortApp {
         let moves = !plan.actions.is_empty();
         // A new Apply: nothing of an earlier one counts toward it.
         self.applied_before = 0;
-        // Apply's own plan is never taken for the list's write targets.
-        self.review_targets = false;
-        self.review_tidy = false;
         // Only the folders "Tidying up" names are removed after the marks.
         let tidy = self.plan_rows.emptied();
         self.review_outcome = Some(review_step::Outcome {
@@ -632,21 +638,31 @@ impl PhotoSortApp {
             return;
         }
         if let Some(blocked) = self.review_blocked {
-            let (title, body) = match blocked {
+            let (title, body, button) = match blocked {
                 Blocked::Ungrouped => (
                     "Organize's folders are not grouped yet",
                     "Renamed photos need Organize's grouping first, so nothing can be applied yet.",
+                    "Open Organize",
                 ),
                 Blocked::MetadataUnread => (
                     "Some photos' metadata could not be read",
                     "Organize's folders depend on it, so nothing can be applied yet.",
+                    "Open Organize",
+                ),
+                Blocked::Unchecked => (
+                    "Your changes were not fully checked",
+                    "Nothing was changed, and your changes are still here.",
+                    "List again",
                 ),
             };
-            let mut open = false;
+            let mut clicked = false;
             state_card(ui, icon::FOLDERS, title, body, |ui| {
-                open = ui.add(primary("Open Organize")).clicked()
+                clicked = ui.add(primary(button)).clicked()
             });
-            if open {
+            if clicked && blocked == Blocked::Unchecked {
+                self.error = None;
+                self.review_stale = true;
+            } else if clicked {
                 self.switch_step(Step::Organize);
             }
             return;

@@ -425,15 +425,15 @@ pub enum WriteTarget {
 }
 /// A RAW or TIFF file always uses its sidecar, see [`never_edited`].
 pub fn write_target(path: &Path, metadata: &Metadata, policy: WritePolicy) -> WriteTarget {
-    if policy.embeds()
-        && !never_edited(path)
-        && metadata.embedded_metadata_writable
-        && !sidecar(path).exists()
-    {
+    if may_embed(path, policy) && metadata.embedded_metadata_writable && !sidecar(path).exists() {
         WriteTarget::Embedded
     } else {
         WriteTarget::Sidecar
     }
+}
+/// False when `policy` or the kind of file rules out changing the file itself.
+pub(crate) fn may_embed(path: &Path, policy: WritePolicy) -> bool {
+    policy.embeds() && !never_edited(path)
 }
 /// Exiv2 can write many RAW files, but drops private maker data it doesn't know,
 /// such as Sony's white balance block. TIFF counts too: Canon's EOS-1D, Phase One

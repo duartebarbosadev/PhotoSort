@@ -1077,10 +1077,12 @@ fn the_review_step_lists_changes_from_every_step_and_undoes_one_or_a_whole_secti
     click_label(&mut app, &ctx, size, &format!("Keep {}", names[0]));
     assert!(!app.decision(ids[1]).rejected);
     assert_eq!(app.decision(ids[2]).rating, Some(4));
-    // The list is made again without it, from the moves already planned:
-    // nothing is sent to the file worker, and Apply applies what is left.
+    // The list is made again without it at once, from the moves already
+    // planned. Apply applies what is left once the file worker has said how
+    // the ratings are saved.
     let planned = |app: &PhotoSortApp| app.plan.as_ref().map_or(0, |plan| plan.actions.len());
-    assert!(!app.review_stale && !app.busy && planned(&app) > 0);
+    assert!(!app.review_stale && planned(&app) > 0);
+    listed(&mut app);
     frame(&mut app, &ctx, size, Vec::new());
     assert!(!app.review_stale && !app.busy && planned(&app) > 0);
     assert_eq!(
@@ -1252,6 +1254,196 @@ fn a_marked_jpeg_leaves_its_raw_and_their_xmp_until_the_raw_is_marked_too() {
     left.sort();
     assert_eq!(left, ["IMG_1.CR2", "IMG_1.CR2.xmp", "IMG_1.xmp"]);
     assert_eq!(walk_count(trash.path()), 2);
+    app.runtime.shutdown();
+}
+
+/// A RAW and a JPEG of one name can read the same XMP file, so a change to
+/// one changes the other. Its tile says so, and only when it is true.
+#[test]
+fn a_rating_or_turn_names_the_other_photo_it_also_changes() {
+    use super::super::compact_cull_tests::rendered;
+    let (dir, _trash, mut app) = raw_folder(&[
+        "IMG_1.CR2",
+        "IMG_1.JPG",
+        "IMG_2.CR2",
+        "IMG_2.JPG",
+        "IMG_3.CR2",
+        "IMG_3.JPG",
+        "IMG_3.MOV",
+        "IMG_4.CR2",
+        "IMG_4.CR2.xmp",
+        "IMG_4.JPG",
+        "IMG_5.CR2",
+        "IMG_5.JPG",
+        "IMG_5.xmp",
+        "IMG_6.CR2",
+        "IMG_6.JPG",
+        "IMG_7.CR2",
+        "IMG_7.JPG",
+        "IMG_7.JPG.xmp",
+        "SCAN.BMP",
+        "SCAN.JPG",
+    ]);
+    // Real JPEGs: they keep their stars inside themselves.
+    for media in app.media.iter().filter(|m| m.kind == MediaKind::Photo) {
+        image::RgbImage::new(8, 8).save(&media.path).unwrap();
+    }
+    let ids = |names: [&str; 2]| names.map(|name| media_id(&app, name));
+    let [first, moved] = ids(["IMG_1.CR2", "IMG_1.JPG"]);
+    let [raw, jpeg] = ids(["IMG_3.CR2", "IMG_3.JPG"]);
+    let [own_xmp, shared_xmp] = ids(["IMG_4.CR2", "IMG_5.JPG"]);
+    let [beside_trash, trashed] = ids(["IMG_6.CR2", "IMG_6.JPG"]);
+    let [embedded, makes_xmp] = ids(["IMG_2.JPG", "IMG_7.CR2"]);
+    for id in [
+        first,
+        embedded,
+        raw,
+        own_xmp,
+        shared_xmp,
+        beside_trash,
+        makes_xmp,
+    ] {
+        app.decisions.entry(id).or_default().rating = Some(4);
+    }
+    crate::core::rotation::set_turns(&mut app.decisions, jpeg, 1);
+    app.decisions.entry(trashed).or_default().rejected = true;
+    let also = |app: &PhotoSortApp, list: List, id: MediaId| {
+        let mut items = app.plan_rows.items(list).iter();
+        let item = items.find(|i| matches!(i, Item::Staged { id: listed, .. } if *listed == id));
+        let plan = app.plan.as_ref().unwrap();
+        app.thumb(plan, &app.plan_rows, *item.unwrap(), list)
+            .unwrap()
+            .also
+    };
+    app.list_review(Plan::default());
+    listed(&mut app);
+    for (list, id, expected) in [
+        (List::Rate, first, vec!["IMG_1.JPG"]),
+        (List::Rate, embedded, vec![]),
+        // A video shows the stars too, but doesn't turn.
+        (List::Rate, raw, vec!["IMG_3.JPG", "IMG_3.MOV"]),
+        (List::Rotate, jpeg, vec!["IMG_3.CR2"]),
+        (List::Rate, own_xmp, vec![]),
+        (List::Rate, shared_xmp, vec!["IMG_5.CR2"]),
+        (List::Rate, beside_trash, vec![]),
+        // The new IMG_7.xmp is read before IMG_7.JPG.xmp.
+        (List::Rate, makes_xmp, vec!["IMG_7.JPG"]),
+    ] {
+        assert_eq!(also(&app, list, id), expected, "{list:?} {id:?}");
+    }
+    let ctx = egui::Context::default();
+    theme_install(&ctx);
+    ctx.enable_accesskit();
+    let nodes = rendered(&mut app, &ctx, egui::vec2(1440.0, 900.0));
+    let spoken = "IMG_1.CR2: ★★★★, also changes IMG_1.JPG";
+    assert!(nodes.iter().any(|(l, _)| l == spoken), "{nodes:?}");
+    // Organize takes the JPEG to another folder first: they part.
+    let from = app.media[app.index[&moved]].path.clone();
+    let to = from.parent().unwrap().join("Apart").join("IMG_1.JPG");
+    app.list_review(Plan {
+        actions: vec![Action::Move {
+            files: vec![(Source::capture(from).unwrap(), to)],
+        }],
+        ..Default::default()
+    });
+    listed(&mut app);
+    assert!(also(&app, List::Rate, first).is_empty());
+    assert_eq!(also(&app, List::Rate, raw), ["IMG_3.JPG", "IMG_3.MOV"]);
+    // A turned scan is saved again only when no other file has its name,
+    // here once the JPEG beside it has moved away.
+    app.preferences.metadata_writes = crate::core::metadata::WritePolicy::EmbedOrRotatePixels;
+    let scan = media_id(&app, "SCAN.BMP");
+    crate::core::rotation::set_turns(&mut app.decisions, scan, 1);
+    let from = app.root.clone().unwrap().join("SCAN.JPG");
+    let to = app.root.clone().unwrap().join("Apart").join("SCAN.JPG");
+    let apart = Action::Move {
+        files: vec![(Source::capture(from).unwrap(), to)],
+    };
+    for (actions, resaved, beside) in [
+        (vec![], false, vec!["SCAN.JPG"]),
+        (vec![apart], true, vec![]),
+    ] {
+        app.list_review(Plan {
+            actions,
+            ..Default::default()
+        });
+        listed(&mut app);
+        assert_eq!(app.plan_rows.writes.resaved.contains(&scan), resaved);
+        assert_eq!(also(&app, List::Rotate, scan), beside);
+    }
+    // It joins a RAW that is already in another output folder.
+    let output = tempfile::tempdir().unwrap();
+    std::fs::write(output.path().join("IMG_2.CR2"), "raw").unwrap();
+    std::fs::write(output.path().join("IMG_2.xmp"), "").unwrap();
+    let from = app.media[app.index[&embedded]].path.clone();
+    app.list_review(Plan {
+        actions: vec![Action::Move {
+            files: vec![(
+                Source::capture(from).unwrap(),
+                output.path().join("IMG_2.JPG"),
+            )],
+        }],
+        ..Default::default()
+    });
+    listed(&mut app);
+    assert_eq!(also(&app, List::Rate, embedded), ["IMG_2.CR2"]);
+    app.runtime.shutdown();
+    drop(dir);
+}
+
+/// Until the list says which other photos change, it can't be applied. A
+/// check that is cancelled or fails takes the list away; an Undo starts a new
+/// one and the old answer is dropped.
+#[test]
+fn a_list_that_was_not_fully_checked_is_never_left_to_apply() {
+    let (_dir, _trash, mut app) = raw_folder(&["IMG_1.CR2", "IMG_1.JPG", "IMG_2.CR2"]);
+    let [first, second] = ["IMG_1.CR2", "IMG_2.CR2"].map(|name| media_id(&app, name));
+    for id in [first, second] {
+        app.decisions.entry(id).or_default().rating = Some(4);
+    }
+    for failed in [false, true] {
+        app.review_stale = false;
+        app.review_blocked = None;
+        app.list_review(Plan::default());
+        assert!(app.busy && app.review_targets);
+        if failed {
+            app.on_error("Grouping failed".into());
+        } else {
+            let stop = app.plan_stop.as_ref().unwrap();
+            stop.store(true, std::sync::atomic::Ordering::Release);
+        }
+        listed(&mut app);
+        app.error = None;
+        // It stays so until the user asks for the list again.
+        app.refresh_review();
+        assert_eq!(app.review_blocked, Some(review_step::Blocked::Unchecked));
+        assert!(app.plan.is_none() && !app.busy && !app.review_stale);
+    }
+    // "List again", cancelled while Organize's moves are still being planned:
+    // with no output folder set, every photo has one.
+    app.review_stale = true;
+    app.refresh_review();
+    assert!(app.review_blocked.is_none() && app.busy && app.review_preview);
+    let stop = app.plan_stop.as_ref().unwrap();
+    stop.store(true, std::sync::atomic::Ordering::Release);
+    listed(&mut app);
+    app.refresh_review();
+    assert_eq!(app.review_blocked, Some(review_step::Blocked::Unchecked));
+    assert!(app.plan.is_none() && !app.busy);
+    // "List again", with the photos staying where they are.
+    app.output = app.root.as_ref().unwrap().display().to_string();
+    app.review_stale = true;
+    app.refresh_review();
+    assert!(app.review_blocked.is_none() && app.plan.is_some());
+    let old = app.plan_stop.clone().unwrap();
+    let undo = app.plan_rows.ratings[1];
+    app.undo_review_item(List::Rate, undo);
+    assert!(app.busy && app.review_targets && app.decision(second).rating.is_none());
+    let stale = Some(Writes::default());
+    app.on_writes_planned(&old, stale);
+    assert!(app.busy, "the old answer is not taken for the new one");
+    listed(&mut app);
+    assert_eq!(app.plan_rows.also(List::Rate, first), ["IMG_1.JPG"]);
     app.runtime.shutdown();
 }
 

@@ -25,6 +25,21 @@ impl Event {
             Self::Planned(plan) => {
                 tracing::info!(epoch, actions = plan.actions.len(), "file plan prepared");
             }
+            Self::TidyPlanned { plan, .. } => {
+                tracing::info!(
+                    epoch,
+                    folders = plan.as_ref().map(|p| p.actions.len()),
+                    "empty folders checked"
+                );
+            }
+            Self::WritesPlanned { writes, .. } => {
+                tracing::info!(
+                    epoch,
+                    resaved = writes.as_ref().map(|w| w.resaved.len()),
+                    shared = writes.as_ref().map(|w| w.shared.len()),
+                    "metadata writes checked"
+                );
+            }
             Self::PlanningCancelled => tracing::info!(epoch, "file planning cancelled"),
             Self::Applied(report) if !report.errors.is_empty() => {
                 tracing::warn!(epoch, completed = report.completed.len(), remaining = report.remaining.actions.len(),
