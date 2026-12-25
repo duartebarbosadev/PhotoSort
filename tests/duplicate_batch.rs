@@ -88,6 +88,9 @@ fn exact_cohorts_are_disjoint_without_pixel_or_face_work() {
         ]
     );
     assert_eq!((source.images, source.faces), (0, 0));
+    // The odd one of five has no pair, and is still known as a copy.
+    let ids: Vec<_> = (1..=5).map(MediaId).collect();
+    assert_eq!(batch::copies(&inputs[..5]), [ids]);
 }
 #[test]
 fn keeper_uses_rounded_sharpness_then_metadata_then_size_and_stable_order() {

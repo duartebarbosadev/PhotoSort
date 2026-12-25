@@ -117,7 +117,7 @@ pub struct Review {
     /// stage with the shown ones, and nothing else acts on them.
     hidden: Vec<Cluster>,
     /// The other mode's groups, each photo kept or not: the guards that
-    /// read every group (`chosen`, `last_kept`) count them too.
+    /// read every group (`last_kept`) count them too.
     other: Vec<Vec<MediaId>>,
     /// Photos whose suggestion was staged once; see `Session::pick_suggested`.
     suggested: HashSet<MediaId>,

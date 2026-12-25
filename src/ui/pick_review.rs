@@ -520,7 +520,7 @@ impl PhotoSortApp {
     /// A group's Accept or Undo: one group, asked for by hand. Accept takes
     /// its suggestion in full, and Undo takes it back to where the step
     /// started it. Its photos count as undecided again.
-    fn undo_pick_group(&mut self, group: usize) {
+    pub(super) fn undo_pick_group(&mut self, group: usize) {
         if !self.pick_enabled() {
             return;
         }
@@ -533,8 +533,10 @@ impl PhotoSortApp {
             return;
         };
         let clear = !self.pick_undecided(group) && !self.preferences.pick_best_auto;
-        // A photo chosen by hand in the other mode stays as it was chosen.
-        let spared = self.chosen_elsewhere(&members);
+        // A photo chosen by hand in the other mode, or by its RAW + JPEG
+        // pair, stays as it was chosen.
+        let mut spared = self.chosen_elsewhere(&members);
+        spared.extend(members.iter().filter(|id| self.chosen_in_pair(**id)));
         if !clear {
             self.pick_review
                 .accept(&[group], &spared, &mut self.decisions);

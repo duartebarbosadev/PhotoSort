@@ -11,6 +11,9 @@ pub(super) const SUGGESTED: &str = "Suggested by PhotoSort.";
 /// On a photo PhotoSort suggests moving to Trash and left unmarked: every
 /// other photo of its Pick Best group is going there already.
 pub(super) const LAST_KEPT: &str = "Only photo kept from its group";
+/// The same, where its identical copies, or the other file of its RAW + JPEG
+/// pair, are going there already.
+const LAST_LEFT: &str = "Last one left of this photo";
 
 /// The long side, in pixels, a closed-eyes card's zoomed eyes are cut at.
 const EYE_EDGE: f32 = 480.0;
@@ -149,6 +152,13 @@ impl PhotoSortApp {
             self.update_browse_item(id);
         }
         self.delete_review.replace(entries);
+        // A copy that is no longer in the folder keeps nothing.
+        let mut copies = self.delete_copies.clone();
+        for set in &mut copies {
+            set.retain(|id| self.index.contains_key(id));
+        }
+        copies.retain(|set| set.len() > 1);
+        self.delete_review.set_copies(copies);
         if self.step == Step::EasyDelete {
             self.trash_last = None;
         }
@@ -348,13 +358,18 @@ impl PhotoSortApp {
             self.delete_review.accept(&[id], &mut self.decisions);
         }
         self.forget_pair_choices();
-        // The photo this card keeps may be kept by its pair's own choice:
-        // that choice stands.
+        // The photo this card keeps may be kept by its pair's own choice, or
+        // by hand in another step, where nothing else on the card was
+        // decided by hand: that choice stands.
         let keeper = self.delete_review.entry(id).and_then(|e| {
+            let elsewhere = |keeper: &MediaId| {
+                let mut others = e.candidates().into_iter().filter(|other| other != keeper);
+                self.by_hand.contains(keeper) && !others.any(|id| self.by_hand.contains(&id))
+            };
             e.companion
                 .filter(|_| !e.category.is_choice())
                 .filter(|keeper| Review::keeps(&self.decisions, *keeper))
-                .filter(|keeper| self.chosen_in_pair(*keeper))
+                .filter(|keeper| self.chosen_in_pair(*keeper) || elsewhere(keeper))
         });
         let mut photos = self.delete_candidates(&[id]);
         photos.retain(|photo| Some(*photo) != keeper);
@@ -446,7 +461,7 @@ impl PhotoSortApp {
         });
     }
     /// Whether a photo is as its pair's own choice left it.
-    fn chosen_in_pair(&self, photo: MediaId) -> bool {
+    pub(super) fn chosen_in_pair(&self, photo: MediaId) -> bool {
         self.pair_choices
             .iter()
             .any(|(id, (other, _))| *id == photo || *other == photo)
@@ -1416,15 +1431,17 @@ impl PhotoSortApp {
         let leaders = entry.candidates();
         let mut facts = self.delete_facts(entry, &leaders);
         // A suggestion held back says why, first, where it is not cut off.
-        for held in self
+        let group = self
             .delete_review
-            .held(subject, &self.grids.delete.last_kept)
-        {
+            .held(subject, &self.grids.delete.last_kept);
+        let last = self.delete_review.held_last(subject, &self.decisions);
+        let held = last.into_iter().map(|id| (id, LAST_LEFT));
+        for (held, why) in group.into_iter().map(|id| (id, LAST_KEPT)).chain(held) {
             if let Some(side) = leaders.iter().position(|id| *id == held) {
                 facts[side].insert(
                     0,
                     Fact {
-                        text: LAST_KEPT.into(),
+                        text: why.into(),
                         better: false,
                     },
                 );
@@ -1759,6 +1776,12 @@ mod tests {
         app.reject(jpeg);
         app.step = Step::EasyDelete;
         assert!(app.choice_ids(&[raw]).is_empty());
+        // Taking its identical copy, and Undo of that, do not change this.
+        for copy_goes in [true, false] {
+            app.undo_delete_of(MediaId(1));
+            assert_eq!(app.decision(MediaId(1)).rejected, copy_goes);
+            assert!(app.choice_ids(&[raw]).is_empty());
+        }
         // Its JPEG marked on the dark photo's card, which keeps the RAW.
         start(&mut app);
         app.delete_current = Some(jpeg);
@@ -1774,6 +1797,20 @@ mod tests {
             assert_eq!(app.decision(MediaId(1)).rejected, copy_goes);
             assert!(app.by_hand.contains(&jpeg) && app.pair_choices.contains_key(&raw));
         }
+        // So does Undo of the JPEG's group in Pick Best.
+        app.pick_modes.mode = super::super::pick_review::PickMode::Similar;
+        app.preferences.pick_best_auto = false;
+        app.pick_review = Default::default();
+        app.pick_review
+            .replace(vec![crate::core::pick_review::Cluster::new(
+                0,
+                vec![jpeg, MediaId(2)],
+                [(jpeg, 2.), (MediaId(2), 1.)].into(),
+            )]);
+        app.toggle_pick(MediaId(2));
+        assert!(app.decision(MediaId(2)).rejected);
+        app.undo_pick_group(0);
+        assert!(!app.decision(MediaId(2)).rejected && app.by_hand.contains(&jpeg));
         // The choice is still known when the folder is opened again.
         let saved = serde_json::to_vec(&app.session_snapshot()).unwrap();
         let saved: crate::core::session::Session = serde_json::from_slice(&saved).unwrap();
@@ -3220,6 +3257,7 @@ mod tests {
             Event::DuplicatePairs {
                 run: 41,
                 pairs: Vec::new(),
+                copies: Vec::new(),
                 blinks: Vec::new(),
             },
             Event::AnalysisDone {

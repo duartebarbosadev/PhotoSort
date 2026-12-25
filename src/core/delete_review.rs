@@ -161,6 +161,11 @@ pub struct Review {
     index: HashMap<MediaId, usize>,
     /// The RAWs beside each photo of a RAW + JPEG pair.
     raws: HashMap<MediaId, Vec<MediaId>>,
+    /// The photos beside each RAW of a RAW + JPEG pair.
+    photos: HashMap<MediaId, Vec<MediaId>>,
+    /// Every set of identical files, and the set each file is in.
+    copies: Vec<Vec<MediaId>>,
+    copies_of: HashMap<MediaId, usize>,
     /// Photos whose suggestion was staged once; see `Session::suggested`.
     suggested: HashSet<MediaId>,
     /// The stamp of the last change to the review itself.
@@ -186,13 +191,78 @@ impl Review {
             .map(|(i, e)| (e.subject, i))
             .collect();
         self.raws.clear();
+        self.photos.clear();
         for pair in entries.iter().filter(|e| e.category == Category::RawJpeg) {
             if let Some(photo) = pair.companion {
                 self.raws.entry(photo).or_default().push(pair.subject);
+                self.photos.entry(pair.subject).or_default().push(photo);
             }
         }
         self.entries = entries;
         self.revision = super::revision::next();
+    }
+    /// The sets of identical files of the folder, also those on no card.
+    pub fn set_copies(&mut self, copies: Vec<Vec<MediaId>>) {
+        self.copies_of = copies
+            .iter()
+            .enumerate()
+            .flat_map(|(set, ids)| ids.iter().map(move |id| (*id, set)))
+            .collect();
+        self.copies = copies;
+        self.revision = super::revision::next();
+    }
+    /// Whether a photo is the last one left of itself once those `gone` go:
+    /// all its identical copies go, or, with none, the file of its RAW +
+    /// JPEG pair was marked before. Two files of a pair that nobody marked
+    /// may still go together, both blurry say.
+    fn last_left(
+        &self,
+        id: MediaId,
+        decisions: &HashMap<MediaId, Decision>,
+        gone: impl Fn(MediaId) -> bool,
+    ) -> bool {
+        if let Some(set) = self.copies_of.get(&id) {
+            return self.copies[*set]
+                .iter()
+                .all(|copy| *copy == id || gone(*copy));
+        }
+        let beside = [&self.raws, &self.photos];
+        let beside = beside.iter().filter_map(|of| of.get(&id)).flatten();
+        beside.clone().any(|other| !kept(decisions, *other)) && beside.copied().all(gone)
+    }
+    /// The photos of a card whose Trash suggestion is held back because each
+    /// is the last one left of itself.
+    pub fn held_last(&self, id: MediaId, decisions: &HashMap<MediaId, Decision>) -> Vec<MediaId> {
+        let gone = |other| !kept(decisions, other);
+        self.entry(id).map_or_else(Vec::new, |e| {
+            self.suggestion(e, decisions)
+                .into_iter()
+                .filter(|(id, keep)| !keep && kept(decisions, *id))
+                .filter(|(id, _)| self.last_left(*id, decisions, gone))
+                .map(|(id, _)| id)
+                .collect()
+        })
+    }
+    /// Takes the Trash marks out of `marks` that would leave nothing of a
+    /// photo.
+    fn spare(&self, decisions: &HashMap<MediaId, Decision>, marks: &mut Vec<(MediaId, bool)>) {
+        let back: HashSet<MediaId> = marks
+            .iter()
+            .filter_map(|(id, trash)| (!trash).then_some(*id))
+            .collect();
+        let mut going = HashSet::new();
+        marks.retain(|(id, trash)| {
+            let gone = |other: MediaId| {
+                going.contains(&other) || (!kept(decisions, other) && !back.contains(&other))
+            };
+            if *trash && self.last_left(*id, decisions, gone) {
+                return false;
+            }
+            if *trash {
+                going.insert(*id);
+            }
+            true
+        });
     }
     pub fn suggested(&self) -> &HashSet<MediaId> {
         &self.suggested
@@ -216,7 +286,8 @@ impl Review {
     /// As `stage_new_suggestions`, beside Pick Best's groups: a photo that
     /// is the last one still kept of its group is not marked, so a whole
     /// group never goes to Trash on its own. Its card stays as it is. So
-    /// does a photo chosen by hand.
+    /// does a photo chosen by hand, and the last of a photo's identical
+    /// copies or of its RAW + JPEG pair.
     pub fn stage_new_suggestions_sparing(
         &mut self,
         groups: &PickReview,
@@ -242,6 +313,7 @@ impl Review {
             }
         }
         groups.spare(decisions, &mut marks);
+        self.spare(decisions, &mut marks);
         update_trash(decisions, marks.iter().copied());
         self.revision = super::revision::next();
         marks.into_iter().map(|(id, _)| id).collect()
@@ -339,7 +411,8 @@ impl Review {
     /// suggestion; a card with a choice made by hand stays as it is. No card
     /// of several photos and no Pick Best group is left with no photo kept:
     /// a photo that would be the last one to go to Trash is left as it is.
-    /// Returns the photos changed, and the cards.
+    /// So is the last of a photo's identical copies or of its RAW + JPEG
+    /// pair. Returns the photos changed, and the cards.
     pub fn accept_sparing(
         &self,
         ids: &[MediaId],
@@ -354,6 +427,7 @@ impl Review {
             .collect();
         let mut marks: Vec<(MediaId, bool)> = cards.iter().flatten().copied().collect();
         groups.spare(decisions, &mut marks);
+        self.spare(decisions, &mut marks);
         update_trash(decisions, marks.iter().copied());
         // A card counts when a mark of it is left after sparing.
         let left: HashSet<(MediaId, bool)> = marks.iter().copied().collect();
@@ -402,6 +476,7 @@ impl Review {
         if entry.companion.is_some() && entry.candidates().iter().all(goes) {
             marks.retain(|(_, trash)| !trash);
         }
+        self.spare(decisions, &mut marks);
         marks
     }
     /// The photos of a card whose Trash suggestion is held back: each is

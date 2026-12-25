@@ -149,6 +149,24 @@ fn pair(a: &Input, b: &Input, assessment: Assessment) -> Pair {
         assessment,
     }
 }
+/// The files that are byte for byte the same, as positions in `inputs`.
+fn identical(inputs: &[Input]) -> Vec<Vec<usize>> {
+    let mut exact = BTreeMap::<&str, Vec<usize>>::new();
+    for (i, input) in inputs.iter().enumerate() {
+        if input.media.fingerprint.bytes > 0 && !input.hash.is_empty() {
+            exact.entry(&input.hash).or_default().push(i);
+        }
+    }
+    exact.into_values().filter(|same| same.len() > 1).collect()
+}
+/// Every set of identical files, also the copy that has no pair of its own:
+/// the third of three.
+pub fn copies(inputs: &[Input]) -> Vec<Vec<MediaId>> {
+    identical(inputs)
+        .into_iter()
+        .map(|same| same.into_iter().map(|i| inputs[i].media.id).collect())
+        .collect()
+}
 /// Exact cohorts are paired in linear space before any image requests. Remaining
 /// near candidates use the shared general similarity groups and a .97 cosine
 /// gate. Never use Cull's same-subject groups as deletion evidence.
@@ -180,18 +198,9 @@ fn review_holding(
     held: usize,
 ) -> Result<Option<Vec<Pair>>> {
     let mut comparator = Comparator::default();
-    let mut exact = BTreeMap::<&str, Vec<usize>>::new();
-    for (i, input) in inputs.iter().enumerate() {
-        if cancelled() {
-            return Ok(None);
-        }
-        if input.media.fingerprint.bytes > 0 && !input.hash.is_empty() {
-            exact.entry(&input.hash).or_default().push(i);
-        }
-    }
     let mut assigned = HashSet::new();
     let mut result = Vec::new();
-    for cohort in exact.values() {
+    for cohort in identical(inputs) {
         for pair_indexes in cohort.as_chunks::<2>().0 {
             if cancelled() {
                 return Ok(None);

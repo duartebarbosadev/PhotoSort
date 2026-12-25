@@ -356,6 +356,47 @@ fn a_raw_and_its_jpeg_are_a_choice_that_only_the_user_makes() {
     let mut d = HashMap::new();
     r.accept_sparing(&ids, &Default::default(), &mut d, &Default::default());
     assert_eq!(marked(&d), [2, 3, 5, 7, 9, 10]);
+    // Something of a blurry photo always stays: the last of three identical
+    // JPEGs, and a JPEG whose RAW was marked before. A blurry photo with
+    // nothing else of it marked goes.
+    let media = [
+        file(1, "IMG_1.ARW"),
+        file(2, "IMG_1.JPG"),
+        file(3, "copy/IMG_1.ARW"),
+        file(4, "copy/IMG_1.JPG"),
+        file(5, "small/IMG_1.JPG"),
+        file(6, "IMG_2.ARW"),
+        file(7, "IMG_2.JPG"),
+        file(8, "IMG_3.ARW"),
+        file(9, "IMG_3.JPG"),
+    ];
+    let mut a: HashMap<_, _> = media.iter().map(|m| (m.id, Analysis::default())).collect();
+    for n in [2, 4, 5, 7, 9] {
+        a.insert(id(n), blurry.clone());
+    }
+    let pairs = [pair(id(1), id(3)), pair(id(2), id(4))];
+    r = Review::default();
+    r.replace(delete_review::from_analysis(
+        &media,
+        &a,
+        &HashMap::new(),
+        &pairs,
+        &[],
+    ));
+    r.set_copies(vec![vec![id(1), id(3)], vec![id(2), id(4), id(5)]]);
+    let ids: Vec<_> = r.entries().iter().map(|e| e.subject).collect();
+    let mut d = HashMap::new();
+    r.choose_formats(&[id(1), id(3)], FormatChoice::Subject, &mut d);
+    r.choose_formats(&[id(6)], FormatChoice::Companion, &mut d);
+    assert_eq!(marked(&d), [2, 4, 6]);
+    let mut on_its_own = d.clone();
+    let hand = [1, 2, 3, 4, 6].map(id).into();
+    r.accept_sparing(&ids, &Default::default(), &mut d, &hand);
+    assert_eq!(marked(&d), [2, 4, 6, 9]);
+    assert_eq!(r.held_last(id(5), &d), [id(5)]);
+    assert!(!r.pending(id(5), &d, &Default::default(), &hand));
+    r.stage_new_suggestions_sparing(&Default::default(), &hand, &mut on_its_own);
+    assert_eq!(marked(&on_its_own), [2, 4, 6, 9]);
 }
 #[test]
 fn capture_sorting_changes_order_without_changing_pair_ownership() {

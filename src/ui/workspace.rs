@@ -258,6 +258,8 @@ pub struct PhotoSortApp {
     duplicates: HashMap<MediaId, MediaId>,
     near_duplicates: HashMap<MediaId, MediaId>,
     delete_pairs: Vec<crate::core::near_duplicates::batch::Pair>,
+    /// Every set of identical files.
+    delete_copies: Vec<Vec<MediaId>>,
     /// Photos with closed eyes and the other shots of their moment.
     delete_blinks: Vec<crate::core::eyes::Blink>,
     rotations: HashMap<MediaId, crate::core::models::RotationSuggestion>,
@@ -651,6 +653,7 @@ impl PhotoSortApp {
             duplicates: HashMap::new(),
             near_duplicates: HashMap::new(),
             delete_pairs: Vec::new(),
+            delete_copies: Vec::new(),
             delete_blinks: Vec::new(),
             rotations: HashMap::new(),
             rotation_review: Default::default(),
@@ -979,6 +982,7 @@ impl PhotoSortApp {
         self.duplicates.clear();
         self.near_duplicates.clear();
         self.delete_pairs.clear();
+        self.delete_copies.clear();
         self.delete_blinks.clear();
         self.rotations.clear();
         self.delete_review = Default::default();

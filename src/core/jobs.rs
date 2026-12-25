@@ -132,6 +132,8 @@ pub enum Event {
     DuplicatePairs {
         run: u64,
         pairs: Vec<super::near_duplicates::batch::Pair>,
+        /// Every set of identical files.
+        copies: Vec<Vec<MediaId>>,
         /// Photos with closed eyes and the other shots of their moment.
         blinks: Vec<super::eyes::Blink>,
     },
