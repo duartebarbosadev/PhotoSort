@@ -118,6 +118,10 @@ impl PhotoSortApp {
             Event::AnalysisDone { run, .. } => self.on_analysis_done(run),
             Event::PlanningCancelled => self.on_planning_cancelled(),
             Event::Planned(plan) => self.on_planned(plan),
+            Event::TidyPlanned { question, plan } => self.on_tidy_planned(&question, plan),
+            Event::WritesPlanned { question, writes } => {
+                self.on_writes_planned(&question, writes);
+            }
             Event::OperationsRestored(restored) => self.restore_operations(restored),
             Event::ApplyFailed(error) => self.on_apply_failed(error),
             Event::OperationsAmended(result) => self.on_operations_amended(result),
@@ -550,6 +554,7 @@ impl PhotoSortApp {
             self.on_error(crate::core::jobs::WORKER_STOPPED.into());
             return;
         }
+        self.drop_unchecked_list();
         // The choices an Apply from the Review step was planning are not
         // coming back.
         self.abandon_review_apply();
@@ -856,6 +861,12 @@ impl PhotoSortApp {
     }
 
     fn on_planning_cancelled(&mut self) {
+        self.drop_unchecked_list();
+        // Organize's moves for the list were still being planned: Review
+        // waits for "List again" instead of planning them again at once.
+        if self.step == Step::Review && self.review_preview {
+            self.review_blocked = Some(review_step::Blocked::Unchecked);
+        }
         self.abandon_review_apply();
         self.review_preview = false;
         self.plan_stop = None;
@@ -872,40 +883,86 @@ impl PhotoSortApp {
         }
     }
 
-    fn on_planned(&mut self, mut plan: Plan) {
-        if let Some(stop) = self.plan_stop.take() {
-            if stop.load(std::sync::atomic::Ordering::Acquire) {
-                self.busy = false;
-                self.review_preview = false;
-                self.abandon_review_apply();
-                self.organize_departure = None;
-                self.clear_status();
-                self.close_after_cancelled_plan();
-                return;
-            }
+    /// Ends the wait for the file worker's answer. True when it was cancelled
+    /// after the answer had been sent, which is then dropped.
+    fn planning_stopped(&mut self) -> bool {
+        let Some(stop) = self.plan_stop.take() else {
+            return false;
+        };
+        let stopped = stop.load(std::sync::atomic::Ordering::Acquire);
+        if stopped {
+            self.on_planning_cancelled();
+        } else {
             self.clear_status();
+        }
+        stopped
+    }
+
+    /// Whether an answer about the Review list is still waited for: not when
+    /// that list was made again since, or dropped.
+    fn waits_for(&self, question: &Arc<std::sync::atomic::AtomicBool>) -> bool {
+        self.plan_stop
+            .as_ref()
+            .is_some_and(|asked| Arc::ptr_eq(asked, question))
+    }
+
+    /// The folders the Review step's Trash marks leave empty, for its
+    /// "Tidying up" line; then how its other changes would be written.
+    fn on_tidy_planned(
+        &mut self,
+        question: &Arc<std::sync::atomic::AtomicBool>,
+        plan: Option<Plan>,
+    ) {
+        if !self.waits_for(question) {
+            return;
+        }
+        let Some(plan) = plan else {
+            self.on_planning_cancelled();
+            return;
+        };
+        if self.planning_stopped() {
+            return;
+        }
+        self.busy = false;
+        // An answer for a list that was left is dropped: Review lists again
+        // when it is opened.
+        if std::mem::take(&mut self.review_tidy) && self.step == Step::Review {
+            self.plan_rows.set_emptied(&plan);
+            self.ask_review_targets();
+        }
+    }
+
+    /// How the Review step's ratings and rotations would be written.
+    pub(super) fn on_writes_planned(
+        &mut self,
+        question: &Arc<std::sync::atomic::AtomicBool>,
+        writes: Option<crate::core::operations::Writes>,
+    ) {
+        if !self.waits_for(question) {
+            return;
+        }
+        let Some(writes) = writes else {
+            self.on_planning_cancelled();
+            return;
+        };
+        if self.planning_stopped() {
+            return;
+        }
+        self.busy = false;
+        if std::mem::take(&mut self.review_targets) {
+            self.plan_rows.set_targets(writes);
+        }
+    }
+
+    fn on_planned(&mut self, mut plan: Plan) {
+        if self.planning_stopped() {
+            return;
         }
 
         if self.rotation_plan {
             plan.description = "Apply confirmed rotation corrections".into();
         }
         self.busy = false;
-        // The folders the Review step's Trash marks leave empty, for its
-        // "Tidying up" line; then how its rotations would be written.
-        if std::mem::take(&mut self.review_tidy) {
-            // An answer for a list that was left is dropped: Review lists
-            // again when it is opened.
-            if self.step == Step::Review {
-                self.plan_rows.set_emptied(&plan);
-                self.ask_review_targets();
-            }
-            return;
-        }
-        // How the Review step's ratings and rotations would be written.
-        if std::mem::take(&mut self.review_targets) {
-            self.plan_rows.set_targets(&plan);
-            return;
-        }
         // The staged choices of an applied review: apply them, unreviewed again.
         if std::mem::take(&mut self.apply_planned) {
             if plan.actions.is_empty() {
@@ -1184,8 +1241,9 @@ impl PhotoSortApp {
         ControlFlow::Continue(())
     }
 
-    fn on_error(&mut self, e: String) {
+    pub(super) fn on_error(&mut self, e: String) {
         self.applied_before = 0;
+        self.drop_unchecked_list();
         self.plan_stop = None;
         self.close_after_planning = false;
         self.abandon_review_apply();

@@ -187,6 +187,34 @@ impl Files<'_> {
                 policy,
                 &cancelled,
             ),
+            IoWork::PlanWrites {
+                catalog,
+                moves,
+                decisions,
+                policy,
+                cancelled,
+            } => {
+                let stopped = || self.stopped(&cancelled);
+                let result = operations::review_writes(
+                    &catalog,
+                    &decisions,
+                    &moves,
+                    policy,
+                    |media| crate::core::metadata::read_cancellable(&media.path, &stopped),
+                    stopped,
+                )
+                .map_err(|error| error.context("Could not plan file edits"));
+                let writes = if cancelled.load(Ordering::Acquire) {
+                    None
+                } else {
+                    Some(result?)
+                };
+                self.send(Event::WritesPlanned {
+                    question: cancelled,
+                    writes,
+                });
+                Ok(())
+            }
             IoWork::PlanTidy {
                 catalog,
                 moves,
@@ -198,7 +226,16 @@ impl Files<'_> {
                         self.stopped(&cancelled)
                     })
                     .map_err(|error| error.context("Could not check which folders are left empty"));
-                self.send_plan(result, &cancelled)
+                let plan = if cancelled.load(Ordering::Acquire) {
+                    None
+                } else {
+                    Some(result?)
+                };
+                self.send(Event::TidyPlanned {
+                    question: cancelled,
+                    plan,
+                });
+                Ok(())
             }
             IoWork::Apply(plan) => self.apply(&plan),
             IoWork::SavePreferences { path, preferences } => {

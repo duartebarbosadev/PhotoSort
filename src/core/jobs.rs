@@ -164,6 +164,17 @@ pub enum Event {
         suggestion: super::models::RotationSuggestion,
     },
     Planned(Plan),
+    /// The answer to [`IoWork::PlanTidy`], sent as `WritesPlanned` is.
+    TidyPlanned {
+        question: Arc<AtomicBool>,
+        plan: Option<Plan>,
+    },
+    /// The answer to [`IoWork::PlanWrites`], with the flag that question was
+    /// asked with, which tells it from an older one. `None` when cancelled.
+    WritesPlanned {
+        question: Arc<AtomicBool>,
+        writes: Option<operations::Writes>,
+    },
     PlanningCancelled,
     Applied(Report),
     OperationsRestored(operations::recovery::Restored),
@@ -235,6 +246,16 @@ pub enum IoWork {
         /// Folders the review listed as left empty by the Trash marks, each
         /// with the leftovers listed for it: removed after them.
         tidy: Vec<(PathBuf, Vec<String>)>,
+        policy: super::metadata::WritePolicy,
+        cancelled: Arc<AtomicBool>,
+    },
+    /// The review's question before anything is applied: how the listed
+    /// ratings and rotations would be written once `moves` are done, and
+    /// which other photos they change too.
+    PlanWrites {
+        catalog: Arc<Catalog>,
+        moves: Plan,
+        decisions: HashMap<MediaId, Decision>,
         policy: super::metadata::WritePolicy,
         cancelled: Arc<AtomicBool>,
     },

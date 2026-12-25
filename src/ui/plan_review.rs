@@ -2,7 +2,7 @@
 use super::library::shimmer;
 use super::*;
 use crate::core::metadata::WriteTarget;
-use crate::core::operations::Action;
+use crate::core::operations::{Action, Writes};
 use crate::core::text::{SYSTEM_TRASH, TRASH};
 use egui::text::{LayoutJob, TextFormat};
 use egui_phosphor::regular as icon;
@@ -26,9 +26,9 @@ pub(super) struct Rows {
     rotations: Vec<Item>,
     ratings: Vec<Item>,
     renamed_folders: Vec<usize>,
-    /// How each staged rating or rotation would be written, from a plan of
-    /// them made only to say so on the Review step.
-    targets: HashMap<MediaId, WriteTarget>,
+    /// How the staged ratings and rotations would be written, asked only to
+    /// say so on the Review step.
+    writes: Writes,
     /// The files that go to the Trash with each staged Trash mark, named
     /// under its tile.
     followers: HashMap<MediaId, Vec<PathBuf>>,
@@ -155,7 +155,8 @@ const SOURCE_HEAD: f32 = 26.0;
 const TILE: egui::Vec2 = egui::vec2(104.0, 78.0);
 const CAPTION: f32 = 20.0;
 const THUMB_ROW: f32 = TILE.y + CAPTION + S2;
-/// Under a Trash tile: up to two lines naming the files that go with it.
+/// Up to two lines under a tile: the files that go to the Trash with it, or
+/// the other photos its rating or rotation changes.
 const NAMED: f32 = 28.0;
 /// The gap a "before → after" arrow sits in between a pair's two tiles.
 const ARROW: f32 = 28.0;
@@ -376,11 +377,18 @@ impl Rows {
         videos: &HashSet<MediaId>,
     ) {
         self.generation = match self.keep_scroll.filter(|_| plan.is_some()) {
+            // What the tiles say about their XMP files stays until the file
+            // worker's new answer, so the rows don't jump on an Undo.
             Some(kept) => {
                 self.keep_scroll = None;
                 kept
             }
-            None => self.generation.wrapping_add(1),
+            None => {
+                if self.keep_scroll.is_none() {
+                    self.writes = Writes::default();
+                }
+                self.generation.wrapping_add(1)
+            }
         };
         self.ends.clear();
         self.movable.clear();
@@ -389,7 +397,6 @@ impl Rows {
         self.rotations.clear();
         self.ratings.clear();
         self.renamed_folders.clear();
-        self.targets.clear();
         self.followers = followers.clone();
         self.follower_ids = ids_of(followers);
         self.trash_named = followers.values().any(|f| !f.is_empty());
@@ -699,19 +706,36 @@ impl Rows {
             trashed_folders: summary.trashed_folders,
         }
     }
-    /// Remembers how `plan`, the staged ratings and rotations planned, would
-    /// write each of them.
-    pub(super) fn set_targets(&mut self, plan: &Plan) {
-        self.targets = plan
-            .actions
-            .iter()
-            .filter_map(|action| match action {
-                Action::Metadata { source, target, .. } => {
-                    Some((MediaId::for_path(&source.path), *target))
-                }
-                _ => None,
-            })
-            .collect();
+    /// Takes the file worker's answer: how the staged ratings and rotations
+    /// would be written.
+    pub(super) fn set_targets(&mut self, writes: Writes) {
+        self.writes = writes;
+        // Rows that name another photo are taller: laid out again, scroll kept.
+        self.layout.clear();
+    }
+    /// Some tile of `list` names other files under its photo.
+    fn names_others(&self, list: List) -> bool {
+        match list {
+            List::Trash => self.trash_named,
+            List::Rotate | List::Rate => self.items(list).iter().any(
+                |item| matches!(item, Item::Staged { id, .. } if !self.also(list, *id).is_empty()),
+            ),
+            List::Folder(..) => false,
+        }
+    }
+    /// The other files that the change `list` names for photo `id` changes
+    /// too. A video shows the stars in its XMP file, but never turns by it.
+    fn also(&self, list: List, id: MediaId) -> Vec<String> {
+        let others = match list {
+            List::Rotate | List::Rate => self.writes.shared.get(&id),
+            List::Trash | List::Folder(..) => None,
+        };
+        others
+            .into_iter()
+            .flatten()
+            .filter(|p| list == List::Rate || MediaKind::from_path(p) != Some(MediaKind::Video))
+            .map(|p| file_name(p))
+            .collect()
     }
     /// The button that applies everything listed.
     pub(super) fn apply_label(&self) -> String {
@@ -769,7 +793,6 @@ impl Rows {
     fn lay_out(&mut self, width: f32) -> f32 {
         if self.width != width || self.layout.is_empty() {
             self.width = width;
-            let named = if self.trash_named { NAMED } else { 0.0 };
             let mut layout = Vec::new();
             let mut top = 0.0;
             let mut place = |block, height, card_top, card_bottom| {
@@ -790,7 +813,7 @@ impl Rows {
                 let fit = (width - 2.0 * S3 + S2) / (self.slot(list) + S2);
                 let columns = (fit.floor() as usize).max(1);
                 let rows = len.div_ceil(columns);
-                let named = if list == List::Trash { named } else { 0.0 };
+                let named = if self.names_others(list) { NAMED } else { 0.0 };
                 for row in 0..rows {
                     let height = THUMB_ROW + named + if first && row == 0 { CARD_GAP } else { 0.0 };
                     let start = row * columns;
@@ -1000,6 +1023,9 @@ struct Thumb {
     extras: String,
     /// On a Trash tile: the files that go to the Trash with it, by name.
     with: Vec<String>,
+    /// On a Rating or Rotating tile: the other files it changes too, by
+    /// name, because they read the same XMP file.
+    also: Vec<String>,
     /// Quarter turns shown beside the photo as it is now, "before → after".
     turns: u8,
     /// On a photo listed for the Trash that moves first: where to, or its
@@ -1178,6 +1204,7 @@ impl PhotoSortApp {
             name,
             extras: String::new(),
             with: Vec::new(),
+            also: Vec::new(),
             turns: 0,
             first: String::new(),
             first_said: String::new(),
@@ -1189,8 +1216,9 @@ impl PhotoSortApp {
                 if let Some(from) = media.path.parent() {
                     thumb.hover = format!("{}\nin {}", thumb.name, folder_text(from, root));
                 }
+                thumb.also = rows.also(list, id);
                 if list == List::Rotate {
-                    let pixels = rows.targets.get(&id) == Some(&WriteTarget::Pixels);
+                    let pixels = rows.writes.resaved.contains(&id);
                     thumb.caption = update_text(None, turned(turns), pixels);
                     thumb.turns = turns;
                     thumb.hover = format!("{}: {}", thumb.name, thumb.caption);
@@ -1347,6 +1375,7 @@ impl PhotoSortApp {
             hover,
             extras,
             with: Vec::new(),
+            also: Vec::new(),
             turns: 0,
             first: String::new(),
             first_said: String::new(),
@@ -1767,13 +1796,17 @@ impl PhotoSortApp {
             galley,
             colors().muted,
         );
-        // Every file that goes to the Trash with it, by name; what two
-        // lines cannot hold is in the hover.
-        let with = (!thumb.with.is_empty()).then(|| format!("+ {}", thumb.with.join(", ")));
+        // Every file that goes to the Trash with it, or every other photo it
+        // changes, by name; what two lines cannot hold is in the hover.
+        let others = if !thumb.also.is_empty() {
+            Some(format!("also changes {}", and_list(&thumb.also)))
+        } else {
+            (!thumb.with.is_empty()).then(|| format!("+ {}", thumb.with.join(", ")))
+        };
         let mut height = TILE.y + CAPTION;
-        if let Some(with) = &with {
+        if let Some(others) = &others {
             let mut job = LayoutJob::single_section(
-                with.clone(),
+                others.clone(),
                 TextFormat {
                     font_id: egui::TextStyle::Small.resolve(ui.style()),
                     color: colors().muted,
@@ -1804,9 +1837,13 @@ impl PhotoSortApp {
             spoken = format!("{spoken}. {}", thumb.first_said);
         }
         let mut hover = thumb.hover.clone();
-        if let Some(with) = &with {
-            spoken = format!("{spoken}, with {}", and_list(&thumb.with));
-            hover = format!("{hover}\n{with}");
+        if let Some(others) = &others {
+            spoken = if thumb.also.is_empty() {
+                format!("{spoken}, with {}", and_list(&thumb.with))
+            } else {
+                format!("{spoken}, {others}")
+            };
+            hover = format!("{hover}\n{others}");
         }
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &spoken));
         response.on_hover_text(hover);
@@ -2173,7 +2210,12 @@ impl PhotoSortApp {
     /// Takes back the changes of photos listed on the Review step, all at
     /// once: the list is made again a single time, however many there are.
     fn undo_review_items(&mut self, undo: &[(List, Item)]) {
-        if self.busy || self.scanning {
+        // A check being cancelled, by closing the window say, ends first.
+        let ending = self
+            .plan_stop
+            .as_ref()
+            .is_some_and(|stop| stop.load(std::sync::atomic::Ordering::Acquire));
+        if self.scanning || ending || (self.busy && !self.review_targets) {
             return;
         }
         // Already out of date: it is listed again from scratch anyway.
@@ -2206,6 +2248,15 @@ impl PhotoSortApp {
         }
         if trash.is_empty() && rotate.is_empty() && rate.is_empty() && moves.is_empty() {
             return;
+        }
+        // The list is made and checked again: the check still running stops,
+        // and its answer is dropped.
+        if std::mem::take(&mut self.review_targets) {
+            self.busy = false;
+            if let Some(stop) = self.plan_stop.take() {
+                stop.store(true, std::sync::atomic::Ordering::Release);
+            }
+            self.clear_status();
         }
         // The list is made again without these photos, where it was scrolled to.
         self.plan_rows.hold_scroll();

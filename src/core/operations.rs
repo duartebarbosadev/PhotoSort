@@ -802,14 +802,14 @@ pub fn decisions_plan_with_followers(
             sidecar,
             target,
             orientation,
-            meta.embedded_metadata_writable,
+            turns_pixels(&media.path, policy, &meta, d.rating, orientation),
         ));
     }
     let mut stems: HashMap<PathBuf, usize> = HashMap::new();
     for media in &catalog.media {
         *stems.entry(media.path.with_extension("")).or_default() += 1;
     }
-    for (media, d, sidecar, mut target, orientation, embeddable) in prepared {
+    for (media, d, sidecar, mut target, orientation, pixels) in prepared {
         anyhow::ensure!(!cancelled(), "File planning cancelled");
         // A planned shared sidecar must never silently override a companion's
         // separately embedded edit. Resolve the whole edited stem consistently.
@@ -844,14 +844,10 @@ pub fn decisions_plan_with_followers(
         // Only a rotation-only edit on a file that cannot hold orientation and has
         // no sidecar (its own or a companion's) may rotate pixels, so a leftover
         // sidecar orientation can never rotate the image twice.
-        if policy == metadata::WritePolicy::EmbedOrRotatePixels
+        if pixels
             && target == metadata::WriteTarget::Sidecar
-            && !embeddable
-            && d.rating.is_none()
-            && orientation.is_some_and(|o| o != 1)
             && sidecar_before.is_none()
             && stems.get(&media.path.with_extension("")) == Some(&1)
-            && super::reencode::supported(&media.path)
         {
             target = metadata::WriteTarget::Pixels;
         }
@@ -874,6 +870,185 @@ pub fn decisions_plan_with_followers(
         description: "Apply reviewed ratings, rotations and Trash marks".into(),
         ..Default::default()
     })
+}
+
+/// What the review says about ratings and rotations before they are applied.
+#[derive(Debug, Default)]
+pub struct Writes {
+    /// The photos whose image is saved again to turn it.
+    pub resaved: HashSet<MediaId>,
+    /// The photos whose change goes to an XMP file that other photos or
+    /// videos read too, each with those others, named as they are now.
+    pub shared: HashMap<MediaId, Vec<PathBuf>>,
+}
+
+/// How the ratings and rotations of `decisions` would be written once `moves`
+/// are done, for the review to say. Nothing in it is applied. Every path is
+/// taken as it is after `moves`, which can part a RAW from its JPEG or bring
+/// two photos of one name together. A photo going to the Trash is not named.
+pub fn review_writes(
+    catalog: &Catalog,
+    decisions: &HashMap<MediaId, Decision>,
+    moves: &Plan,
+    policy: metadata::WritePolicy,
+    mut load: impl FnMut(&Media) -> Result<Metadata>,
+    cancelled: impl Fn() -> bool,
+) -> Result<Writes> {
+    let mut folders = Vec::new();
+    let mut moved = HashMap::<&Path, &Path>::new();
+    for action in &moves.actions {
+        match action {
+            Action::RenameDirectory(rename) => folders.push(rename),
+            Action::Move { files } | Action::FinishMove { files } => {
+                moved.extend(files.iter().map(|(s, to)| (s.path.as_path(), to.as_path())));
+            }
+            Action::RenameFile { source, to } => {
+                moved.insert(&source.path, to);
+            }
+            _ => {}
+        }
+    }
+    let after = |path: &Path| {
+        let mut path = path.to_path_buf();
+        for rename in &folders {
+            if let Ok(inside) = path.strip_prefix(&rename.from) {
+                path = rename.to.join(inside);
+            }
+        }
+        moved
+            .get(path.as_path())
+            .map_or(path, |to| to.to_path_buf())
+    };
+    // Photos can move beside files of a folder that is not the open one.
+    let outside: BTreeSet<&Path> = moved
+        .values()
+        .filter_map(|to| to.parent())
+        .filter(|folder| !folder.starts_with(&catalog.root))
+        .collect();
+    let mut there = Vec::new();
+    for folder in outside {
+        anyhow::ensure!(!cancelled(), "File planning cancelled");
+        // One the moves still have to make holds nothing.
+        let Ok(entries) = fs::read_dir(folder) else {
+            continue;
+        };
+        there.extend(
+            entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| !is_apple_double(path)),
+        );
+    }
+    // One name where the volume ignores letter case is one XMP file.
+    let key = |path: &Path| match path.to_str() {
+        Some(text) => PathBuf::from(catalog.name_key(text).into_owned()),
+        None => path.to_path_buf(),
+    };
+    // What each XMP file is named after: "IMG" for "IMG.xmp", "IMG.CR2" for
+    // "IMG.CR2.xmp".
+    let named: HashSet<PathBuf> = catalog
+        .inventory
+        .iter()
+        .filter(|path| super::catalog::is_xmp(path))
+        .map(|path| key(&after(path).with_extension("")))
+        .chain(
+            there
+                .iter()
+                .filter(|path| super::catalog::is_xmp(path))
+                .map(|path| key(&path.with_extension(""))),
+        )
+        .collect();
+    // The photos and videos that use "IMG.xmp", by "IMG", with the change
+    // staged for each: as `metadata::sidecar` picks it, one with only an XMP
+    // of its full name uses that instead, until an "IMG.xmp" is made.
+    type Beside<'a> = Vec<(&'a Path, Option<(&'a Media, &'a Decision)>)>;
+    let mut using = HashMap::<PathBuf, Beside>::new();
+    let mut until_made = HashMap::<PathBuf, Beside>::new();
+    let mut of_name = HashMap::<PathBuf, usize>::new();
+    let known = catalog
+        .media
+        .iter()
+        .map(|media| (media.path.as_path(), after(&media.path), Some(media)));
+    let found = there
+        .iter()
+        .filter(|path| MediaKind::from_path(path).is_some())
+        .map(|path| (path.as_path(), path.clone(), None));
+    for (path, after, media) in known.chain(found) {
+        anyhow::ensure!(!cancelled(), "File planning cancelled");
+        *of_name.entry(after.with_extension("")).or_default() += 1;
+        let decision = media.and_then(|media| decisions.get(&media.id));
+        if decision.is_some_and(|d| d.rejected) {
+            continue;
+        }
+        let change = media
+            .filter(|media| media.kind != MediaKind::Video)
+            .zip(decision)
+            .filter(|(_, d)| d.rating.is_some() || d.turns % 4 != 0);
+        let name = key(&after.with_extension(""));
+        let own = named.contains(&key(&after)) && !named.contains(&name);
+        let files = if own { &mut until_made } else { &mut using };
+        files.entry(name).or_default().push((path, change));
+    }
+    let mut writes = Writes::default();
+    for (name, group) in using {
+        let changes: Vec<_> = group.iter().filter_map(|(_, change)| *change).collect();
+        if changes.is_empty() {
+            continue;
+        }
+        anyhow::ensure!(!cancelled(), "File planning cancelled");
+        let has_sidecar = named.contains(&name);
+        let switching = until_made.remove(&name).unwrap_or_default();
+        if group.len() + switching.len() == 1 {
+            let (media, d) = changes[0];
+            // Only this policy ever saves an image again to turn it.
+            if policy == metadata::WritePolicy::EmbedOrRotatePixels
+                && d.turns % 4 != 0
+                && !has_sidecar
+                && of_name.get(&after(&media.path).with_extension("")) == Some(&1)
+            {
+                let meta = load(media)?;
+                let turned = metadata::rotate_orientation(meta.orientation, d.turns);
+                if turns_pixels(&media.path, policy, &meta, d.rating, Some(turned)) {
+                    writes.resaved.insert(media.id);
+                }
+            }
+            continue;
+        }
+        // One change that needs the XMP file puts the others there as well.
+        let mut written = has_sidecar;
+        for (media, _) in &changes {
+            written = written
+                || !metadata::may_embed(&media.path, policy)
+                || !load(media)?.embedded_metadata_writable;
+        }
+        if !written {
+            continue;
+        }
+        for (media, _) in changes {
+            let others = group.iter().chain(&switching).map(|(path, _)| *path);
+            let others = others.filter(|path| *path != media.path);
+            let others = others.map(Path::to_path_buf).collect();
+            writes.shared.insert(media.id, others);
+        }
+    }
+    Ok(writes)
+}
+
+/// Whether a change only turns a file that cannot hold an orientation, under
+/// the policy that then turns its pixels. That needs a photo with no sidecar
+/// and no other file of its name, which the caller checks.
+fn turns_pixels(
+    path: &Path,
+    policy: metadata::WritePolicy,
+    meta: &Metadata,
+    rating: Option<u8>,
+    orientation: Option<u8>,
+) -> bool {
+    policy == metadata::WritePolicy::EmbedOrRotatePixels
+        && !meta.embedded_metadata_writable
+        && rating.is_none()
+        && orientation.is_some_and(|o| o != 1)
+        && super::reencode::supported(path)
 }
 
 /// What the review announces before an Apply: the folders that were there
