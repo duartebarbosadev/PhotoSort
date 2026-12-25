@@ -283,6 +283,8 @@ impl Session {
                 &mut self.rotations_staged,
                 &mut self.rotations_by_hand,
                 &mut self.by_hand,
+                &mut self.pick_subject_hand,
+                &mut self.pick_similar_hand,
             ] {
                 if staged.remove(old) {
                     staged.insert(*new);
@@ -316,6 +318,8 @@ impl Session {
         self.rotations_staged.extend(other.rotations_staged);
         self.rotations_by_hand.extend(other.rotations_by_hand);
         self.by_hand.extend(other.by_hand);
+        self.pick_subject_hand.extend(other.pick_subject_hand);
+        self.pick_similar_hand.extend(other.pick_similar_hand);
         self.pair_choices.extend(other.pair_choices);
         self.fingerprints
             .extend(other.fingerprints.iter().map(|(id, f)| (*id, *f)));

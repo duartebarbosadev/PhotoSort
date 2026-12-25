@@ -279,11 +279,11 @@ impl PhotoSortApp {
         // hand. Marking one file of a pair is a choice about both.
         let pair = self.delete_current.and_then(|id| self.choice_pair(id));
         if pair.is_some() || !self.card_started(&candidates) {
-            self.by_hand.extend(candidates.iter().copied());
+            self.decided_by_hand(&candidates);
         }
         let trash = !self.decision(chosen).rejected;
         crate::core::model::update_trash(&mut self.decisions, [(chosen, trash)]);
-        self.by_hand.insert(chosen);
+        self.decided_by_hand(&[chosen]);
         self.note_pair_choices(self.delete_current);
         self.active = Some(chosen);
         self.focused_slot = side as u64;
@@ -303,10 +303,10 @@ impl PhotoSortApp {
         {
             self.delete_review
                 .toggle(review, candidate, &mut self.decisions);
-            self.by_hand.insert(candidate);
+            self.decided_by_hand(&[candidate]);
             // Marking one file of a pair is a choice about both.
             if let Some(pair) = self.choice_pair(review) {
-                self.by_hand.extend(pair);
+                self.decided_by_hand(&pair);
                 self.note_pair_choices([review]);
             }
             self.active = Some(candidate);
@@ -426,7 +426,7 @@ impl PhotoSortApp {
         };
         let ids: Vec<_> = ids.iter().copied().filter(is_choice).collect();
         let files = self.delete_candidates(&ids);
-        self.by_hand.extend(files.iter().copied());
+        self.decided_by_hand(&files);
         self.delete_review
             .choose_formats(&ids, choice, &mut self.decisions);
         self.note_pair_choices(ids);
@@ -1824,6 +1824,28 @@ mod tests {
         app.undo_pick_group(0);
         app.step = Step::EasyDelete;
         assert!(!app.decision(MediaId(2)).rejected && app.choice_ids(&[raw]).is_empty());
+        // And one marked and kept again on its own card, after Pick Best.
+        app.by_hand.clear();
+        app.press_pick(MediaId(2));
+        app.delete_current = Some(jpeg);
+        app.toggle_delete_candidate(0);
+        app.toggle_delete_candidate(0);
+        app.undo_pick_group(0);
+        assert!(!app.decision(MediaId(2)).rejected && app.by_hand.contains(&jpeg));
+        // Where suggestions apply on their own, a group that has all it can
+        // take shows no Undo.
+        app.preferences.pick_best_auto = true;
+        app.pick_review = Default::default();
+        app.pick_review
+            .replace(vec![crate::core::pick_review::Cluster::new(
+                0,
+                vec![MediaId(1), jpeg, MediaId(2)],
+                [(MediaId(1), 3.), (jpeg, 2.), (MediaId(2), 1.)].into(),
+            )]);
+        app.undo_pick_group(0);
+        assert!(app.decision(MediaId(2)).rejected && !app.decision(jpeg).rejected);
+        assert_eq!(app.pick_link(0), None);
+        app.decisions.clear();
         app.choose_delete_formats(&[raw], FormatChoice::Both);
         // The choice is still known when the folder is opened again.
         let saved = serde_json::to_vec(&app.session_snapshot()).unwrap();

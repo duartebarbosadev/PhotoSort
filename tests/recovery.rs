@@ -180,8 +180,8 @@ fn session_merge_preserves_preexisting_destination_decisions() {
         rotations_by_hand: Default::default(),
         trash_steps: Default::default(),
         by_hand: Default::default(),
-        pick_subject_hand: Default::default(),
-        pick_similar_hand: Default::default(),
+        pick_subject_hand: [c.media[0].id].into(),
+        pick_similar_hand: [c.media[0].id].into(),
         pair_choices: Default::default(),
         organize: None,
         manual_groups: Default::default(),
@@ -214,6 +214,18 @@ fn session_merge_preserves_preexisting_destination_decisions() {
     destination.merge(moved);
     assert_eq!(destination.decisions.len(), 2);
     assert_eq!(destination.decisions[&existing].rating, Some(5));
+    // Pick Best still knows the photos chosen there, under their new names.
+    for chosen in [
+        &destination.pick_subject_hand,
+        &destination.pick_similar_hand,
+    ] {
+        assert!(chosen.len() == 1 && !chosen.contains(&c.media[0].id));
+        assert!(
+            chosen
+                .iter()
+                .all(|id| destination.decisions.contains_key(id))
+        );
+    }
 }
 
 #[test]

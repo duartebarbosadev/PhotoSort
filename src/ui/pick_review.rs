@@ -305,13 +305,16 @@ impl PhotoSortApp {
             .copied()
             .collect()
     }
-    /// Whether a group's Undo has a photo to take back: one decided, and not
-    /// somewhere else.
+    /// Whether a group's Undo has a photo to take back: one not decided
+    /// somewhere else, and chosen by hand or not where the step started it.
     fn pick_undoable(&self, group: usize) -> bool {
-        let members = &self.pick_review.clusters()[group].ordered;
-        let spared = self.chosen_elsewhere(members);
-        members.iter().any(|id| {
-            !spared.contains(id) && (self.by_hand.contains(id) || self.decision(*id).rejected)
+        let cluster = &self.pick_review.clusters()[group];
+        let spared = self.chosen_elsewhere(&cluster.ordered);
+        let auto = self.preferences.pick_best_auto;
+        cluster.suggestion().any(|(id, keep)| {
+            let started = auto && !keep;
+            !spared.contains(&id)
+                && (self.by_hand.contains(&id) || self.decision(id).rejected != started)
         })
     }
 }
