@@ -898,11 +898,11 @@ fn general_page(ui: &mut egui::Ui, draft: &mut Preferences) {
         |rows| {
             let hint = match draft.metadata_writes {
                 WritePolicy::EmbedWhenSupported => {
-                    "In an XMP sidecar for RAW and TIFF files, if the format can't hold it or one exists."
+                    "In an XMP sidecar for RAW and TIFF files, if the format can't hold it or one exists. Stars for a RAW and its JPEG go in the sidecar and in the JPEG."
                 }
                 WritePolicy::SidecarOnly => "",
                 WritePolicy::EmbedOrRotatePixels => {
-                    "Files that can't store rotation, such as BMP, are re-saved turned; other data inside them is lost."
+                    "Files that can't store rotation, such as BMP, are re-saved turned; other data inside them is lost. Stars for a RAW and its JPEG go in a sidecar and in the JPEG."
                 }
             };
             rows.row("Save changes to", hint, None, |ui| {

@@ -505,15 +505,14 @@ impl PhotoSortApp {
     }
 
     fn restore_operations(&mut self, restored: crate::core::operations::recovery::Restored) {
+        let count = |plan: &Option<Plan>| plan.as_ref().map(plan_review::plan_changes);
+        let waited = count(&self.retry_plan);
         self.rotation_plan = !restored.plan.actions.is_empty() && restored.rotation_only;
         self.retry_plan = (!restored.plan.actions.is_empty()).then_some(restored.plan);
         // Reading the folder again after an Apply that stopped finds the
         // same plan saved: how much of it had finished is still known.
-        let before = self.unfinished.take();
-        if let Some(unfinished) = self.unfinished()
-            && let Some(before) = before.filter(|before| before.left == unfinished.left)
-        {
-            self.unfinished.set(Some(before));
+        if self.retry_plan.is_none() || waited != count(&self.retry_plan) {
+            self.unfinished.set(None);
         }
         self.recovery_ticket = self.retry_plan.as_ref().map(|_| restored.ticket);
         // The top bar's button says what is left to resolve.

@@ -61,7 +61,8 @@ fn subsec_ms(raw: &str) -> Option<u16> {
 
 /// The XMP file a photo's rating and orientation are read from and written
 /// to: "IMG.xmp", or when only that one exists "IMG.CR2.xmp", as darktable
-/// and digiKam name it. A new sidecar is "IMG.xmp".
+/// and digiKam name it. A new sidecar is "IMG.xmp", except as
+/// [`WriteTarget::OwnSidecar`] says.
 pub fn sidecar(path: &Path) -> PathBuf {
     let upper = path.with_extension("XMP");
     if upper.is_file() {
@@ -71,10 +72,39 @@ pub fn sidecar(path: &Path) -> PathBuf {
     if lower.is_file() {
         return lower;
     }
+    let named = own_sidecar(path);
+    if named.is_file() { named } else { lower }
+}
+
+/// The rating and orientation the XMP file at `sidecar` gives every photo that
+/// reads it.
+pub(crate) fn sidecar_values(sidecar: &Path) -> Option<(Option<u8>, Option<u8>)> {
+    read_xmp(&fs::read_to_string(sidecar).ok()?).ok()
+}
+
+/// Write-protected, or "Locked" in the Finder: a change can't go inside it.
+pub(crate) fn locked(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| {
+        #[cfg(target_os = "macos")]
+        if std::os::macos::fs::MetadataExt::st_flags(&m) & (libc::UF_IMMUTABLE | libc::SF_IMMUTABLE)
+            != 0
+        {
+            return true;
+        }
+        m.permissions().readonly()
+    })
+}
+
+/// The file itself holds a rating, whatever its XMP file says.
+pub(crate) fn has_stars_inside(path: &Path) -> bool {
+    native::read(path).is_some_and(|snapshot| snapshot.has_rating())
+}
+
+/// "IMG.CR2.xmp", the XMP file that is only about the file "IMG.CR2".
+pub fn own_sidecar(path: &Path) -> PathBuf {
     let mut named = path.as_os_str().to_os_string();
     named.push(".xmp");
-    let named = PathBuf::from(named);
-    if named.is_file() { named } else { lower }
+    PathBuf::from(named)
 }
 
 pub fn read(path: &Path) -> Metadata {
@@ -358,7 +388,11 @@ pub fn update_xmp(xml: &str, rating: Option<u8>, orientation: Option<u8>) -> Res
 }
 
 pub fn write_sidecar(path: &Path, rating: Option<u8>, orientation: Option<u8>) -> Result<()> {
-    let dest = sidecar(path);
+    write_xmp(sidecar(path), rating, orientation)
+}
+
+/// Writes to the XMP file `dest`, made when it isn't there.
+pub fn write_xmp(dest: PathBuf, rating: Option<u8>, orientation: Option<u8>) -> Result<()> {
     anyhow::ensure!(
         !fs::symlink_metadata(&dest).is_ok_and(|m| m.file_type().is_symlink()),
         "Refusing a symlink sidecar"
@@ -418,7 +452,15 @@ impl WritePolicy {
 pub enum WriteTarget {
     #[default]
     Sidecar,
+    /// A new XMP file with the file's full name, "IMG.CR2.xmp". Another file
+    /// called "IMG" has one of its own, which it would stop using if an
+    /// "IMG.xmp" was made.
+    OwnSidecar,
     Embedded,
+    /// Inside a file that shares an XMP file, which this never checks: stars
+    /// the same plan also writes there, for apps that read no XMP files, or a
+    /// turn that the other files don't get.
+    AlsoEmbedded,
     /// Lossless pixel rotation for files that cannot store orientation; only
     /// chosen by the `EmbedOrRotatePixels` policy, never by `write_target`.
     Pixels,
@@ -452,23 +494,43 @@ pub fn write_embedded(
     rating: Option<u8>,
     orientation: Option<u8>,
 ) -> Result<()> {
+    embed(path, expected, false, rating, orientation)
+}
+/// [`write_embedded`] for [`WriteTarget::AlsoEmbedded`]: the file may have an XMP.
+pub fn write_also_embedded(
+    path: &Path,
+    expected: super::model::Fingerprint,
+    rating: Option<u8>,
+    orientation: Option<u8>,
+) -> Result<()> {
+    embed(path, expected, true, rating, orientation)
+}
+fn embed(
+    path: &Path,
+    expected: super::model::Fingerprint,
+    beside_sidecar: bool,
+    rating: Option<u8>,
+    orientation: Option<u8>,
+) -> Result<()> {
     anyhow::ensure!(
         rating.is_none_or(|r| r <= 5) && orientation.is_none_or(|o| (1..=8).contains(&o)),
         "Invalid metadata values"
     );
     // A plan saved before these files always used sidecars can still ask for this.
     anyhow::ensure!(!never_edited(path), "RAW and TIFF files are never edited");
-    replace_verified(path, expected, |staged| {
+    replace_verified(path, expected, beside_sidecar, |staged| {
         native::write_copy(staged, rating, orientation)
     })
 }
 
 /// Replace `path` with an edited private copy made in the same folder, so the
 /// result keeps permissions and extended attributes and is swapped in atomically.
-/// The source must still match `expected` before, during and after the edit.
+/// The source must still match `expected` before, during and after the edit,
+/// and have no XMP file unless `beside_sidecar`.
 pub(crate) fn replace_verified(
     path: &Path,
     expected: super::model::Fingerprint,
+    beside_sidecar: bool,
     edit: impl FnOnce(&Path) -> Result<()>,
 ) -> Result<()> {
     let verify = || -> Result<()> {
@@ -481,7 +543,7 @@ pub(crate) fn replace_verified(
             "File changed since review"
         );
         anyhow::ensure!(
-            !sidecar(path).exists(),
+            beside_sidecar || !sidecar(path).exists(),
             "An XMP sidecar appeared while editing the file"
         );
         Ok(())

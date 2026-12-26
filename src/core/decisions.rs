@@ -19,6 +19,7 @@ pub fn stage(
     stage_files(media, index, &HashMap::new(), decisions, ids, change)
 }
 
+/// A rating also goes to the other files of a photo's RAW and JPEG pair.
 /// Supporting files share Trash intent, but never enter image-only operations.
 /// Both indexes come from discovery; staging performs no filesystem work.
 pub fn stage_files(
@@ -31,6 +32,10 @@ pub fn stage_files(
 ) -> Vec<MediaId> {
     if matches!(change, Change::Rating(n) if n > 5) {
         return Vec::new();
+    }
+    let mut ids: Vec<MediaId> = ids.into_iter().collect();
+    if matches!(change, Change::Rating(_)) {
+        ids = super::catalog::with_pairs(media, &ids);
     }
     let mut changed = Vec::new();
     let mut seen = HashSet::new();
