@@ -1200,6 +1200,76 @@ fn media_id(app: &PhotoSortApp, name: &str) -> MediaId {
         .unwrap()
 }
 
+/// The "did not finish" card counts both photos of one XMP file, also after a
+/// restart, and a photo whose stars are only half saved once.
+#[test]
+fn unfinished_stars_are_counted_the_same_after_a_restart() {
+    use crate::core::metadata::{WritePolicy, WriteTarget};
+    use crate::core::operations::{self, Report, recovery};
+    use review_step::Unfinished;
+    let names = ["IMG_1.CR2", "IMG_1.JPG", "IMG_2.JPG"];
+    let (dir, _trash, mut app) = raw_folder(&names);
+    let all = names.map(|name| media_id(&app, name));
+    app.stage_manual(all, crate::core::decisions::Change::Rating(4));
+    let catalog = app.catalog.clone().unwrap();
+    let mut plan = operations::decisions_plan_with_metadata(
+        &catalog,
+        &app.decisions,
+        WritePolicy::SidecarOnly,
+        |_| Ok(Default::default()),
+        || false,
+    )
+    .unwrap();
+    assert_eq!(plan.actions.len(), 2);
+    let session = app.session_snapshot();
+    let restored = |plan: &Plan| recovery::Restored {
+        plan: plan.clone(),
+        ticket: recovery::Ticket {
+            journal: String::new(),
+            fingerprint: crate::core::model::Fingerprint::read(&dir.path().join(names[0])).unwrap(),
+        },
+        errors: Vec::new(),
+        uncertain: 0,
+        rotation_only: false,
+    };
+    // After a restart the plan is found before the photos are.
+    let media = std::mem::take(&mut app.media);
+    app.decisions = Default::default();
+    app.restore_operations(restored(&plan));
+    app.media = media;
+    let ctx = egui::Context::default();
+    let _ = app.handle_event(&ctx, Event::Opened(catalog, session, Default::default()));
+    let left = |app: &PhotoSortApp| app.unfinished().unwrap();
+    let expected = Unfinished {
+        finished: None,
+        left: 3,
+    };
+    assert_eq!(left(&app), expected);
+    app.set_review_plan(Some(plan.clone()));
+    assert_eq!(app.plan_rows.total(), 3, "the list says the same");
+    // The XMP file of IMG_2 is written, the stars inside it are not.
+    let done = plan.actions.pop().unwrap();
+    let mut inside = done.clone();
+    let Action::Metadata { target, .. } = &mut inside else {
+        panic!("{inside:?}");
+    };
+    *target = WriteTarget::AlsoEmbedded;
+    plan.actions.push(inside);
+    app.root = None;
+    let report = Report {
+        completed: vec![done],
+        remaining: plan,
+        ..Default::default()
+    };
+    let _ = app.handle_event(&ctx, Event::Applied(report));
+    let expected = Unfinished {
+        finished: Some(0),
+        left: 3,
+    };
+    assert_eq!(left(&app), expected);
+    app.runtime.shutdown();
+}
+
 /// Only marked files go to the Trash: the RAW beside a marked JPEG stays,
 /// with the XMP the two share, until it is marked as well.
 #[test]

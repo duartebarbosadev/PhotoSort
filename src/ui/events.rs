@@ -298,6 +298,11 @@ impl PhotoSortApp {
         self.missing_recent.remove(&catalog.root);
         self.save_preferences();
         self.catalog = Some(catalog);
+        // An unfinished plan found saved here was counted before its photos
+        // and their choices were known.
+        if self.unfinished.get().is_some_and(|u| u.finished.is_none()) {
+            self.unfinished.set(None);
+        }
         self.initialize_browse();
         self.scanning = false;
         // A folder chosen in place of another opens with clean views, even
@@ -1031,7 +1036,7 @@ impl PhotoSortApp {
                     .and_then(|unfinished| unfinished.finished);
                 self.unfinished.set(Some(review_step::Unfinished {
                     finished,
-                    left: super::plan_review::plan_changes(&restored.plan),
+                    left: self.changes_left(&restored.plan),
                 }));
                 self.set_review_plan(Some(restored.plan));
                 self.error = None;
@@ -1059,27 +1064,32 @@ impl PhotoSortApp {
         self.discard_remaining_operations();
     }
 
-    /// The listed ratings and turns that `actions` hold without an operation
-    /// of their own: a RAW and its JPEG share one XMP file, which is written
-    /// once for both.
-    fn carried_changes(
+    /// The listed ratings and turns that `written` holds without an operation
+    /// of their own there or in `others`: a RAW and its JPEG share one XMP
+    /// file, which is written once for both.
+    pub(super) fn carried_changes(
         &self,
-        report: &crate::core::operations::Report,
-        actions: &[crate::core::operations::Action],
-    ) -> usize {
-        let own: HashSet<MediaId> = (report.completed.iter())
-            .chain(&report.remaining.actions)
+        written: &[crate::core::operations::Action],
+        others: &[crate::core::operations::Action],
+    ) -> Vec<Decision> {
+        let own: HashSet<MediaId> = (written.iter())
+            .chain(others)
             .flat_map(crate::core::operations::Action::sources)
             .map(MediaId::for_path)
             .collect();
         let written = crate::core::operations::Report {
-            completed: actions.to_vec(),
+            completed: written.to_vec(),
             ..Default::default()
         };
         (written.affected_media(&self.media).difference(&own))
             .filter_map(|id| self.decisions.get(id))
             .filter(|d| !d.rejected && (d.rating.is_some() || d.turns % 4 != 0))
-            .count()
+            .cloned()
+            .collect()
+    }
+    /// How many changes an unfinished `plan` still has to do.
+    pub(super) fn changes_left(&self, plan: &Plan) -> usize {
+        super::plan_review::plan_changes(plan) + self.carried_changes(&plan.actions, &[]).len()
     }
     fn on_applied(&mut self, mut report: crate::core::operations::Report) -> ControlFlow<()> {
         let recovery_ticket = report.recovery.clone();
@@ -1089,12 +1099,16 @@ impl PhotoSortApp {
         // card then say the same numbers.
         // The moves the same Apply finished before these choices count too.
         let finished = finished_changes(&mut report)
-            + self.carried_changes(&report, &report.completed)
+            + self
+                .carried_changes(&report.completed, &report.remaining.actions)
+                .len()
             + std::mem::take(&mut self.applied_before);
         let unfinished = (!report.remaining.actions.is_empty()).then(|| review_step::Unfinished {
             finished: Some(finished),
             left: super::plan_review::plan_changes(&report.remaining)
-                + self.carried_changes(&report, &report.remaining.actions),
+                + self
+                    .carried_changes(&report.remaining.actions, &report.completed)
+                    .len(),
         });
         // The pre-apply bookmark is already in the durable operation
         // context. Do not enqueue that old identity snapshot here.
@@ -1337,16 +1351,29 @@ impl PhotoSortApp {
 /// How many changes a run finished, counted as the Review list counts
 /// changes (see `plan_review::plan_changes`). Not finished: a folder that
 /// was to go to the Trash and is still there, whether the Trash refused it
-/// or it now holds something else, and a photo whose RAW or JPEG
-/// went while the other was refused, which is counted with what is left.
+/// or it now holds something else, and a photo that is only partly done:
+/// its RAW or JPEG went while the other was refused, or its stars are in the
+/// XMP file but not inside it yet. It is counted with what is left.
 fn finished_changes(report: &mut crate::core::operations::Report) -> usize {
+    use crate::core::operations::Action;
     let done = Plan {
         actions: std::mem::take(&mut report.completed),
         ..Default::default()
     };
     let count = super::plan_review::plan_changes(&done);
     report.completed = done.actions;
+    let edited = |actions: &[Action]| -> HashSet<MediaId> {
+        (actions.iter())
+            .filter(|a| matches!(a, Action::Metadata { .. }))
+            .flat_map(Action::sources)
+            .map(MediaId::for_path)
+            .collect()
+    };
+    let partly = edited(&report.completed)
+        .intersection(&edited(&report.remaining.actions))
+        .count();
     count
+        .saturating_sub(partly)
         .saturating_sub(report.kept_folders.iter().filter(|k| k.for_trash).count())
         .saturating_sub(report.split_trash_groups)
 }

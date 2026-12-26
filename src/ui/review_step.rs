@@ -294,7 +294,7 @@ impl PhotoSortApp {
         if self.unfinished.get().is_none() {
             self.unfinished.set(Some(Unfinished {
                 finished: None,
-                left: super::plan_review::plan_changes(plan),
+                left: self.changes_left(plan),
             }));
         }
         self.unfinished.get()

@@ -2153,6 +2153,15 @@ impl PhotoSortApp {
             .collect();
         self.plan_rows
             .replace(plan.as_ref(), &staged, &followers, &videos);
+        // What is left counts both photos of one XMP file, as this list did.
+        if let Some(plan) = plan.as_ref().filter(|_| self.retry_plan.is_some()) {
+            for d in self.carried_changes(&plan.actions, &[]) {
+                let summary = &mut self.plan_rows.summary;
+                summary.updated += 1;
+                summary.rated += usize::from(d.rating.is_some());
+                summary.rotated += usize::from(d.turns % 4 != 0);
+            }
+        }
         // Where each file listed for the Trash is now, for "Tidying up".
         self.plan_rows.trash_paths = staged
             .iter()

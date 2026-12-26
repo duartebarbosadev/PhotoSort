@@ -844,6 +844,10 @@ pub fn decisions_plan_with_followers(
         };
         let mut sidecar = metadata::sidecar(&media.path);
         let mut target = metadata::write_target(&media.path, &meta, policy);
+        // Nothing can go inside it, with or without a RAW.
+        if target == metadata::WriteTarget::Embedded && metadata::locked(&media.path) {
+            target = metadata::WriteTarget::Sidecar;
+        }
         let named = &names[&shared_name(catalog, &media.path)];
         // A new "IMG.xmp" would be read by all of them.
         if named.len() > 1
@@ -2583,20 +2587,25 @@ fn apply(
         } => {
             let current = source.verify()?;
             let path = metadata::sidecar(&source.path);
+            // Written by a run that was cut off, or by another app. It may be
+            // locked too.
+            let says_so = matches!(
+                target,
+                metadata::WriteTarget::Sidecar | metadata::WriteTarget::OwnSidecar
+            ) && metadata::sidecar_values(&path).is_some_and(|(stars, turned)| {
+                (rating.is_none() || stars == *rating)
+                    && (orientation.is_none() || turned == *orientation)
+            });
             anyhow::ensure!(
-                *target == metadata::WriteTarget::AlsoEmbedded
+                says_so
+                    || *target == metadata::WriteTarget::AlsoEmbedded
                     || Fingerprint::read(&path).ok().map(Fingerprint::stable)
                         == sidecar_before.map(Fingerprint::stable),
                 "Sidecar changed since review"
             );
             reject_symlink_components(&source.path)?;
             match target {
-                // It says so already, and may be locked.
-                metadata::WriteTarget::Sidecar
-                    if metadata::sidecar_values(&path).is_some_and(|(stars, turned)| {
-                        (rating.is_none() || stars == *rating)
-                            && (orientation.is_none() || turned == *orientation)
-                    }) => {}
+                _ if says_so => {}
                 metadata::WriteTarget::Sidecar => {
                     metadata::write_sidecar(&source.path, *rating, *orientation)?
                 }

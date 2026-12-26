@@ -462,34 +462,54 @@ fn a_half_saved_pair_keeps_only_what_is_not_saved_yet() {
         assert_eq!(metadata::read(&jpeg).rating, 4);
     }
 }
-/// Nothing can go inside a write-protected JPEG, so the XMP file has it all.
+/// Nothing can go inside a write-protected JPEG, so an XMP file has it all:
+/// the one of its RAW, or its own when the RAW has its own too. An XMP file
+/// that says so already, from a run that was cut off, is not a clash.
 #[test]
-fn a_write_protected_jpeg_uses_the_xmp_file_of_its_raw() {
-    let temp = tempfile::tempdir().unwrap();
-    let journal = tempfile::tempdir().unwrap();
-    let jpeg = temp.path().join("pair.JPG");
-    std::fs::write(temp.path().join("pair.ARW"), b"fixture").unwrap();
-    std::fs::copy(fixture(), &jpeg).unwrap();
-    let mut permissions = std::fs::metadata(&jpeg).unwrap().permissions();
-    permissions.set_readonly(true);
-    std::fs::set_permissions(&jpeg, permissions).unwrap();
-    let c = Catalog::scan(temp.path(), || false, |_| {}).unwrap();
-    let decisions = (c.media.iter())
-        .map(|m| {
-            let decision = Decision {
-                rating: Some(4),
-                turns: u8::from(m.kind != MediaKind::Raw),
-                ..Default::default()
-            };
-            (m.id, decision)
-        })
-        .collect();
-    let turned = metadata::rotate_orientation(metadata::read(&jpeg).orientation, 1);
-    let plan = plan(&c, &decisions, WritePolicy::EmbedWhenSupported);
-    let report = operations::execute(&plan, journal.path(), || false, |_, _| {}).unwrap();
-    assert!(report.errors.is_empty(), "{:?}", report.errors);
-    let saved = metadata::read(&jpeg);
-    assert_eq!((saved.rating, saved.orientation), (4, turned));
+fn a_write_protected_jpeg_is_saved_in_an_xmp_file() {
+    for (raw, own) in [(true, false), (true, true), (false, false)] {
+        let temp = tempfile::tempdir().unwrap();
+        let journal = tempfile::tempdir().unwrap();
+        let jpeg = temp.path().join("pair.JPG");
+        if raw {
+            std::fs::write(temp.path().join("pair.ARW"), b"fixture").unwrap();
+        }
+        if own {
+            let xmp = metadata::own_sidecar(&temp.path().join("pair.ARW"));
+            metadata::write_xmp(xmp, Some(1), None).unwrap();
+        }
+        std::fs::copy(fixture(), &jpeg).unwrap();
+        let mut permissions = std::fs::metadata(&jpeg).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&jpeg, permissions).unwrap();
+        let c = Catalog::scan(temp.path(), || false, |_| {}).unwrap();
+        let decisions = (c.media.iter())
+            .map(|m| {
+                let decision = Decision {
+                    rating: Some(4),
+                    turns: u8::from(m.kind != MediaKind::Raw),
+                    ..Default::default()
+                };
+                (m.id, decision)
+            })
+            .collect();
+        let turned = metadata::rotate_orientation(metadata::read(&jpeg).orientation, 1);
+        let plan = plan(&c, &decisions, WritePolicy::EmbedWhenSupported);
+        for run in ["first", "again"] {
+            let report = operations::execute(&plan, journal.path(), || false, |_, _| {}).unwrap();
+            assert!(
+                report.errors.is_empty(),
+                "{raw} {own} {run}: {:?}",
+                report.errors
+            );
+            let saved = metadata::read(&jpeg);
+            assert_eq!(
+                (saved.rating, saved.orientation),
+                (4, turned),
+                "{raw} {own} {run}"
+            );
+        }
+    }
 }
 #[test]
 fn every_raw_format_uses_a_sidecar() {
