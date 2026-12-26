@@ -429,6 +429,8 @@ impl Rows {
         type Sources<'a> = BTreeMap<&'a Path, (Vec<Item>, Tally)>;
         let mut into = BTreeMap::<&Path, (bool, Sources)>::new();
         let mut created = Vec::new();
+        // Photo -> (its turn is listed, its stars are listed).
+        let mut updated = HashMap::<&Path, (bool, bool)>::new();
         let mut end = 0;
         for (group, action) in plan.actions.iter().enumerate() {
             if matches!(action, Action::Move { files } if !files.is_empty()) {
@@ -502,17 +504,22 @@ impl Rows {
                     self.trash.push(Item::Group(group));
                 }
                 Action::Metadata {
+                    source,
                     rating,
                     orientation,
                     ..
                 } => {
-                    summary.updated += 1;
-                    summary.rated += usize::from(rating.is_some());
-                    summary.rotated += usize::from(orientation.is_some());
-                    if orientation.is_some() {
+                    // One photo's change can go in its XMP file and inside it.
+                    let known = updated.entry(source.path.as_path()).or_insert_with(|| {
+                        summary.updated += 1;
+                        (false, false)
+                    });
+                    if orientation.is_some() && !std::mem::replace(&mut known.0, true) {
+                        summary.rotated += 1;
                         self.rotations.push(Item::Group(group));
                     }
-                    if rating.is_some() {
+                    if rating.is_some() && !std::mem::replace(&mut known.1, true) {
+                        summary.rated += 1;
                         self.ratings.push(Item::Group(group));
                     }
                 }
@@ -724,18 +731,14 @@ impl Rows {
         }
     }
     /// The other files that the change `list` names for photo `id` changes
-    /// too. A video shows the stars in its XMP file, but never turns by it.
+    /// too.
     fn also(&self, list: List, id: MediaId) -> Vec<String> {
         let others = match list {
-            List::Rotate | List::Rate => self.writes.shared.get(&id),
+            List::Rotate => self.writes.turned.get(&id),
+            List::Rate => self.writes.rated.get(&id),
             List::Trash | List::Folder(..) => None,
         };
-        others
-            .into_iter()
-            .flatten()
-            .filter(|p| list == List::Rate || MediaKind::from_path(p) != Some(MediaKind::Video))
-            .map(|p| file_name(p))
-            .collect()
+        others.into_iter().flatten().map(|p| file_name(p)).collect()
     }
     /// The button that applies everything listed.
     pub(super) fn apply_label(&self) -> String {
@@ -2268,6 +2271,8 @@ impl PhotoSortApp {
         }
         // Taken back by hand: Accept all suggestions leaves them as they are.
         self.rotation_review.decided_by_hand(rotate.iter().copied());
+        // A RAW and its JPEG get their stars together, and lose them together.
+        let rate = crate::core::catalog::with_pairs(&self.media, &rate);
         for &id in &rate {
             if let Some(decision) = self.decisions.get_mut(&id) {
                 decision.rating = None;

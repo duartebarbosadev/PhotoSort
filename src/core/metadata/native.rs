@@ -197,6 +197,12 @@ impl Snapshot {
     }
 }
 
+impl Snapshot {
+    pub(super) fn has_rating(&self) -> bool {
+        ["Xmp.xmp.Rating", "Exif.Image.Rating"].map(|key| self.raw(key)) != [""; 2]
+    }
+}
+
 pub(super) fn write_copy(
     path: &Path,
     rating: Option<u8>,

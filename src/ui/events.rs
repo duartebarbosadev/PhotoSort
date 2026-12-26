@@ -1059,6 +1059,28 @@ impl PhotoSortApp {
         self.discard_remaining_operations();
     }
 
+    /// The listed ratings and turns that `actions` hold without an operation
+    /// of their own: a RAW and its JPEG share one XMP file, which is written
+    /// once for both.
+    fn carried_changes(
+        &self,
+        report: &crate::core::operations::Report,
+        actions: &[crate::core::operations::Action],
+    ) -> usize {
+        let own: HashSet<MediaId> = (report.completed.iter())
+            .chain(&report.remaining.actions)
+            .flat_map(crate::core::operations::Action::sources)
+            .map(MediaId::for_path)
+            .collect();
+        let written = crate::core::operations::Report {
+            completed: actions.to_vec(),
+            ..Default::default()
+        };
+        (written.affected_media(&self.media).difference(&own))
+            .filter_map(|id| self.decisions.get(id))
+            .filter(|d| !d.rejected && (d.rating.is_some() || d.turns % 4 != 0))
+            .count()
+    }
     fn on_applied(&mut self, mut report: crate::core::operations::Report) -> ControlFlow<()> {
         let recovery_ticket = report.recovery.clone();
         self.busy = false;
@@ -1066,10 +1088,13 @@ impl PhotoSortApp {
         // changes: its sentence, the status bar and the "did not finish"
         // card then say the same numbers.
         // The moves the same Apply finished before these choices count too.
-        let finished = finished_changes(&mut report) + std::mem::take(&mut self.applied_before);
+        let finished = finished_changes(&mut report)
+            + self.carried_changes(&report, &report.completed)
+            + std::mem::take(&mut self.applied_before);
         let unfinished = (!report.remaining.actions.is_empty()).then(|| review_step::Unfinished {
             finished: Some(finished),
-            left: super::plan_review::plan_changes(&report.remaining),
+            left: super::plan_review::plan_changes(&report.remaining)
+                + self.carried_changes(&report, &report.remaining.actions),
         });
         // The pre-apply bookmark is already in the durable operation
         // context. Do not enqueue that old identity snapshot here.

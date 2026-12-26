@@ -696,6 +696,38 @@ pub fn raw_pairs<'a>(media: impl Iterator<Item = &'a Media> + Clone) -> Vec<(Med
         .collect()
 }
 
+/// `ids` with the RAW files and photos of the same name in the same folder,
+/// where one of them is a RAW: the pairs of [`raw_pairs`], and any other photo
+/// that would read the XMP file the two share.
+pub fn with_pairs(media: &[Media], ids: &[MediaId]) -> Vec<MediaId> {
+    fn name(media: &Media) -> (Option<&std::ffi::OsStr>, Option<&Path>) {
+        (media.path.file_stem(), media.path.parent())
+    }
+    let mut seen: HashSet<MediaId> = ids.iter().copied().collect();
+    let names: HashSet<_> = media
+        .iter()
+        .filter(|m| seen.contains(&m.id) && m.kind != MediaKind::Video)
+        .map(name)
+        .collect();
+    let named: Vec<&Media> = media
+        .iter()
+        .filter(|m| m.kind != MediaKind::Video && names.contains(&name(m)))
+        .collect();
+    let raws: HashSet<_> = named
+        .iter()
+        .filter(|m| m.kind == MediaKind::Raw)
+        .map(|m| name(m))
+        .collect();
+    let mut all = ids.to_vec();
+    all.extend(
+        named
+            .iter()
+            .filter(|m| raws.contains(&name(m)) && seen.insert(m.id))
+            .map(|m| m.id),
+    );
+    all
+}
+
 fn is_jpeg(path: &Path) -> bool {
     use super::near_duplicates::formats::Family;
     Family::of(path) == Some(Family::Jpeg)

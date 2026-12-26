@@ -36,7 +36,8 @@ impl Event {
                 tracing::info!(
                     epoch,
                     resaved = writes.as_ref().map(|w| w.resaved.len()),
-                    shared = writes.as_ref().map(|w| w.shared.len()),
+                    rated = writes.as_ref().map(|w| w.rated.len()),
+                    turned = writes.as_ref().map(|w| w.turned.len()),
                     "metadata writes checked"
                 );
             }

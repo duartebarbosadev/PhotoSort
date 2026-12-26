@@ -37,7 +37,7 @@ pub fn rotate(path: &Path, expected: Fingerprint, orientation: u8) -> Result<()>
     let orientation = Orientation::from_exif(orientation)
         .filter(|o| *o != Orientation::NoTransforms)
         .context("Invalid pixel rotation")?;
-    metadata::replace_verified(path, expected, |staged| {
+    metadata::replace_verified(path, expected, false, |staged| {
         let bytes = fs::read(staged)?;
         let (mut image, icc) = decode(&bytes, format)?;
         image.apply_orientation(orientation);

@@ -1288,25 +1288,23 @@ fn a_rating_or_turn_names_the_other_photo_it_also_changes() {
     for media in app.media.iter().filter(|m| m.kind == MediaKind::Photo) {
         image::RgbImage::new(8, 8).save(&media.path).unwrap();
     }
+    // An XMP file with a turn in it turns every photo that reads it.
+    let xmp = dir.path().join("IMG_5.xmp");
+    std::fs::remove_file(&xmp).unwrap();
+    crate::core::metadata::write_xmp(xmp, None, Some(1)).unwrap();
     let ids = |names: [&str; 2]| names.map(|name| media_id(&app, name));
-    let [first, moved] = ids(["IMG_1.CR2", "IMG_1.JPG"]);
     let [raw, jpeg] = ids(["IMG_3.CR2", "IMG_3.JPG"]);
     let [own_xmp, shared_xmp] = ids(["IMG_4.CR2", "IMG_5.JPG"]);
     let [beside_trash, trashed] = ids(["IMG_6.CR2", "IMG_6.JPG"]);
-    let [embedded, makes_xmp] = ids(["IMG_2.JPG", "IMG_7.CR2"]);
-    for id in [
-        first,
-        embedded,
-        raw,
-        own_xmp,
-        shared_xmp,
-        beside_trash,
-        makes_xmp,
-    ] {
-        app.decisions.entry(id).or_default().rating = Some(4);
+    let [embedded, beside_own] = ids(["IMG_2.JPG", "IMG_7.CR2"]);
+    let first = media_id(&app, "IMG_1.CR2");
+    let rated = [first, embedded, raw, own_xmp, beside_trash, beside_own];
+    app.stage_manual(rated, crate::core::decisions::Change::Rating(4));
+    for id in [first, jpeg, shared_xmp, beside_own] {
+        crate::core::rotation::set_turns(&mut app.decisions, id, 1);
     }
-    crate::core::rotation::set_turns(&mut app.decisions, jpeg, 1);
     app.decisions.entry(trashed).or_default().rejected = true;
+    app.review_stale = false;
     let also = |app: &PhotoSortApp, list: List, id: MediaId| {
         let mut items = app.plan_rows.items(list).iter();
         let item = items.find(|i| matches!(i, Item::Staged { id: listed, .. } if *listed == id));
@@ -1318,16 +1316,20 @@ fn a_rating_or_turn_names_the_other_photo_it_also_changes() {
     app.list_review(Plan::default());
     listed(&mut app);
     for (list, id, expected) in [
-        (List::Rate, first, vec!["IMG_1.JPG"]),
+        // Its JPEG has the same stars in this list, but no turn.
+        (List::Rate, first, vec![]),
+        (List::Rotate, first, vec!["IMG_1.JPG"]),
         (List::Rate, embedded, vec![]),
         // A video shows the stars too, but doesn't turn.
-        (List::Rate, raw, vec!["IMG_3.JPG", "IMG_3.MOV"]),
-        (List::Rotate, jpeg, vec!["IMG_3.CR2"]),
+        (List::Rate, raw, vec!["IMG_3.MOV"]),
+        (List::Rate, jpeg, vec!["IMG_3.MOV"]),
+        // The turn stays inside the JPEG.
+        (List::Rotate, jpeg, vec![]),
         (List::Rate, own_xmp, vec![]),
-        (List::Rate, shared_xmp, vec!["IMG_5.CR2"]),
+        (List::Rotate, shared_xmp, vec!["IMG_5.CR2"]),
         (List::Rate, beside_trash, vec![]),
-        // The new IMG_7.xmp is read before IMG_7.JPG.xmp.
-        (List::Rate, makes_xmp, vec!["IMG_7.JPG"]),
+        // IMG_7.JPG has an XMP file of its own, so the RAW gets one too.
+        (List::Rotate, beside_own, vec![]),
     ] {
         assert_eq!(also(&app, list, id), expected, "{list:?} {id:?}");
     }
@@ -1335,11 +1337,11 @@ fn a_rating_or_turn_names_the_other_photo_it_also_changes() {
     theme_install(&ctx);
     ctx.enable_accesskit();
     let nodes = rendered(&mut app, &ctx, egui::vec2(1440.0, 900.0));
-    let spoken = "IMG_1.CR2: ★★★★, also changes IMG_1.JPG";
+    let spoken = "IMG_1.CR2: Rotate right, also changes IMG_1.JPG";
     assert!(nodes.iter().any(|(l, _)| l == spoken), "{nodes:?}");
     // Organize takes the JPEG to another folder first: they part.
-    let from = app.media[app.index[&moved]].path.clone();
-    let to = from.parent().unwrap().join("Apart").join("IMG_1.JPG");
+    let from = app.root.clone().unwrap().join("IMG_1.JPG");
+    let to = app.root.clone().unwrap().join("Apart").join("IMG_1.JPG");
     app.list_review(Plan {
         actions: vec![Action::Move {
             files: vec![(Source::capture(from).unwrap(), to)],
@@ -1347,8 +1349,8 @@ fn a_rating_or_turn_names_the_other_photo_it_also_changes() {
         ..Default::default()
     });
     listed(&mut app);
-    assert!(also(&app, List::Rate, first).is_empty());
-    assert_eq!(also(&app, List::Rate, raw), ["IMG_3.JPG", "IMG_3.MOV"]);
+    assert!(also(&app, List::Rotate, first).is_empty());
+    assert_eq!(also(&app, List::Rate, raw), ["IMG_3.MOV"]);
     // A turned scan is saved again only when no other file has its name,
     // here once the JPEG beside it has moved away.
     app.preferences.metadata_writes = crate::core::metadata::WritePolicy::EmbedOrRotatePixels;
@@ -1389,6 +1391,53 @@ fn a_rating_or_turn_names_the_other_photo_it_also_changes() {
     assert_eq!(also(&app, List::Rate, embedded), ["IMG_2.CR2"]);
     app.runtime.shutdown();
     drop(dir);
+}
+
+/// Stars on a RAW or its JPEG count for both at once, also while one of them
+/// is marked for the Trash, and Undo in Review takes back both.
+#[test]
+fn stars_on_a_raw_or_its_jpeg_count_for_both() {
+    use crate::core::decisions::Change;
+    // The HEIC reads the XMP file the others share, so it is one of them.
+    let names = ["IMG_1.CR2", "IMG_1.HEIC", "IMG_1.JPG", "IMG_1.MOV"];
+    let (_dir, _trash, mut app) = raw_folder(&[&names[..], &["IMG_2.JPG"]].concat());
+    let [cr2, heic, jpeg, video] = names.map(|name| media_id(&app, name));
+    let alone = media_id(&app, "IMG_2.JPG");
+    let stars = |app: &PhotoSortApp| {
+        [cr2, heic, jpeg, video, alone].map(|id| app.decisions.get(&id).and_then(|d| d.rating))
+    };
+    // The JPEG has 2 stars on disk: shown as it is until one is rated.
+    app.metadata.entry(jpeg).or_default().rating = 2;
+    assert_eq!([cr2, jpeg].map(|id| app.selected_rating(id)), [0, 2]);
+    for (id, rating) in [(cr2, 4), (jpeg, 1), (heic, 0)] {
+        app.rating(id, rating);
+        assert_eq!(stars(&app)[..3], [Some(rating); 3]);
+        assert_eq!([cr2, jpeg].map(|id| app.selected_rating(id)), [rating; 2]);
+    }
+    app.stage_manual([jpeg, alone], Change::Rating(5));
+    let all = [Some(5), Some(5), Some(5), None, Some(5)];
+    assert_eq!(stars(&app), all);
+    // Keep RAW: the JPEG goes, the others keep the stars.
+    app.stage_manual([jpeg], Change::Trash(true));
+    for undone in [cr2, heic] {
+        app.list_review(Plan::default());
+        listed(&mut app);
+        let item = |id: MediaId| {
+            let mut items = app.plan_rows.ratings.iter().copied();
+            items.find(|i| matches!(i, Item::Staged { id: listed, .. } if *listed == id))
+        };
+        assert!(item(cr2).is_some() && item(heic).is_some() && item(jpeg).is_none());
+        app.undo_review_item(List::Rate, item(undone).unwrap());
+        listed(&mut app);
+        assert_eq!(stars(&app), [None, None, None, None, Some(5)]);
+        assert!(app.decision(jpeg).rejected);
+        app.rating(jpeg, 5);
+        assert_eq!(stars(&app), all);
+    }
+    // Unmarked again, the JPEG still has the same stars.
+    app.stage_manual([jpeg], Change::Trash(false));
+    assert_eq!(stars(&app), all);
+    app.runtime.shutdown();
 }
 
 /// Until the list says which other photos change, it can't be applied. A
@@ -1436,8 +1485,9 @@ fn a_list_that_was_not_fully_checked_is_never_left_to_apply() {
     app.refresh_review();
     assert!(app.review_blocked.is_none() && app.plan.is_some());
     let old = app.plan_stop.clone().unwrap();
-    let undo = app.plan_rows.ratings[1];
-    app.undo_review_item(List::Rate, undo);
+    let mut ratings = app.plan_rows.ratings.iter().copied();
+    let undo = ratings.find(|i| matches!(i, Item::Staged { id, .. } if *id == second));
+    app.undo_review_item(List::Rate, undo.unwrap());
     assert!(app.busy && app.review_targets && app.decision(second).rating.is_none());
     let stale = Some(Writes::default());
     app.on_writes_planned(&old, stale);

@@ -44,7 +44,7 @@ at the [`python-final`](https://github.com/duartebarbosadev/PhotoSort/tree/pytho
 On an Intel Mac or Linux, [build it from source](#build-from-source).
 
 PhotoSort opens JPEG, PNG, TIFF, WebP, HEIC, GIF, BMP and most camera RAW formats, and plays common
-video formats. Ratings and rotations go into the photo's metadata or an XMP sidecar, so
+video formats. Ratings and rotations go into the photo's metadata, an XMP sidecar or both, so
 Lightroom and other editors see them.
 
 ## Six steps
