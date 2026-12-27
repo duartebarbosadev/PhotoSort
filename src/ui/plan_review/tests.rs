@@ -1515,7 +1515,7 @@ fn stars_on_a_raw_or_its_jpeg_count_for_both() {
 /// one and the old answer is dropped.
 #[test]
 fn a_list_that_was_not_fully_checked_is_never_left_to_apply() {
-    let (_dir, _trash, mut app) = raw_folder(&["IMG_1.CR2", "IMG_1.JPG", "IMG_2.CR2"]);
+    let (dir, _trash, mut app) = raw_folder(&["IMG_1.CR2", "IMG_1.JPG", "IMG_2.CR2"]);
     let [first, second] = ["IMG_1.CR2", "IMG_2.CR2"].map(|name| media_id(&app, name));
     for id in [first, second] {
         app.decisions.entry(id).or_default().rating = Some(4);
@@ -1539,7 +1539,8 @@ fn a_list_that_was_not_fully_checked_is_never_left_to_apply() {
         assert!(app.plan.is_none() && !app.busy && !app.review_stale);
     }
     // "List again", cancelled while Organize's moves are still being planned:
-    // with no output folder set, every photo has one.
+    // with another output folder, every photo has one.
+    app.output = dir.path().join("Sorted").display().to_string();
     app.review_stale = true;
     app.refresh_review();
     assert!(app.review_blocked.is_none() && app.busy && app.review_preview);
