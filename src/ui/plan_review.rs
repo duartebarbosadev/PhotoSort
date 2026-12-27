@@ -2134,6 +2134,7 @@ fn file_rows(
 impl PhotoSortApp {
     pub(super) fn set_review_plan(&mut self, plan: Option<Plan>) {
         self.retry_edit = None;
+        let plan = plan.map(|plan| self.without_unmarked(plan));
         // The Review step lists Organize's plan with every staged choice.
         let listing = self.step == Step::Review && self.retry_plan.is_none();
         let staged = if listing {
@@ -2406,6 +2407,16 @@ impl PhotoSortApp {
     /// there like an Apply: with what it did once it is done, or with what
     /// is still left.
     pub(super) fn apply_listed_plan(&mut self) {
+        if self.retry_plan.is_some() {
+            // A mark can be taken back while the list is open. One set since
+            // is not in the list, so it waits for the next one.
+            let listed = self.plan.take();
+            self.set_review_plan(listed);
+            if self.nothing_left_to_retry() {
+                self.discard_remaining_operations();
+                return;
+            }
+        }
         let retried = self.retry_plan.is_some() && self.step == Step::Review;
         if retried {
             self.review_outcome = Some(super::review_step::Outcome {

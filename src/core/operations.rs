@@ -283,6 +283,100 @@ pub struct Plan {
     #[serde(default)]
     pub completed_dependencies: HashSet<PathBuf>,
 }
+impl Plan {
+    /// Every file a Trash mark sends to the Trash here.
+    fn trashed_files(&self) -> HashSet<&Path> {
+        (self.actions.iter())
+            .filter(|action| matches!(action, Action::Trash { .. }))
+            .flat_map(Action::sources)
+            .collect()
+    }
+    /// The files listed for the Trash that stay after all, for a plan that
+    /// waited for Retry: the photos in `catalog` that are not marked any
+    /// more, and the XMP files a photo that stays uses. An XMP whose photos
+    /// are already gone still follows them. A photo that was edited since
+    /// lost its mark for that, so it is not one of them, only its XMP files
+    /// are: Retry leaves it and says why. Reads nothing from the disk.
+    pub fn kept_from_trash(
+        &self,
+        catalog: &Catalog,
+        decisions: &HashMap<MediaId, Decision>,
+    ) -> HashSet<PathBuf> {
+        let going: HashMap<PathBuf, &Source> = (self.actions.iter())
+            .filter_map(|action| match action {
+                Action::Trash { files } => Some(files),
+                _ => None,
+            })
+            .flatten()
+            .map(|source| (volume_name(catalog, &source.path), source))
+            .collect();
+        if going.is_empty() {
+            return HashSet::new();
+        }
+        // Each XMP file by the name it is for: "IMG" for "IMG.xmp", which
+        // every IMG reads, and "IMG.CR2" for "IMG.CR2.xmp". There can be an
+        // "IMG.XMP" as well where the volume minds letter case.
+        let mut xmps: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
+        for (path, source) in &going {
+            if super::catalog::is_xmp(path) {
+                let name = path.with_extension("");
+                xmps.entry(name).or_default().push(source.path.clone());
+            }
+        }
+        let mut kept = HashSet::new();
+        let mut videos = Vec::new();
+        for m in &catalog.media {
+            if decisions.get(&m.id).is_some_and(|d| d.rejected) {
+                continue;
+            }
+            let path = volume_name(catalog, &m.path);
+            if let Some(source) = going.get(&path)
+                && m.fingerprint.unchanged(&source.fingerprint)
+            {
+                kept.insert(source.path.clone());
+            }
+            kept.extend(xmps.get(&path).into_iter().flatten().cloned());
+            let name = path.with_extension("");
+            let shared = xmps.get(&name).into_iter().flatten().cloned();
+            if m.kind != MediaKind::Video {
+                kept.extend(shared);
+            } else if going.contains_key(&path) {
+                // Its photo can be gone already: the XMP was for that one,
+                // unless the video was to go as well.
+                videos.extend(shared.map(|xmp| (name.clone(), xmp)));
+            }
+        }
+        if !videos.is_empty() {
+            // A video beside photos has no part in the XMP they share.
+            let photos: HashSet<PathBuf> = (catalog.media.iter())
+                .filter(|m| m.kind != MediaKind::Video)
+                .map(|m| shared_name(catalog, &m.path))
+                .collect();
+            videos.retain(|(name, _)| !photos.contains(name));
+            kept.extend(videos.into_iter().map(|(_, xmp)| xmp));
+        }
+        kept
+    }
+    /// This plan with the files in `kept` left out of the Trash. A folder
+    /// that was to be removed once they were gone stays as well.
+    pub fn without_trashing(mut self, kept: &HashSet<PathBuf>) -> Self {
+        if kept.is_empty() {
+            return self;
+        }
+        self.actions.retain_mut(|action| match action {
+            Action::Trash { files } => {
+                let before = files.len();
+                files.retain(|source| !kept.contains(&source.path));
+                files.len() == before || !files.is_empty()
+            }
+            Action::RemoveEmptyDirectory { after, .. } => {
+                !after.iter().any(|path| kept.contains(path))
+            }
+            _ => true,
+        });
+        self
+    }
+}
 #[derive(Debug, Default)]
 pub struct Report {
     pub recovery: Option<recovery::Ticket>,
@@ -492,6 +586,19 @@ impl Report {
     /// The files whose choices in the plan are done. One whose own way to the Trash
     /// failed keeps its choice, also if the XMP it shares was written.
     pub fn applied_decisions(&self) -> HashSet<MediaId> {
+        let mut applied = self.written_choices();
+        for action in &self.remaining.actions {
+            if matches!(action, Action::Trash { .. }) {
+                for path in action.sources() {
+                    applied.remove(&MediaId::for_path(path));
+                }
+            }
+        }
+        applied
+    }
+    /// The same with the files that still wait for the Trash and read an XMP
+    /// file that was written: their stars and turn are done, their mark is not.
+    fn written_choices(&self) -> HashSet<MediaId> {
         let mut applied = Self {
             completed: self
                 .completed
@@ -523,7 +630,6 @@ impl Report {
             .collect();
         for action in &self.remaining.actions {
             let waits = match action {
-                Action::Trash { .. } => true,
                 // Stars that only have to go inside the file as well are saved.
                 Action::Metadata {
                     target,
@@ -534,7 +640,7 @@ impl Report {
             };
             if waits {
                 for id in action.changed() {
-                    if matches!(action, Action::Trash { .. }) || !done.contains(&id) {
+                    if !done.contains(&id) {
                         applied.remove(&id);
                     }
                 }
@@ -559,7 +665,7 @@ impl Report {
     /// staged. A turn counts from how the photo was then, so only what is
     /// missing of it stays, or a turn back when it was undone.
     pub fn settle_decisions(&self, decisions: &mut HashMap<MediaId, Decision>) {
-        let applied = self.applied_decisions();
+        let applied = self.written_choices();
         for action in &self.completed {
             let (rating, turns) = match action {
                 Action::Trash { .. } | Action::TrashDirectory(_) => {

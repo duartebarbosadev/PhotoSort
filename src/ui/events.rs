@@ -1061,7 +1061,15 @@ impl PhotoSortApp {
     fn on_operations_discarded(&mut self) {
         self.busy = false;
         self.recovery_ticket = None;
+        let dropped = self.nothing_left_to_retry();
+        let error = self.error.take();
         self.discard_remaining_operations();
+        if dropped {
+            // Not asked for: it says so, and what went wrong stays on screen.
+            self.error = error;
+            self.review_stale = true;
+            self.set_status("Nothing left to retry · the rest is not marked for Trash".into());
+        }
     }
 
     /// The listed ratings and turns that `written` holds without an operation
@@ -1291,6 +1299,7 @@ impl PhotoSortApp {
         self.resume_suspended = self.pending_bookmark.is_some();
         if let Some(plan) = self.applying_plan.take() {
             self.retry_plan = Some(plan);
+            self.taken_back.set(None);
             // Counted here, once: the bar and the step tabs read the number
             // on every frame, from whichever step is open.
             self.unfinished.set(None);

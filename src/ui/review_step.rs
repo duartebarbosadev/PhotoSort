@@ -174,6 +174,7 @@ impl PhotoSortApp {
     /// Lists the changes again when they may have changed: Organize's moves
     /// need a dry-run plan, which comes back from the file worker.
     pub(super) fn refresh_review(&mut self) {
+        self.drop_taken_back_plan();
         // A guard's Keep editing or Discard, or a discarded retry, drops the
         // list without an error: it is listed again.
         if self.step == Step::Review
@@ -297,7 +298,9 @@ impl PhotoSortApp {
                 left: self.changes_left(plan),
             }));
         }
-        self.unfinished.get()
+        let mut unfinished = self.unfinished.get()?;
+        unfinished.left = unfinished.left.saturating_sub(self.taken_back().0);
+        Some(unfinished)
     }
 
     /// How many photos `staged_choices` lists, without listing them: what

@@ -2621,6 +2621,83 @@ fn trash_group_that_fails_partway_retries_only_the_files_still_present() {
     assert!(!b.exists());
 }
 
+/// A Retry can leave out photos that are not marked for the Trash any more,
+/// with their XMP files, and nothing else about the saved plan can change.
+#[test]
+fn a_retry_only_differs_by_the_photos_kept_from_the_trash() {
+    let (temp, store, context, _) = fixture();
+    let trash = temp.path().join("trash");
+    fs::write(&trash, "in the way").unwrap();
+    super::super::trash_stand_in(&context.root, &trash);
+    // The photo of "gone.xmp" is in the Trash already.
+    let names = [
+        "a.jpg",
+        "gone.xmp",
+        "b.jpg",
+        "b.xmp",
+        "edited.jpg",
+        "C.CR2",
+        "C.xmp",
+        "edited.xmp",
+    ];
+    let paths = names.map(|name| context.root.join(name));
+    for name in ["gone.MOV", "c.jpg"].iter().chain(&names[1..]) {
+        fs::write(context.root.join(name), name).unwrap();
+    }
+    let trashing = |files: &[PathBuf]| Action::Trash {
+        files: (files.iter().cloned())
+            .map(|path| Source::capture(path).unwrap())
+            .collect(),
+    };
+    let plan = Plan {
+        actions: vec![
+            trashing(&paths[..1]),
+            trashing(&paths[1..2]),
+            trashing(&paths[2..4]),
+            trashing(&paths[4..5]),
+            trashing(&paths[5..7]),
+            trashing(&paths[7..]),
+        ],
+        ..Default::default()
+    };
+    let run = |plan: &Plan, ticket: Option<&Ticket>| {
+        store.execute(&context, plan, ticket, || false, |_, _| {})
+    };
+    let failed = run(&plan, None).unwrap();
+    assert_eq!(failed.remaining.actions.len(), 6);
+    // Edited since, which costs it its mark: Retry has to say so, and its
+    // XMP stays with it.
+    fs::write(&paths[4], "another picture").unwrap();
+    let ticket = failed.recovery.as_ref();
+    let marked = Decision {
+        rejected: true,
+        ..Default::default()
+    };
+    let decisions = [&paths[0], &paths[5]].map(|p| (MediaId::for_path(p), marked.clone()));
+    let catalog = Catalog::scan(&context.root, || false, |_| {}).unwrap();
+    let kept = (failed.remaining).kept_from_trash(&catalog, &HashMap::from(decisions));
+    // "c.jpg" reads "C.xmp" where the disk ignores letter case.
+    let shared = catalog.names_ignore_case;
+    let mut staying = HashSet::from([&paths[2], &paths[3], &paths[7]].map(Clone::clone));
+    staying.extend(shared.then(|| paths[6].clone()));
+    assert_eq!(kept, staying);
+    let retry = failed.remaining.clone().without_trashing(&kept);
+    fs::remove_file(&trash).unwrap();
+    let mut reordered = retry.clone();
+    reordered.actions.reverse();
+    let mut added = retry.clone();
+    let sorted = context.root.join("Sorted");
+    added.actions.push(Action::CreateDirectory { path: sorted });
+    for changed in [&reordered, &added] {
+        assert!(run(changed, ticket).is_err());
+    }
+    assert!(paths.iter().all(|path| path.exists()));
+    let done = run(&retry, ticket).unwrap();
+    assert!(matches!(&done.errors[..], [error] if error.contains("edited.jpg")));
+    let there = paths.each_ref().map(|path| path.exists());
+    assert_eq!(there, [false, false, true, true, true, false, shared, true]);
+}
+
 /// A power cut loses every journal record written since the last sync. The
 /// executor may only skip a sync where reopening still sorts each action into
 /// done, never started or, for at most one, interrupted.

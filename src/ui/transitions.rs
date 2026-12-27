@@ -68,6 +68,66 @@ impl PhotoSortApp {
         }
         false
     }
+    /// While `plan` waits for Retry: what is left of it without the photos
+    /// whose Trash mark was taken back since. The saved plan keeps them until
+    /// the Retry, so one that is marked again is part of it again.
+    pub(super) fn without_unmarked(&self, plan: Plan) -> Plan {
+        // The marks are only known once the folder has been read.
+        match &self.catalog {
+            Some(catalog) if self.retry_plan.is_some() && !self.scanning => {
+                let kept = plan.kept_from_trash(catalog, &self.decisions);
+                plan.without_trashing(&kept)
+            }
+            _ => plan,
+        }
+    }
+    /// How many changes of the saved plan were taken back, and whether that
+    /// was all of it. Worked out once for each change of the marks.
+    /// An unmarked photo can count again for its stars or turn in an XMP file
+    /// the plan still writes.
+    pub(super) fn taken_back(&self) -> (usize, bool) {
+        let Some(plan) = self.retry_plan.as_ref().filter(|_| !self.scanning) else {
+            return (0, false);
+        };
+        let revision = self.decisions.revision();
+        if let Some((known, taken_back)) = self.taken_back.get()
+            && known == revision
+        {
+            return taken_back;
+        }
+        let kept = (self.catalog.as_ref())
+            .map(|catalog| plan.kept_from_trash(catalog, &self.decisions))
+            .unwrap_or_default();
+        let taken_back = if kept.is_empty() {
+            (0, false)
+        } else {
+            let left = plan.clone().without_trashing(&kept);
+            (
+                (self.changes_left(plan)).saturating_sub(self.changes_left(&left)),
+                left.actions.is_empty(),
+            )
+        };
+        self.taken_back.set(Some((revision, taken_back)));
+        taken_back
+    }
+    pub(super) fn nothing_left_to_retry(&self) -> bool {
+        self.taken_back().1
+    }
+    /// Drops the saved plan once every mark in it was taken back.
+    pub(super) fn drop_taken_back_plan(&mut self) {
+        if self.busy || self.scanning || !self.nothing_left_to_retry() {
+            return;
+        }
+        // Tried once: the folder is read again when it fails, and finds the
+        // same plan.
+        if self.recovery_ticket.is_some() && self.drop_tried == self.recovery_ticket {
+            return;
+        }
+        self.drop_tried = self.recovery_ticket.clone();
+        // First, so the marks stay taken back also when the plan stays.
+        self.save_session();
+        self.discard_remaining_operations();
+    }
     pub(super) fn discard_remaining_operations(&mut self) {
         if self.busy {
             return;
