@@ -1327,6 +1327,102 @@ fn a_marked_jpeg_leaves_its_raw_and_their_xmp_until_the_raw_is_marked_too() {
     app.runtime.shutdown();
 }
 
+/// A Trash mark taken back while the "did not finish" card waits: Retry does
+/// not list the photo and leaves it, the XMP files it uses and the folder it
+/// is in. With no mark left, there is nothing to retry.
+#[test]
+fn a_mark_taken_back_before_retry_keeps_the_photo() {
+    use crate::core::decisions::Change;
+    let (dir, trash, mut app) = raw_folder(&[]);
+    let root = app.root.clone().unwrap();
+    let names = [
+        "Pair/IMG_1.CR2",
+        "Pair/IMG_1.CR2.xmp",
+        "Pair/IMG_1.JPG",
+        "Pair/IMG_1.JPG.xmp",
+        "Pair/IMG_1.xmp",
+        "Solo/IMG_2.JPG",
+    ];
+    for name in names {
+        std::fs::create_dir_all(root.join(name).parent().unwrap()).unwrap();
+        std::fs::write(root.join(name), name).unwrap();
+    }
+    let settle = |app: &mut PhotoSortApp| {
+        let until = std::time::Instant::now() + crate::test_support::worker_patience();
+        loop {
+            app.poll(&egui::Context::default());
+            app.refresh_review();
+            if !app.busy && !app.scanning && (!app.review_stale || app.retry_plan.is_some()) {
+                break;
+            }
+            assert!(std::time::Instant::now() < until, "worker did not finish");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    app.scan_folder(root.clone());
+    settle(&mut app);
+    let [raw, jpeg, solo] = ["IMG_1.CR2", "IMG_1.JPG", "IMG_2.JPG"].map(|n| media_id(&app, n));
+    // The Trash takes nothing while a file is in its place.
+    let stand_in = trash.path().to_path_buf();
+    std::fs::remove_dir(&stand_in).unwrap();
+    std::fs::write(&stand_in, "").unwrap();
+    app.stage_manual([raw, jpeg, solo], Change::Trash(true));
+    app.set_step(Step::Review);
+    settle(&mut app);
+    app.apply_review();
+    settle(&mut app);
+    // The RAW and the JPEG go in one step, for the XMP file they share.
+    assert_eq!(app.unfinished().map(|u| u.left), Some(2));
+
+    app.stage_manual([raw, solo], Change::Trash(false));
+    assert_eq!(app.unfinished().map(|u| u.left), Some(1));
+    // Marked again: it is part of what is left again.
+    app.stage_manual([solo], Change::Trash(true));
+    assert_eq!(app.unfinished().map(|u| u.left), Some(2));
+    app.stage_manual([solo], Change::Trash(false));
+    app.review_changes();
+    let going: Vec<_> = (app.plan.iter().flat_map(|plan| &plan.actions))
+        .flat_map(Action::sources)
+        .collect();
+    assert_eq!(going, [root.join(names[2]), root.join(names[3])]);
+    // Neither folder is left empty now, so none is to be removed.
+    assert_eq!(app.plan.as_ref().unwrap().actions.len(), 1);
+    // The Trash still refuses it: what is left is saved without the others,
+    // also without one marked again after the list was made.
+    app.decisions.entry(solo).or_default().rejected = true;
+    app.apply_listed_plan();
+    settle(&mut app);
+    assert_eq!(app.unfinished().map(|u| u.left), Some(1));
+    app.stage_manual([solo], Change::Trash(false));
+    std::fs::remove_file(&stand_in).unwrap();
+    std::fs::create_dir(&stand_in).unwrap();
+    app.review_changes();
+    app.apply_listed_plan();
+    settle(&mut app);
+    assert!(app.retry_plan.is_none() && app.error.is_none());
+    let there = names.map(|name| root.join(name).exists());
+    assert_eq!(there, [true, true, false, false, true, true]);
+    assert_eq!(walk_count(&stand_in), 2);
+
+    // The only mark of an Apply that did not finish: nothing is left of it.
+    std::fs::remove_dir_all(&stand_in).unwrap();
+    std::fs::write(&stand_in, "").unwrap();
+    app.stage_manual([solo], Change::Trash(true));
+    settle(&mut app);
+    app.apply_review();
+    settle(&mut app);
+    assert!(app.recovery_ticket.is_some());
+    app.error = None;
+    app.stage_manual([solo], Change::Trash(false));
+    settle(&mut app);
+    settle(&mut app);
+    assert!(app.retry_plan.is_none() && app.recovery_ticket.is_none());
+    assert!(app.error.is_none() && app.plan_rows.is_empty() && !app.plan_open);
+    std::fs::remove_file(&stand_in).unwrap();
+    app.runtime.shutdown();
+    drop(dir);
+}
+
 /// A RAW and a JPEG of one name can read the same XMP file, so a change to
 /// one changes the other. Its tile says so, and only when it is true.
 #[test]

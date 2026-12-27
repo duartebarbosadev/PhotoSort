@@ -967,11 +967,18 @@ impl Store {
                 ticket == Some(&previous.ticket),
                 "An unfinished file plan changed; reopen the library before applying"
             );
+            // Only files whose Trash mark was taken back may be missing.
+            let saved = previous.report.remaining;
+            let going = plan.trashed_files();
+            let kept = (saved.trashed_files().difference(&going))
+                .map(|path| path.to_path_buf())
+                .collect();
+            let saved = saved.without_trashing(&kept);
             ensure!(
-                plan.completed_dependencies == previous.report.remaining.completed_dependencies
-                    && plan.output_root == previous.report.remaining.output_root
+                plan.completed_dependencies == saved.completed_dependencies
+                    && plan.output_root == saved.output_root
                     && serde_json::to_value(&plan.actions)?
-                        == serde_json::to_value(&previous.report.remaining.actions)?,
+                        == serde_json::to_value(&saved.actions)?,
                 "Retry must use the exact unfinished destinations and source checks"
             );
         } else {

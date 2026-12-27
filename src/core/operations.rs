@@ -266,6 +266,93 @@ pub struct Plan {
     #[serde(default)]
     pub completed_dependencies: HashSet<PathBuf>,
 }
+impl Plan {
+    /// Every file a Trash mark sends to the Trash here.
+    fn trashed_files(&self) -> HashSet<&Path> {
+        (self.actions.iter())
+            .filter(|action| matches!(action, Action::Trash { .. }))
+            .flat_map(Action::sources)
+            .collect()
+    }
+    /// The files listed for the Trash that stay after all, for a plan that
+    /// waited for Retry: the photos in `catalog` that are not marked any
+    /// more, and the XMP files a photo that stays uses. An XMP whose photos
+    /// are already gone still follows them. A photo that was edited since
+    /// lost its mark for that, so it is not one of them: Retry leaves it and
+    /// says why. Reads nothing from the disk.
+    pub fn kept_from_trash(
+        &self,
+        catalog: &Catalog,
+        decisions: &HashMap<MediaId, Decision>,
+    ) -> HashSet<PathBuf> {
+        let going: HashMap<PathBuf, &Source> = (self.actions.iter())
+            .filter_map(|action| match action {
+                Action::Trash { files } => Some(files),
+                _ => None,
+            })
+            .flatten()
+            .map(|source| (volume_name(catalog, &source.path), source))
+            .collect();
+        // "IMG.xmp" and "IMG.CR2.xmp" are both used under the name "IMG".
+        let names: HashSet<PathBuf> = (going.keys())
+            .filter(|path| MediaKind::from_path(path).is_none())
+            .map(|path| path.with_extension(""))
+            .flat_map(|name| [name.with_extension(""), name])
+            .collect();
+        let mut kept = HashSet::new();
+        let mut users = Vec::new();
+        for m in &catalog.media {
+            if decisions.get(&m.id).is_some_and(|d| d.rejected) {
+                continue;
+            }
+            let path = volume_name(catalog, &m.path);
+            match going.get(&path) {
+                Some(source) if !m.fingerprint.unchanged(&source.fingerprint) => continue,
+                Some(source) => {
+                    kept.insert(source.path.clone());
+                }
+                // The XMP of a photo is not for the video beside it, also
+                // once that photo is gone.
+                None if m.kind == MediaKind::Video => continue,
+                None => {}
+            }
+            if names.contains(&path.with_extension("")) {
+                users.push(m.path.as_path());
+            }
+        }
+        if !users.is_empty() {
+            let index = catalog.companion_index();
+            // With every photo going, all that a photo uses follows it.
+            let every = catalog.media.iter().map(|m| m.id).collect();
+            kept.extend(
+                (users.into_iter())
+                    .flat_map(|path| trash_followers_for(&index, path, &every))
+                    .filter_map(|path| going.get(&volume_name(catalog, &path)))
+                    .map(|source| source.path.clone()),
+            );
+        }
+        kept
+    }
+    /// This plan with the files in `kept` left out of the Trash. A folder
+    /// that was to be removed once they were gone stays as well.
+    pub fn without_trashing(mut self, kept: &HashSet<PathBuf>) -> Self {
+        if kept.is_empty() {
+            return self;
+        }
+        self.actions.retain_mut(|action| match action {
+            Action::Trash { files } => {
+                let before = files.len();
+                files.retain(|source| !kept.contains(&source.path));
+                files.len() == before || !files.is_empty()
+            }
+            Action::RemoveEmptyDirectory { after, .. } => {
+                !after.iter().any(|path| kept.contains(path))
+            }
+            _ => true,
+        });
+        self
+    }
+}
 #[derive(Debug, Default)]
 pub struct Report {
     pub recovery: Option<recovery::Ticket>,
@@ -1012,10 +1099,14 @@ struct Prepared<'a> {
 /// "IMG" for every file that "IMG.xmp" is about: one name where the volume
 /// ignores letter case is one XMP file.
 fn shared_name(catalog: &Catalog, path: &Path) -> PathBuf {
-    let name = path.with_extension("");
-    match name.to_str() {
+    volume_name(catalog, &path.with_extension(""))
+}
+/// One spelling for every path that is the same file on the library's volume:
+/// "IMG.xmp" and "img.xmp" are one XMP file where it ignores letter case.
+fn volume_name(catalog: &Catalog, path: &Path) -> PathBuf {
+    match path.to_str() {
         Some(text) => PathBuf::from(catalog.name_key(text).into_owned()),
-        None => name,
+        None => path.to_path_buf(),
     }
 }
 

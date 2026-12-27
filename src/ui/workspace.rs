@@ -446,6 +446,11 @@ pub struct PhotoSortApp {
     applied_before: usize,
     retry_edit: Option<plan_review::Edit>,
     recovery_ticket: Option<crate::core::operations::recovery::Ticket>,
+    /// What [`PhotoSortApp::taken_back`] found, by the revision of the
+    /// decisions it looked at.
+    taken_back: std::cell::Cell<Option<(u64, (usize, bool))>>,
+    /// The saved plan that was to be dropped with its last mark.
+    drop_tried: Option<crate::core::operations::recovery::Ticket>,
     applying_plan: Option<Plan>,
     plan_stop: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// The window was closed while a plan was being made: the plan is
@@ -771,6 +776,8 @@ impl PhotoSortApp {
             applied_before: 0,
             retry_edit: None,
             recovery_ticket: None,
+            taken_back: Default::default(),
+            drop_tried: None,
             applying_plan: None,
             plan_stop: None,
             close_after_planning: false,
