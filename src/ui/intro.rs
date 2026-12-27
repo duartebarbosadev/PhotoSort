@@ -962,6 +962,9 @@ mod playback_tests {
         run(&mut app, vec![key(egui::Key::Num2)]);
         assert!(matches!(app.intro, Intro::Playing(_)), "the key is held");
         assert!(app.step_intros_dropped.is_empty());
+        // The first of these was the real film, which a slow computer can
+        // already have shown.
+        app.preferences.step_intros_shown.clear();
         // Started by itself: out of the way, and gone at the first key.
         starting(&mut app, &ctx, Clip::Step(step), Start::First);
         run(&mut app, vec![]);
