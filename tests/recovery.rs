@@ -162,13 +162,24 @@ fn move_migrates_decisions_and_new_fingerprints_without_marking_them_applied() {
             rating: Some(4),
             orientation: None,
             also_for: Vec::new(),
+            turns: Vec::new(),
         }],
         ..Default::default()
     };
     let applied = run(&metadata, &c.root.join("journal"));
     assert!(applied.errors.is_empty());
     session.apply_report(&applied);
-    assert_eq!(session.decisions.len(), 1);
+    // Only the stars were written: the turn and the mark are still to do.
+    let decision = &session.decisions[&after.media[0].id];
+    assert_eq!(
+        (decision.rating, decision.turns, decision.rejected),
+        (None, 1, true)
+    );
+    let other = &session.decisions[&after.media[1].id];
+    assert_eq!(
+        (other.rating, other.turns, other.rejected),
+        (Some(4), 1, true)
+    );
 }
 #[test]
 fn session_merge_preserves_preexisting_destination_decisions() {

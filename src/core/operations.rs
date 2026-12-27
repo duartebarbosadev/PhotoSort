@@ -90,8 +90,10 @@ pub enum Action {
         orientation: Option<u8>,
         /// The other photos that read the XMP file, so they get the rating
         /// and turn too. What was staged or suggested for them is done.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         also_for: Vec<MediaId>,
+        /// The staged quarter turns that `orientation` holds, by photo: two
+        /// that share an XMP file can both be turned.
+        turns: Vec<(Source, u8)>,
     },
 }
 /// "1 file", "3 files".
@@ -487,7 +489,7 @@ impl Report {
             .collect()
     }
 
-    /// The files whose choices are done. One whose own way to the Trash
+    /// The files whose choices in the plan are done. One whose own way to the Trash
     /// failed keeps its choice, also if the XMP it shares was written.
     pub fn applied_decisions(&self) -> HashSet<MediaId> {
         let mut applied = Self {
@@ -539,6 +541,69 @@ impl Report {
             }
         }
         applied
+    }
+
+    /// The photos whose staged turn this run wrote, as they were reviewed.
+    pub fn turned(&self) -> impl Iterator<Item = &Source> {
+        (self.completed.iter())
+            .filter_map(|action| match action {
+                Action::Metadata { turns, .. } => Some(turns),
+                _ => None,
+            })
+            .flatten()
+            .map(|(source, _)| source)
+    }
+
+    /// Takes what this run did out of `decisions`. A choice can be newer than
+    /// the plan: one made while an unfinished plan waited for Retry stays
+    /// staged. A turn counts from how the photo was then, so only what is
+    /// missing of it stays, or a turn back when it was undone.
+    pub fn settle_decisions(&self, decisions: &mut HashMap<MediaId, Decision>) {
+        let applied = self.applied_decisions();
+        for action in &self.completed {
+            let (rating, turns) = match action {
+                Action::Trash { .. } | Action::TrashDirectory(_) => {
+                    for path in action.sources() {
+                        decisions.remove(&MediaId::for_path(path));
+                    }
+                    continue;
+                }
+                Action::Metadata { rating, turns, .. } => (rating, turns),
+                _ => continue,
+            };
+            let staged: HashMap<MediaId, u8> = (turns.iter())
+                .map(|(source, turns)| (MediaId::for_path(&source.path), *turns))
+                .collect();
+            // With the photos that read the XMP file it wrote.
+            let mut photos = action.changed();
+            photos.retain(|id| applied.contains(id));
+            // They turn together, so a turn back of one would also undo the
+            // turn another one still has.
+            let still_turned = photos.iter().any(|id| {
+                (decisions.get(id)).is_some_and(|d| !d.rejected && !d.turns.is_multiple_of(4))
+            });
+            for id in photos {
+                let now = decisions.get(&id).map_or(0, |d| d.turns % 4);
+                let written = match staged.get(&id) {
+                    Some(_) if now == 0 && still_turned => 0,
+                    Some(written) => written % 4,
+                    // It turned along with the photo that was turned.
+                    None if now != 0 => turns.first().map_or(0, |(_, turns)| turns % 4),
+                    None => 0,
+                };
+                if written == 0 && !decisions.contains_key(&id) {
+                    continue;
+                }
+                let decision = decisions.entry(id).or_default();
+                if decision.rating == *rating {
+                    decision.rating = None;
+                }
+                decision.turns = (now + 4 - written) % 4;
+                if decision.is_empty() {
+                    decisions.remove(&id);
+                }
+            }
+        }
     }
 
     /// The files the completed operations changed, with the photos that read
@@ -896,6 +961,13 @@ pub fn decisions_plan_with_followers(
         stars_inside,
     } in prepared
     {
+        let turn = || {
+            let source = Source {
+                path: media.path.clone(),
+                fingerprint: media.fingerprint,
+            };
+            (source, d.turns)
+        };
         anyhow::ensure!(!cancelled(), "File planning cancelled");
         if let Some(together) = shared_sidecars.get(&key).filter(|t| t.written()) {
             // A planned shared sidecar must never silently override a companion's
@@ -917,6 +989,7 @@ pub fn decisions_plan_with_followers(
                     rating: d.rating,
                     orientation: inside,
                     also_for: Vec::new(),
+                    turns: inside.map(|_| turn()).into_iter().collect(),
                 });
             }
             if d.rating.is_none() && orientation.is_none() {
@@ -931,6 +1004,7 @@ pub fn decisions_plan_with_followers(
                 source,
                 rating,
                 orientation: turned,
+                turns,
                 ..
             } = &mut actions[index]
         {
@@ -952,6 +1026,7 @@ pub fn decisions_plan_with_followers(
             );
             *rating = rating.or(d.rating);
             *turned = turned.or(orientation);
+            turns.extend(orientation.map(|_| turn()));
             continue;
         }
         let sidecar_before = Fingerprint::read(&sidecar).ok();
@@ -981,6 +1056,7 @@ pub fn decisions_plan_with_followers(
             rating: d.rating,
             orientation,
             also_for,
+            turns: orientation.map(|_| turn()).into_iter().collect(),
         });
     }
     actions.extend(also_inside);

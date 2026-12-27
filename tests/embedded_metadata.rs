@@ -548,6 +548,214 @@ fn photos_that_meet_in_one_xmp_file_are_turned_once() {
         }
     }
 }
+/// A choice changed while an Apply waits for Retry is not lost: Retry saves
+/// what it listed, and what is still missing stays staged. Applying that ends
+/// with the photos as if the last choices had been applied right away.
+#[test]
+fn a_choice_changed_before_retry_stays_staged() {
+    use operations::recovery::{Context, Store};
+    use photosort::core::session::Session;
+    let of = |rating, turns| Decision {
+        rating,
+        turns,
+        ..Default::default()
+    };
+    let trashed = |rating| Decision {
+        rejected: true,
+        rating,
+        ..Default::default()
+    };
+    let none = Decision::default;
+    let embed = WritePolicy::EmbedWhenSupported;
+    // What Apply listed, what is staged when Retry runs, and what is left.
+    // Each for a RAW and its JPEG, which share an XMP file.
+    let mut cases = vec![
+        (
+            "other stars",
+            [of(Some(4), 0), of(Some(4), 0)],
+            [of(Some(5), 0), of(Some(5), 0)],
+            [of(Some(5), 0), of(Some(5), 0)],
+        ),
+        (
+            "nothing new",
+            [of(Some(4), 1), of(Some(4), 0)],
+            [of(Some(4), 1), of(Some(4), 0)],
+            [none(), none()],
+        ),
+        (
+            "stars added to a turn",
+            [of(None, 1), none()],
+            [of(Some(5), 1), of(Some(5), 0)],
+            [of(Some(5), 0), of(Some(5), 0)],
+        ),
+        (
+            "turned further",
+            [of(None, 1), of(None, 1)],
+            [of(None, 3), of(None, 3)],
+            [of(None, 2), of(None, 2)],
+        ),
+        (
+            "turned back",
+            [of(Some(4), 1), of(Some(4), 1)],
+            [of(Some(4), 0), of(Some(4), 0)],
+            [of(None, 3), of(None, 3)],
+        ),
+        (
+            "turned back, with nothing else staged",
+            [of(None, 1), of(None, 1)],
+            [none(), none()],
+            [of(None, 3), of(None, 3)],
+        ),
+        (
+            "one of the two turned back",
+            [of(None, 1), of(None, 1)],
+            [none(), of(None, 1)],
+            [none(), none()],
+        ),
+        (
+            "turned back beside one marked for the Trash",
+            [of(None, 1), of(None, 1)],
+            [
+                none(),
+                Decision {
+                    turns: 1,
+                    ..trashed(None)
+                },
+            ],
+            [of(None, 3), trashed(None)],
+        ),
+        (
+            "the JPEG turned in place of the RAW",
+            [of(None, 1), none()],
+            [none(), of(None, 3)],
+            [none(), of(None, 2)],
+        ),
+        (
+            "the JPEG turned like the RAW, which turns it already",
+            [of(None, 1), none()],
+            [of(None, 1), of(None, 1)],
+            [none(), none()],
+        ),
+        (
+            "marked for the Trash",
+            [of(Some(4), 0), of(Some(4), 0)],
+            [of(Some(4), 0), trashed(Some(4))],
+            [none(), trashed(None)],
+        ),
+    ]
+    .into_iter()
+    .map(|(case, listed, now, left)| (case, Some(true), embed, listed, now, left))
+    .collect::<Vec<_>>();
+    // Nothing new, where the turn goes inside the JPEG and the stars in both,
+    // and where only the XMP file has the stars.
+    for (xmp, policy, turns) in [(false, embed, 1), (true, WritePolicy::SidecarOnly, 0)] {
+        let listed = || [of(Some(4), 0), of(Some(4), turns)];
+        let left = [none(), none()];
+        cases.push(("unchanged", Some(xmp), policy, listed(), listed(), left));
+    }
+    // The change goes inside a JPEG of its own.
+    cases.push((
+        "alone",
+        None,
+        embed,
+        [none(), of(Some(4), 1)],
+        [none(), of(Some(5), 2)],
+        [none(), of(Some(5), 1)],
+    ));
+    // The JPEG and the XMP file: also a JPEG with the RAW's full name.
+    let names = [("pair.JPG", "pair.xmp"), ("pair.ARW.JPG", "pair.ARW.xmp")];
+    let cases = names.map(|names| cases.iter().cloned().map(move |case| (names, case)));
+    // `pair` is whether the two have an XMP file already.
+    for ((jpeg, xmp_name), (case, pair, policy, listed, now, left)) in cases.into_iter().flatten() {
+        // Without an XMP file, only the first two names share one.
+        if jpeg == "pair.ARW.JPG" && pair != Some(true) {
+            continue;
+        }
+        let case = format!("{case}: {jpeg}");
+        let (temp, direct) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let journals = tempfile::tempdir().unwrap();
+        let folder = temp.path().canonicalize().unwrap();
+        let store = Store::new(journals.path().canonicalize().unwrap());
+        let paths = [folder.join("pair.ARW"), folder.join(jpeg)];
+        std::fs::copy(fixture(), &paths[1]).unwrap();
+        if let Some(xmp) = pair {
+            std::fs::write(&paths[0], b"fixture").unwrap();
+            if xmp {
+                metadata::write_xmp(folder.join(xmp_name), Some(1), Some(1)).unwrap();
+            }
+        }
+        for file in std::fs::read_dir(&folder).unwrap() {
+            let file = file.unwrap();
+            std::fs::copy(file.path(), direct.path().join(file.file_name())).unwrap();
+        }
+        let ids = [&paths[0], &paths[1]].map(|path| MediaId::for_path(path));
+        let staged = |choices: [Decision; 2]| -> HashMap<MediaId, Decision> {
+            let choices = ids.into_iter().zip(choices);
+            choices.filter(|(_, d)| !d.is_empty()).collect()
+        };
+        let scan = || Catalog::scan(&folder, || false, |_| {}).unwrap();
+        let context = |catalog: &Catalog, decisions: &HashMap<MediaId, Decision>| {
+            let index = (catalog.media.iter().enumerate())
+                .map(|(i, m)| (m.id, i))
+                .collect();
+            let session = Session {
+                decisions: decisions.clone(),
+                ..Default::default()
+            };
+            Context::capture_catalog(false, catalog, &index, session, Default::default())
+        };
+        let catalog = scan();
+        let (listed, now) = (staged(listed), staged(now));
+        let first = plan(&catalog, &listed, policy);
+        let stopped = store
+            .execute_stoppable(
+                &context(&catalog, &listed),
+                &first,
+                None,
+                || false,
+                || true,
+                |_, _| {},
+            )
+            .unwrap();
+        assert!(stopped.completed.is_empty(), "{case}");
+        let retried = store
+            .execute(
+                &context(&catalog, &now),
+                &stopped.remaining,
+                stopped.recovery.as_ref(),
+                || false,
+                |_, _| {},
+            )
+            .unwrap();
+        assert!(retried.errors.is_empty(), "{case}: {:?}", retried.errors);
+        // Read again as when the folder is opened later.
+        let mut session = Session::load(&folder).unwrap();
+        let catalog = scan();
+        session.reconcile(&catalog.media);
+        assert_eq!(session.decisions, staged(left), "{case}");
+        if session.decisions.values().any(|d| d.rejected) {
+            continue;
+        }
+        let rest = plan(&catalog, &session.decisions, policy);
+        let report = operations::execute(&rest, journals.path(), || false, |_, _| {}).unwrap();
+        assert!(report.errors.is_empty(), "{case}: {:?}", report.errors);
+        let catalog = Catalog::scan(direct.path(), || false, |_| {}).unwrap();
+        let chosen = (catalog.media.iter())
+            .filter_map(|m| Some((m.id, now.get(&MediaId::for_path(&folder.join(m.name())))?)))
+            .map(|(id, decision)| (id, decision.clone()))
+            .collect();
+        let at_once = plan(&catalog, &chosen, policy);
+        let report = operations::execute(&at_once, journals.path(), || false, |_, _| {}).unwrap();
+        assert!(report.errors.is_empty(), "{case}: {:?}", report.errors);
+        for m in &catalog.media {
+            let [saved, expected] = [&folder.join(m.name()), &m.path].map(|path| {
+                let saved = metadata::read(path);
+                (saved.rating, saved.orientation)
+            });
+            assert_eq!(saved, expected, "{case}: {}", m.name());
+        }
+    }
+}
 /// Nothing can go inside a write-protected JPEG, so an XMP file has it all:
 /// the one of its RAW, or its own when the RAW has its own too. An XMP file
 /// that says so already, from a run that was cut off, is not a clash.
