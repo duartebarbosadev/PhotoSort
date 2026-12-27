@@ -371,8 +371,8 @@ impl Catalog {
     }
 
     /// The key under which the library's volume keeps one name: two paths
-    /// with the same key may be one folder there. Only a hint where it is
-    /// not the path itself; the volume has the last word.
+    /// with the same key are one folder or file there. A folder of another
+    /// volume inside the library can differ.
     pub fn name_key<'a>(&self, path: &'a str) -> std::borrow::Cow<'a, str> {
         text::name_key(path, self.names_ignore_case, self.names_ignore_form)
     }
@@ -738,12 +738,14 @@ fn is_jpeg(path: &Path) -> bool {
 /// Neither may be a link, and a folder that cannot be opened counts as no.
 pub(crate) fn one_folder_on_disk(a: &Path, b: &Path) -> bool {
     let folder = |path: &Path| std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir());
-    folder(a) && folder(b) && same_file::is_same_file(a, b).unwrap_or(false)
+    folder(a) && folder(b) && one_on_disk(a, b)
+}
+fn one_on_disk(a: &Path, b: &Path) -> bool {
+    same_file::is_same_file(a, b).unwrap_or(false)
 }
 
-/// Asks the volume once, with a folder the scan found: spelled in the other
-/// letter case, is it still that folder? Unknown counts as no, which plans
-/// as before.
+/// Asks the volume once: spelled in the other letter case, is a photo the
+/// scan found still that photo? Unknown counts as no, which plans as before.
 fn names_ignore_case(catalog: &Catalog) -> bool {
     let swap = |c: char| {
         if c.is_ascii_lowercase() {
@@ -752,34 +754,43 @@ fn names_ignore_case(catalog: &Catalog) -> bool {
             c.to_ascii_lowercase()
         }
     };
-    catalog
-        .directories
-        .iter()
-        .find_map(|folder| {
-            let name = folder.file_name()?.to_str()?;
-            let identity = catalog.directory_identities.get(folder)?;
-            (name.contains(|c: char| c.is_ascii_alphabetic()) && *identity != [0; 4]).then(|| {
-                let other = folder.with_file_name(name.chars().map(swap).collect::<String>());
-                one_folder_on_disk(folder, &other)
-            })
-        })
-        .unwrap_or(false)
+    still_found(catalog, |name| {
+        name.contains(|c: char| c.is_ascii_alphabetic())
+            .then(|| name.chars().map(swap).collect())
+    })
 }
 
-/// Asks the volume once, with a folder the scan found whose name has
+/// Asks the volume once, with a photo or folder the scan found whose name has
 /// accents: spelled in the other form, composed for decomposed, is it still
-/// that folder? A library with no such folder has nothing to merge. Unknown
-/// counts as no, which plans as before.
+/// found? A library with no such name has nothing to merge. Unknown counts as
+/// no, which plans as before.
 fn names_ignore_form(catalog: &Catalog) -> bool {
-    catalog
-        .directories
-        .iter()
-        .find_map(|folder| {
-            let other = text::other_form(folder.file_name()?.to_str()?)?;
-            let identity = catalog.directory_identities.get(folder)?;
-            (*identity != [0; 4]).then(|| one_folder_on_disk(folder, &folder.with_file_name(other)))
+    still_found(catalog, text::other_form)
+}
+
+/// Whether the volume finds a photo under the `other` spelling of its name,
+/// or a folder where no photo has one. Never the library's own folder: for a
+/// drive opened at its top, that name is on the disk it is mounted on.
+fn still_found(catalog: &Catalog, other: impl Fn(&str) -> Option<String>) -> bool {
+    let other = |path: &Path| Some(path.with_file_name(other(path.file_name()?.to_str()?)?));
+    let photo = catalog.media.iter().find_map(|media| {
+        let other = other(&media.path)?;
+        (media.fingerprint.identity != [0; 4]).then(|| {
+            // Both spellings listed are two files, or one with two names. A
+            // link with the other spelling is not listed.
+            let file = std::fs::symlink_metadata(&other).is_ok_and(|m| m.is_file());
+            file && one_on_disk(&media.path, &other)
+                && catalog.media.iter().all(|m| m.path != other)
         })
-        .unwrap_or(false)
+    });
+    let folder = || {
+        catalog.directories.iter().find_map(|folder| {
+            let other = other(folder).filter(|_| *folder != catalog.root)?;
+            let identity = catalog.directory_identities.get(folder)?;
+            (*identity != [0; 4]).then(|| one_folder_on_disk(folder, &other))
+        })
+    };
+    photo.or_else(folder).unwrap_or(false)
 }
 
 /// Why a chosen photo folder can't be opened. The raw OS error belongs in

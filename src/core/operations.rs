@@ -88,6 +88,9 @@ pub enum Action {
         target: metadata::WriteTarget,
         rating: Option<u8>,
         orientation: Option<u8>,
+        /// The other photos that read the XMP file, so they get the rating
+        /// and turn too. What was staged or suggested for them is done.
+        also_for: Vec<MediaId>,
         /// The staged quarter turns that `orientation` holds, by photo: two
         /// that share an XMP file can both be turned.
         turns: Vec<(Source, u8)>,
@@ -231,6 +234,17 @@ impl Action {
                 )
             }
         }
+    }
+    /// The files this changes: its sources, and the photos that read the XMP
+    /// file it writes.
+    fn changed(&self) -> Vec<MediaId> {
+        let mut ids: Vec<_> = (self.sources().into_iter())
+            .map(MediaId::for_path)
+            .collect();
+        if let Self::Metadata { also_for, .. } = self {
+            ids.extend(also_for);
+        }
+        ids
     }
     pub fn sources(&self) -> Vec<&Path> {
         match self {
@@ -477,7 +491,7 @@ impl Report {
 
     /// The files whose choices in the plan are done. One whose own way to the Trash
     /// failed keeps its choice, also if the XMP it shares was written.
-    pub fn applied_decisions(&self, media: &[Media]) -> HashSet<MediaId> {
+    pub fn applied_decisions(&self) -> HashSet<MediaId> {
         let mut applied = Self {
             completed: self
                 .completed
@@ -492,7 +506,7 @@ impl Report {
                 .collect(),
             ..Default::default()
         }
-        .affected_media(media);
+        .affected_media();
         // Turned, or gone: never done a second time.
         let done: HashSet<_> = (self.completed.iter())
             .filter(|a| {
@@ -505,40 +519,24 @@ impl Report {
                         }
                 )
             })
-            .flat_map(Action::sources)
+            .flat_map(Action::changed)
             .collect();
-        let mut unturned = HashSet::new();
         for action in &self.remaining.actions {
-            if matches!(action, Action::Trash { .. }) {
-                for path in action.sources() {
-                    applied.remove(&MediaId::for_path(path));
-                }
-            }
-            let Action::Metadata {
-                source,
-                target,
-                orientation,
-                ..
-            } = action
-            else {
-                continue;
+            let waits = match action {
+                Action::Trash { .. } => true,
+                // Stars that only have to go inside the file as well are saved.
+                Action::Metadata {
+                    target,
+                    orientation,
+                    ..
+                } => *target != metadata::WriteTarget::AlsoEmbedded || orientation.is_some(),
+                _ => false,
             };
-            // Stars that only have to go inside the file as well are saved.
-            if (*target != metadata::WriteTarget::AlsoEmbedded || orientation.is_some())
-                && !done.contains(source.path.as_path())
-            {
-                applied.remove(&MediaId::for_path(&source.path));
-            }
-            // The turn of any photo of that name can be in this one.
-            if *target == metadata::WriteTarget::Sidecar && orientation.is_some() {
-                unturned.insert(source.path.with_extension(""));
-            }
-        }
-        if !unturned.is_empty() {
-            for m in media {
-                if unturned.contains(&m.path.with_extension("")) && !done.contains(m.path.as_path())
-                {
-                    applied.remove(&m.id);
+            if waits {
+                for id in action.changed() {
+                    if matches!(action, Action::Trash { .. }) || !done.contains(&id) {
+                        applied.remove(&id);
+                    }
                 }
             }
         }
@@ -560,45 +558,25 @@ impl Report {
     /// the plan: one made while an unfinished plan waited for Retry stays
     /// staged. A turn counts from how the photo was then, so only what is
     /// missing of it stays, or a turn back when it was undone.
-    pub fn settle_decisions(&self, media: &[Media], decisions: &mut HashMap<MediaId, Decision>) {
-        let applied = self.applied_decisions(media);
-        // The photos that read one XMP file, "IMG.xmp", by its name.
-        let mut sharing = HashMap::<PathBuf, Vec<MediaId>>::new();
-        for m in media.iter().filter(|m| applied.contains(&m.id)) {
-            let name = m.path.with_extension("");
-            sharing.entry(name).or_default().push(m.id);
-        }
+    pub fn settle_decisions(&self, decisions: &mut HashMap<MediaId, Decision>) {
+        let applied = self.applied_decisions();
         for action in &self.completed {
-            let (source, target, rating, turns) = match action {
+            let (rating, turns) = match action {
                 Action::Trash { .. } | Action::TrashDirectory(_) => {
                     for path in action.sources() {
                         decisions.remove(&MediaId::for_path(path));
                     }
                     continue;
                 }
-                Action::Metadata {
-                    source,
-                    target,
-                    rating,
-                    turns,
-                    ..
-                } => (source, target, rating, turns),
+                Action::Metadata { rating, turns, .. } => (rating, turns),
                 _ => continue,
             };
             let staged: HashMap<MediaId, u8> = (turns.iter())
                 .map(|(source, turns)| (MediaId::for_path(&source.path), *turns))
                 .collect();
-            let mut photos = HashSet::from([MediaId::for_path(&source.path)]);
-            if *target == metadata::WriteTarget::Sidecar {
-                photos.extend(
-                    (sharing.get(&source.path.with_extension("")))
-                        .into_iter()
-                        .flatten(),
-                );
-            }
+            // With the photos that read the XMP file it wrote.
+            let mut photos = action.changed();
             photos.retain(|id| applied.contains(id));
-            // `media` can lack a photo whose choice was undone since.
-            photos.extend(staged.keys());
             // They turn together, so a turn back of one would also undo the
             // turn another one still has.
             let still_turned = photos.iter().any(|id| {
@@ -628,33 +606,10 @@ impl Report {
         }
     }
 
-    /// A shared XMP write also affects RAW/JPEG companions. Resolve from the
-    /// catalog, without filesystem reads or another scan on the UI thread.
-    pub fn affected_media(&self, media: &[Media]) -> HashSet<MediaId> {
-        let mut ids: HashSet<_> = self
-            .completed
-            .iter()
-            .flat_map(Action::sources)
-            .map(MediaId::for_path)
-            .collect();
-        let stems: HashSet<_> = self
-            .completed
-            .iter()
-            .filter_map(|action| match action {
-                Action::Metadata {
-                    source,
-                    target: metadata::WriteTarget::Sidecar,
-                    ..
-                } => Some(source.path.with_extension("")),
-                _ => None,
-            })
-            .collect();
-        for item in media {
-            if item.kind != MediaKind::Video && stems.contains(&item.path.with_extension("")) {
-                ids.insert(item.id);
-            }
-        }
-        ids
+    /// The files the completed operations changed, with the photos that read
+    /// an XMP file they wrote for another one.
+    pub fn affected_media(&self) -> HashSet<MediaId> {
+        self.completed.iter().flat_map(Action::changed).collect()
     }
 }
 
@@ -900,6 +855,8 @@ pub fn decisions_plan_with_followers(
     let (mut actions, seen) = trash_actions(catalog, &rejected, followers, &cancelled)?;
     // The action that writes each sidecar, by its place in `actions`.
     let mut writes: HashMap<PathBuf, usize> = HashMap::new();
+    // How many of the changed photos read each sidecar.
+    let mut readers: HashMap<PathBuf, usize> = HashMap::new();
     // Written last: the XMP file is what the app itself reads.
     let mut also_inside = Vec::new();
     let mut names: HashMap<PathBuf, Vec<&Media>> = HashMap::new();
@@ -943,9 +900,9 @@ pub fn decisions_plan_with_followers(
                 .any(|m| metadata::own_sidecar(&m.path).is_file())
         {
             sidecar = metadata::own_sidecar(&media.path);
-            if target == metadata::WriteTarget::Sidecar {
-                target = metadata::WriteTarget::OwnSidecar;
-            }
+        }
+        if target == metadata::WriteTarget::Sidecar {
+            target = xmp_target(&media.path, &sidecar);
         }
         let orientation =
             (d.turns > 0).then(|| metadata::rotate_orientation(meta.orientation, d.turns));
@@ -959,16 +916,17 @@ pub fn decisions_plan_with_followers(
         // Written before the photo had an XMP file, or while a RAW shared it.
         let stars_inside =
             embeds && shares && sidecar.is_file() && metadata::has_stars_inside(&media.path);
-        if shares && (stars_inside || kept.count() > 1) {
-            shared_sidecars
-                .entry(sidecar.clone())
-                .or_insert_with(|| Together::reading(sidecar.is_file().then_some(&sidecar)))
-                .add(embeds, d);
-        }
+        let shared = shares && (stars_inside || kept.count() > 1);
+        let key = volume_name(catalog, &sidecar);
+        let lends = shares && !sidecar.is_file() && owner_of(catalog, &names, &sidecar).is_some();
+        *readers.entry(key.clone()).or_default() += 1;
         prepared.push(Prepared {
             media,
             decision: d,
             sidecar,
+            key,
+            shared,
+            lends,
             target,
             orientation,
             pixels: turns_pixels(&media.path, policy, &meta, d.rating, orientation),
@@ -976,13 +934,26 @@ pub fn decisions_plan_with_followers(
             stars_inside,
         });
     }
+    for p in &prepared {
+        // "IMG.CR2.xmp" is the own file of "IMG.CR2" and also the one that
+        // "IMG.CR2.jpg" reads.
+        if p.shared || readers[&p.key] > 1 {
+            shared_sidecars
+                .entry(p.key.clone())
+                .or_insert_with(|| Together::reading(p.sidecar.is_file().then_some(&p.sidecar)))
+                .add(p.embeds, p.decision);
+        }
+    }
     // A RAW writes the XMP file it shares, whichever name comes first: only
     // the others can hold the stars themselves too.
-    prepared.sort_by_key(|p| p.embeds);
+    prepared.sort_by_key(|p| (p.lends, p.embeds));
     for Prepared {
         media,
         decision: d,
         sidecar,
+        key,
+        shared: _,
+        lends: _,
         mut target,
         mut orientation,
         pixels,
@@ -998,15 +969,15 @@ pub fn decisions_plan_with_followers(
             (source, d.turns)
         };
         anyhow::ensure!(!cancelled(), "File planning cancelled");
-        if let Some(together) = shared_sidecars.get(&sidecar).filter(|t| t.written()) {
+        if let Some(together) = shared_sidecars.get(&key).filter(|t| t.written()) {
             // A planned shared sidecar must never silently override a companion's
             // separately embedded edit. Resolve the whole edited stem consistently.
-            target = metadata::WriteTarget::Sidecar;
+            target = xmp_target(&media.path, &sidecar);
             let inside = orientation.filter(|_| embeds && together.turns_inside());
             if inside.is_some() {
                 orientation = None;
             }
-            let stars = d.rating.is_some() && (stars_inside || writes.contains_key(&sidecar));
+            let stars = d.rating.is_some() && (stars_inside || writes.contains_key(&key));
             if embeds && (inside.is_some() || stars) {
                 also_inside.push(Action::Metadata {
                     source: Source {
@@ -1017,6 +988,7 @@ pub fn decisions_plan_with_followers(
                     target: metadata::WriteTarget::AlsoEmbedded,
                     rating: d.rating,
                     orientation: inside,
+                    also_for: Vec::new(),
                     turns: inside.map(|_| turn()).into_iter().collect(),
                 });
             }
@@ -1026,8 +998,8 @@ pub fn decisions_plan_with_followers(
         }
         // A RAW and its JPEG share one sidecar: a rating on one and a turn on
         // the other fit in it together, two different ratings do not.
-        if target == metadata::WriteTarget::Sidecar
-            && let Some(&index) = writes.get(&sidecar)
+        if to_xmp(target)
+            && let Some(&index) = writes.get(&key)
             && let Action::Metadata {
                 source,
                 rating,
@@ -1068,8 +1040,11 @@ pub fn decisions_plan_with_followers(
         {
             target = metadata::WriteTarget::Pixels;
         }
-        if target == metadata::WriteTarget::Sidecar {
-            writes.insert(sidecar, actions.len());
+        let mut also_for = Vec::new();
+        if to_xmp(target) {
+            also_for = readers_of(catalog, &names, &sidecar, &writes);
+            also_for.retain(|id| *id != media.id);
+            writes.insert(key, actions.len());
         }
         actions.push(Action::Metadata {
             source: Source {
@@ -1080,6 +1055,7 @@ pub fn decisions_plan_with_followers(
             target,
             rating: d.rating,
             orientation,
+            also_for,
             turns: orientation.map(|_| turn()).into_iter().collect(),
         });
     }
@@ -1096,6 +1072,14 @@ struct Prepared<'a> {
     media: &'a Media,
     decision: &'a Decision,
     sidecar: PathBuf,
+    /// The sidecar as [`volume_name`] says it.
+    key: PathBuf,
+    /// Other files of its name read the sidecar too, or it holds a rating
+    /// itself.
+    shared: bool,
+    /// It makes a new XMP file that has the full name of another photo. That
+    /// one's own change goes first: it reads this file while it has no other.
+    lends: bool,
     target: metadata::WriteTarget,
     orientation: Option<u8>,
     /// See [`turns_pixels`].
@@ -1109,11 +1093,67 @@ struct Prepared<'a> {
 /// "IMG" for every file that "IMG.xmp" is about: one name where the volume
 /// ignores letter case is one XMP file.
 fn shared_name(catalog: &Catalog, path: &Path) -> PathBuf {
-    let name = path.with_extension("");
-    match name.to_str() {
+    volume_name(catalog, &path.with_extension(""))
+}
+/// One spelling for every path that is the same file on the library's volume:
+/// "IMG.xmp" and "img.xmp" are one XMP file where it ignores letter case.
+fn volume_name(catalog: &Catalog, path: &Path) -> PathBuf {
+    match path.to_str() {
         Some(text) => PathBuf::from(catalog.name_key(text).into_owned()),
-        None => name,
+        None => path.to_path_buf(),
     }
+}
+
+/// Where a change for the photo at `path` goes when it is written to `sidecar`.
+fn xmp_target(path: &Path, sidecar: &Path) -> metadata::WriteTarget {
+    if sidecar == metadata::own_sidecar(path) {
+        metadata::WriteTarget::OwnSidecar
+    } else {
+        metadata::WriteTarget::Sidecar
+    }
+}
+fn to_xmp(target: metadata::WriteTarget) -> bool {
+    matches!(
+        target,
+        metadata::WriteTarget::Sidecar | metadata::WriteTarget::OwnSidecar
+    )
+}
+
+/// The photo that `sidecar` names in full: "IMG.CR2" for "IMG.CR2.xmp".
+/// `names` holds the photos by [`shared_name`].
+fn owner_of<'a>(
+    catalog: &Catalog,
+    names: &HashMap<PathBuf, Vec<&'a Media>>,
+    sidecar: &Path,
+) -> Option<&'a Media> {
+    let named = sidecar.with_extension("");
+    let full = volume_name(catalog, &named);
+    (names.get(&shared_name(catalog, &named))?.iter())
+        .find(|m| volume_name(catalog, &m.path) == full)
+        .copied()
+}
+/// The photos that read the XMP file `sidecar` once it is written: every "IMG"
+/// for "IMG.xmp". "IMG.CR2.xmp" is for "IMG.CR2.jpg", and for "IMG.CR2" while
+/// that has no "IMG.xmp". `writes` has the XMP files the plan makes before it.
+fn readers_of(
+    catalog: &Catalog,
+    names: &HashMap<PathBuf, Vec<&Media>>,
+    sidecar: &Path,
+    writes: &HashMap<PathBuf, usize>,
+) -> Vec<MediaId> {
+    let key = volume_name(catalog, sidecar);
+    (names.get(&shared_name(catalog, sidecar)).into_iter())
+        .flatten()
+        .copied()
+        .chain(owner_of(catalog, names, sidecar))
+        .filter(|m| m.kind != MediaKind::Video)
+        .filter(|m| {
+            let reads = metadata::sidecar(&m.path);
+            let now = volume_name(catalog, &reads);
+            now == key || !reads.is_file() && !writes.contains_key(&now)
+        })
+        .map(|m| m.id)
+        .collect()
 }
 
 /// The changes staged for photos that read one XMP file, "IMG.xmp".
@@ -2685,15 +2725,8 @@ fn apply(
         } => {
             let current = source.verify()?;
             let path = metadata::sidecar(&source.path);
-            // Written by a run that was cut off, or by another app. It may be
-            // locked too.
-            let says_so = matches!(
-                target,
-                metadata::WriteTarget::Sidecar | metadata::WriteTarget::OwnSidecar
-            ) && metadata::sidecar_values(&path).is_some_and(|(stars, turned)| {
-                (rating.is_none() || stars == *rating)
-                    && (orientation.is_none() || turned == *orientation)
-            });
+            // It may be locked too.
+            let says_so = already_in_xmp(action);
             anyhow::ensure!(
                 says_so
                     || *target == metadata::WriteTarget::AlsoEmbedded
@@ -2735,6 +2768,24 @@ fn apply(
         }
     }
     Ok(())
+}
+/// Whether the XMP file `action` writes has its rating and turn already: a run
+/// that was cut off wrote it, or another app. A turn is planned as how the
+/// photo ends up, so one that is there is never still to do.
+fn already_in_xmp(action: &Action) -> bool {
+    let Action::Metadata {
+        source,
+        target: metadata::WriteTarget::Sidecar | metadata::WriteTarget::OwnSidecar,
+        rating,
+        orientation,
+        ..
+    } = action
+    else {
+        return false;
+    };
+    metadata::sidecar_values(&metadata::sidecar(&source.path)).is_some_and(|(stars, turned)| {
+        (rating.is_none() || stars == *rating) && (orientation.is_none() || turned == *orientation)
+    })
 }
 /// One reviewed cohort (a photo with its RAW and XMP), never replacing a
 /// destination. Each member reaches its new name the cheapest safe way:

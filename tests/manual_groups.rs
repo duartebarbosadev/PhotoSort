@@ -300,7 +300,7 @@ fn move_and_restore(catalog: Catalog) {
     let report =
         operations::execute(&plan, &catalog.root.join("journal"), || false, |_, _| {}).unwrap();
     assert!(!report.cancelled && report.errors.is_empty());
-    session.apply_report(&report, &catalog.media);
+    session.apply_report(&report);
     let after = Catalog::scan(&catalog.root, || false, |_| {}).unwrap();
     session.reconcile(&after.media);
     session.save(&catalog.root).unwrap();

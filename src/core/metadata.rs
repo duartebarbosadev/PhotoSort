@@ -452,9 +452,9 @@ impl WritePolicy {
 pub enum WriteTarget {
     #[default]
     Sidecar,
-    /// A new XMP file with the file's full name, "IMG.CR2.xmp". Another file
-    /// called "IMG" has one of its own, which it would stop using if an
-    /// "IMG.xmp" was made.
+    /// The XMP file with the file's full name, "IMG.CR2.xmp": it is there
+    /// already, or another file called "IMG" has one of its own, which it would
+    /// stop using if an "IMG.xmp" was made.
     OwnSidecar,
     Embedded,
     /// Inside a file that shares an XMP file, which this never checks: stars

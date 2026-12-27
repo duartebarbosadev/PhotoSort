@@ -1081,7 +1081,7 @@ impl PhotoSortApp {
             completed: written.to_vec(),
             ..Default::default()
         };
-        (written.affected_media(&self.media).difference(&own))
+        (written.affected_media().difference(&own))
             .filter_map(|id| self.decisions.get(id))
             .filter(|d| !d.rejected && (d.rating.is_some() || d.turns % 4 != 0))
             .cloned()
@@ -1124,7 +1124,7 @@ impl PhotoSortApp {
         self.apply_stop = None;
         let mut session = self.session_snapshot();
         if !self.rotation_plan {
-            session.apply_report(&report, &self.media);
+            session.apply_report(&report);
         } else {
             session.apply_verified_identities(&report.relocated);
         }
@@ -1141,8 +1141,7 @@ impl PhotoSortApp {
             .restore_suggested(session.pick_suggested.clone());
         self.manual_groups = session.manual_groups.clone();
         self.scene_groups = session.scene_groups.clone();
-        self.rotation_review
-            .complete(&report.applied_decisions(&self.media));
+        self.rotation_review.complete(&report.applied_decisions());
         self.rotation_review.relocate(&report.relocated);
         // The session's set is already remapped once; it wins.
         self.rotation_review

@@ -273,7 +273,7 @@ fn bmp_rotates_pixels_only_when_the_setting_asks_for_it() {
             WriteTarget::Sidecar
         );
     }
-    let (catalog, plan) = plan(temp.path(), turn(), WritePolicy::EmbedOrRotatePixels);
+    let (_, plan) = plan(temp.path(), turn(), WritePolicy::EmbedOrRotatePixels);
     assert_eq!(target(&plan), WriteTarget::Pixels);
     let report =
         operations::execute(&plan, &temp.path().join("journal"), || false, |_, _| {}).unwrap();
@@ -287,7 +287,7 @@ fn bmp_rotates_pixels_only_when_the_setting_asks_for_it() {
         rotated.as_raw(),
         image::imageops::rotate90(&pattern()).as_raw()
     );
-    assert_eq!(report.applied_decisions(&catalog.media).len(), 1);
+    assert_eq!(report.applied_decisions().len(), 1);
     assert_eq!(report.relocated.len(), 1);
 }
 

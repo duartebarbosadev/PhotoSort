@@ -439,7 +439,6 @@ fn seven_samples_carry_workflow_bookmarks_into_destination_without_changing_byte
     let context = Context {
         root,
         rotation_only: false,
-        media: catalog.media,
         session: Session::default(),
         views,
     };

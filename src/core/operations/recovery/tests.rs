@@ -70,7 +70,6 @@ fn fixture() -> (tempfile::TempDir, Store, Context, Plan) {
     let context = Context {
         root,
         rotation_only: false,
-        media: catalog.media,
         session,
         views,
     };
@@ -101,6 +100,7 @@ fn recovery_details_preserve_source_failure_chain_through_restart_and_retry() {
                 },
                 rating: Some(4),
                 orientation: None,
+                also_for: Vec::new(),
                 turns: Vec::new(),
             },
             _ => Action::RenameFile {
@@ -638,6 +638,7 @@ fn rotation_only_recovery_preserves_unrelated_staged_rating() {
         target: metadata::WriteTarget::Sidecar,
         rating: None,
         orientation: Some(6),
+        also_for: Vec::new(),
         turns: Vec::new(),
     };
     crash_after_first(&store, &context, &plan);
@@ -696,7 +697,6 @@ fn seven_samples_survive_process_exit_and_reviewed_retry() {
             ..Default::default()
         },
         views: Default::default(),
-        media: catalog.media,
     };
     let store = Store::new(base.join("journals"));
     crash_after_first(&store, &context, &plan);
@@ -863,7 +863,6 @@ fn hundred_thousand_photo_context_stores_only_user_intent_from_the_shared_index(
         session,
         views,
     );
-    assert_eq!(context.media.len(), 1);
     assert_eq!(context.session.fingerprints.len(), 5);
     assert!(
         context.session.manual_groups.contains(MediaId(2))
@@ -885,12 +884,15 @@ fn hundred_thousand_photo_context_stores_only_user_intent_from_the_shared_index(
 fn interrupted_moves_preserve_scene_and_subject_membership_after_restart_and_retry() {
     use crate::core::manual_groups::{self, Edit};
     let (_temp, store, mut context, plan) = fixture();
+    let media = Catalog::scan(&context.root, || false, |_| {})
+        .unwrap()
+        .media;
     let group = |ids| {
         manual_groups::edit(
             1,
             Default::default(),
             Default::default(),
-            &context.media,
+            &media,
             Edit::Move {
                 selected: ids,
                 target: None,
@@ -900,8 +902,8 @@ fn interrupted_moves_preserve_scene_and_subject_membership_after_restart_and_ret
         .unwrap()
         .manual
     };
-    context.session.manual_groups = group(vec![context.media[0].id]);
-    context.session.scene_groups = group(context.media.iter().map(|m| m.id).collect());
+    context.session.manual_groups = group(vec![media[0].id]);
+    context.session.scene_groups = group(media.iter().map(|m| m.id).collect());
     crash_after_first(&store, &context, &plan);
     let restored = store.restore(&context.root, &|| false).unwrap().unwrap();
     let first = MediaId::for_path(&context.root.join("Sorted/a.jpg"));
@@ -1113,7 +1115,7 @@ fn cancelled_checkpoint_leaves_original_index_journal_and_files_untouched() {
     let cancelled = || fs::read_dir(&store.directory).unwrap().count() > original_count;
     assert!(
         store
-            .recover_moves(&context.root, &mut pointer, loaded, &cancelled)
+            .recover_pending(&context.root, &mut pointer, loaded, &cancelled)
             .is_err()
     );
     assert_eq!(
@@ -1130,6 +1132,63 @@ fn cancelled_checkpoint_leaves_original_index_journal_and_files_untouched() {
     assert_eq!(restored.uncertain, 0);
     assert_eq!(restored.plan.actions.len(), 1);
     store.discard(&context.root, &restored.ticket).unwrap();
+}
+/// The app died between writing the XMP file of a RAW and its JPEG and saying
+/// so in the journal: the turn is there, so neither may get it again. Taken
+/// back by hand before Retry, it ends as it was.
+#[test]
+fn an_xmp_file_written_just_before_a_crash_is_not_turned_again() {
+    use crate::core::operations::{decisions_plan, execute};
+    let turned = |turns| Decision {
+        turns,
+        ..Default::default()
+    };
+    for (written, retry) in [(true, false), (false, false), (true, true), (false, true)] {
+        let (_temp, store, mut context, _) = fixture();
+        fs::write(context.root.join("a.CR2"), b"raw").unwrap();
+        let catalog = Catalog::scan(&context.root, || false, |_| {}).unwrap();
+        context.session = Session::default();
+        for m in &catalog.media {
+            context.session.decisions.insert(m.id, turned(1));
+            context.session.fingerprints.insert(m.id, m.fingerprint);
+        }
+        let plan = decisions_plan(&catalog, &context.session.decisions).unwrap();
+        assert_eq!(plan.actions.len(), 2);
+        fs::create_dir_all(&store.directory).unwrap();
+        let pending = b"{\"status\":\"pending\",\"index\":0}\n";
+        prepared(&store, &context, &plan, pending);
+        if written {
+            metadata::write_sidecar(&context.root.join("a.CR2"), None, Some(6)).unwrap();
+        }
+        let restored = store.restore(&context.root, &|| false).unwrap().unwrap();
+        let pair = ["a.CR2", "a.jpg"].map(|n| MediaId::for_path(&context.root.join(n)));
+        if retry {
+            context.session = Session::load(&context.root).unwrap();
+            for id in pair {
+                // Turned already, or only staged.
+                let staged = context.session.decisions.remove(&id);
+                assert_eq!(staged.is_none(), written);
+                if written {
+                    context.session.decisions.insert(id, turned(3));
+                }
+            }
+            let ticket = Some(&restored.ticket);
+            let report = store
+                .execute(&context, &restored.plan, ticket, || false, |_, _| {})
+                .unwrap();
+            assert!(report.errors.is_empty(), "{:?}", report.errors);
+        } else {
+            store.discard(&context.root, &restored.ticket).unwrap();
+        }
+        // What the next Apply does with the choices that are left.
+        let left = Session::load(&context.root).unwrap().decisions;
+        let again = decisions_plan(&catalog, &left).unwrap();
+        execute(&again, &store.directory, || false, |_, _| {}).unwrap();
+        let saved =
+            ["a.CR2", "a.jpg", "b.jpg"].map(|n| metadata::read(&context.root.join(n)).orientation);
+        let pair = if retry { 1 } else { 6 };
+        assert_eq!(saved, [pair, pair, 6], "written: {written}, retry: {retry}");
+    }
 }
 #[test]
 #[cfg(unix)]
@@ -1173,13 +1232,16 @@ fn recovered_all_companions_restore_intent_and_finish_without_retry() {
         unreachable!()
     };
     files.extend(second);
+    let media = Catalog::scan(&context.root, || false, |_| {})
+        .unwrap()
+        .media;
     context.session.scene_groups = crate::core::manual_groups::edit(
         1,
         Default::default(),
         Default::default(),
-        &context.media,
+        &media,
         crate::core::manual_groups::Edit::Move {
-            selected: context.media.iter().map(|m| m.id).collect(),
+            selected: media.iter().map(|m| m.id).collect(),
             target: None,
         },
         || false,
@@ -1308,7 +1370,6 @@ fn seven_sample_move_recovery(partial: bool) {
     let context = Context {
         root: catalog.root.clone(),
         rotation_only: false,
-        media: catalog.media.clone(),
         session,
         views: views::Saved {
             step: Some(Step::Cull),
@@ -1397,11 +1458,9 @@ fn seven_sample_move_recovery(partial: bool) {
         views::Saved::load(&catalog.root).unwrap().bookmarks[&Step::Cull].active,
         Some(moved_id)
     );
-    let current = Catalog::scan(&catalog.root, || false, |_| {}).unwrap();
     let context = Context {
         root: catalog.root.clone(),
         rotation_only: false,
-        media: current.media,
         session,
         views: views::Saved::load(&catalog.root).unwrap(),
     };
@@ -1988,7 +2047,6 @@ fn seven_sample_move_amendment_keeps_completed_files_companions_and_bytes() {
     let context = Context {
         root: root.clone(),
         rotation_only: false,
-        media: catalog.media.clone(),
         session: Session {
             decisions: catalog
                 .media

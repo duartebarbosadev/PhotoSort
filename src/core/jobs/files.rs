@@ -591,7 +591,6 @@ mod tests {
         let context = Context {
             root: root.clone(),
             rotation_only: false,
-            media: vec![],
             session: Session::default(),
             views: Default::default(),
         };
