@@ -2638,6 +2638,7 @@ fn a_retry_only_differs_by_the_photos_kept_from_the_trash() {
         "edited.jpg",
         "C.CR2",
         "C.xmp",
+        "edited.xmp",
     ];
     let paths = names.map(|name| context.root.join(name));
     for name in ["gone.MOV", "c.jpg"].iter().chain(&names[1..]) {
@@ -2654,7 +2655,8 @@ fn a_retry_only_differs_by_the_photos_kept_from_the_trash() {
             trashing(&paths[1..2]),
             trashing(&paths[2..4]),
             trashing(&paths[4..5]),
-            trashing(&paths[5..]),
+            trashing(&paths[5..7]),
+            trashing(&paths[7..]),
         ],
         ..Default::default()
     };
@@ -2662,8 +2664,9 @@ fn a_retry_only_differs_by_the_photos_kept_from_the_trash() {
         store.execute(&context, plan, ticket, || false, |_, _| {})
     };
     let failed = run(&plan, None).unwrap();
-    assert_eq!(failed.remaining.actions.len(), 5);
-    // Edited since, which costs it its mark: Retry has to say so.
+    assert_eq!(failed.remaining.actions.len(), 6);
+    // Edited since, which costs it its mark: Retry has to say so, and its
+    // XMP stays with it.
     fs::write(&paths[4], "another picture").unwrap();
     let ticket = failed.recovery.as_ref();
     let marked = Decision {
@@ -2675,7 +2678,7 @@ fn a_retry_only_differs_by_the_photos_kept_from_the_trash() {
     let kept = (failed.remaining).kept_from_trash(&catalog, &HashMap::from(decisions));
     // "c.jpg" reads "C.xmp" where the disk ignores letter case.
     let shared = catalog.names_ignore_case;
-    let mut staying = HashSet::from([paths[2].clone(), paths[3].clone()]);
+    let mut staying = HashSet::from([&paths[2], &paths[3], &paths[7]].map(Clone::clone));
     staying.extend(shared.then(|| paths[6].clone()));
     assert_eq!(kept, staying);
     let retry = failed.remaining.clone().without_trashing(&kept);
@@ -2692,7 +2695,7 @@ fn a_retry_only_differs_by_the_photos_kept_from_the_trash() {
     let done = run(&retry, ticket).unwrap();
     assert!(matches!(&done.errors[..], [error] if error.contains("edited.jpg")));
     let there = paths.each_ref().map(|path| path.exists());
-    assert_eq!(there, [false, false, true, true, true, false, shared]);
+    assert_eq!(there, [false, false, true, true, true, false, shared, true]);
 }
 
 /// A power cut loses every journal record written since the last sync. The

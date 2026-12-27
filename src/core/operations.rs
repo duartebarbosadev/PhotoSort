@@ -295,8 +295,8 @@ impl Plan {
     /// waited for Retry: the photos in `catalog` that are not marked any
     /// more, and the XMP files a photo that stays uses. An XMP whose photos
     /// are already gone still follows them. A photo that was edited since
-    /// lost its mark for that, so it is not one of them: Retry leaves it and
-    /// says why. Reads nothing from the disk.
+    /// lost its mark for that, so it is not one of them, only its XMP files
+    /// are: Retry leaves it and says why. Reads nothing from the disk.
     pub fn kept_from_trash(
         &self,
         catalog: &Catalog,
@@ -310,6 +310,9 @@ impl Plan {
             .flatten()
             .map(|source| (volume_name(catalog, &source.path), source))
             .collect();
+        if going.is_empty() {
+            return HashSet::new();
+        }
         // Each XMP file by the name it is for: "IMG" for "IMG.xmp", which
         // every IMG reads, and "IMG.CR2" for "IMG.CR2.xmp". There can be an
         // "IMG.XMP" as well where the volume minds letter case.
@@ -327,12 +330,10 @@ impl Plan {
                 continue;
             }
             let path = volume_name(catalog, &m.path);
-            match going.get(&path) {
-                Some(source) if !m.fingerprint.unchanged(&source.fingerprint) => continue,
-                Some(source) => {
-                    kept.insert(source.path.clone());
-                }
-                None => {}
+            if let Some(source) = going.get(&path)
+                && m.fingerprint.unchanged(&source.fingerprint)
+            {
+                kept.insert(source.path.clone());
             }
             kept.extend(xmps.get(&path).into_iter().flatten().cloned());
             let name = path.with_extension("");
