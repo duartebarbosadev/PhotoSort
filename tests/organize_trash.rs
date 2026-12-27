@@ -261,7 +261,6 @@ fn organize_trash_supporting_intent_survives_serialization_moves_and_recovery_co
         session.clone(),
         views::Saved::default(),
     );
-    assert_eq!(context.media.len(), 1);
     assert_eq!(context.session.fingerprints.len(), 2);
     let context: recovery::Context =
         serde_json::from_slice(&serde_json::to_vec(&context).unwrap()).unwrap();
@@ -276,7 +275,7 @@ fn organize_trash_supporting_intent_survives_serialization_moves_and_recovery_co
     let plan = operations::organize_plan(&c, &labels, &c.root, true).unwrap();
     let report = operations::execute(&plan, &c.root.join("journals"), || false, |_, _| {}).unwrap();
     assert!(report.errors.is_empty(), "{:?}", report.errors);
-    session.apply_report(&report, &c.media);
+    session.apply_report(&report);
     let after = Catalog::scan(&c.root, || false, |_| {}).unwrap();
     session.reconcile_catalog(&after);
     let new_id = id(&after, "Sorted/photo.txt");
@@ -297,16 +296,14 @@ fn organize_trash_supporting_intent_survives_serialization_moves_and_recovery_co
         target: Default::default(),
         rating: Some(4),
         orientation: None,
+        also_for: Vec::new(),
     };
     let mut failed = session.clone();
-    failed.apply_report(
-        &operations::Report {
-            completed: vec![xmp],
-            remaining: trash,
-            ..Default::default()
-        },
-        &after.media,
-    );
+    failed.apply_report(&operations::Report {
+        completed: vec![xmp],
+        remaining: trash,
+        ..Default::default()
+    });
     assert!(failed.decisions[&id(&after, "Sorted/photo.jpg")].rejected);
     fs::write(c.root.join("Sorted/photo.txt"), b"replacement").unwrap();
     let replaced = Catalog::scan(&c.root, || false, |_| {}).unwrap();

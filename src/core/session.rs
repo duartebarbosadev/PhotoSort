@@ -251,8 +251,8 @@ impl Session {
     }
     /// Migrate review intent using the executor's verified results, not guessed
     /// paths or new filesystem reads. Moves do not apply ratings/Trash decisions.
-    pub fn apply_report(&mut self, report: &super::operations::Report, media: &[Media]) {
-        let decisions_applied = report.applied_decisions(media);
+    pub fn apply_report(&mut self, report: &super::operations::Report) {
+        let decisions_applied = report.applied_decisions();
         for id in decisions_applied {
             self.decisions.remove(&id);
         }
@@ -401,7 +401,6 @@ mod tests {
         let context = recovery::Context {
             root: library.clone(),
             rotation_only: false,
-            media: vec![],
             session: Session::default(),
             views: Default::default(),
         };

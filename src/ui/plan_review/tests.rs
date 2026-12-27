@@ -270,6 +270,7 @@ fn every_listed_change_is_drawn_once_at_any_width() {
         target: crate::core::metadata::WriteTarget::Embedded,
         rating,
         orientation,
+        also_for: Vec::new(),
     };
     let to = |name: String| Path::new("/library").join(name);
     let mut actions = Vec::new();
@@ -608,6 +609,7 @@ fn review_names_lossless_pixel_rotations() {
             target: WriteTarget::Pixels,
             rating: None,
             orientation: Some(6),
+            also_for: Vec::new(),
         }],
         ..Default::default()
     }));
@@ -642,6 +644,7 @@ fn review_shows_rotations_before_and_after_named_by_the_turn() {
         target: crate::core::metadata::WriteTarget::Embedded,
         rating,
         orientation,
+        also_for: Vec::new(),
     };
     for (name, orientation) in [("o1.jpg", 6), ("o6.jpg", 1)] {
         app.metadata.insert(

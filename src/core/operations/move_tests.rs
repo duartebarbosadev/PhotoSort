@@ -264,7 +264,6 @@ fn stop_before_execution_persists_the_exact_plan_without_applying_files() {
     let context = recovery::Context {
         root: root.clone(),
         rotation_only: false,
-        media: Vec::new(),
         session: session::Session::default(),
         views: super::super::views::Saved::default(),
     };

@@ -144,8 +144,8 @@ fn move_migrates_decisions_and_new_fingerprints_without_marking_them_applied() {
         waiting: None,
     };
     let report = run(&plan, &c.root.join("journal"));
-    assert!(report.applied_decisions(&c.media).is_empty());
-    session.apply_report(&report, &c.media);
+    assert!(report.applied_decisions().is_empty());
+    session.apply_report(&report);
     let after = Catalog::scan(&c.root, || false, |_| {}).unwrap();
     session.reconcile(&after.media);
     assert_eq!(session.decisions.len(), 2);
@@ -161,12 +161,13 @@ fn move_migrates_decisions_and_new_fingerprints_without_marking_them_applied() {
             target: Default::default(),
             rating: Some(4),
             orientation: None,
+            also_for: Vec::new(),
         }],
         ..Default::default()
     };
     let applied = run(&metadata, &c.root.join("journal"));
     assert!(applied.errors.is_empty());
-    session.apply_report(&applied, &after.media);
+    session.apply_report(&applied);
     assert_eq!(session.decisions.len(), 1);
 }
 #[test]
@@ -196,7 +197,7 @@ fn session_merge_preserves_preexisting_destination_decisions() {
         fingerprints: Default::default(),
         waiting: None,
     };
-    moved.apply_report(&report, &c.media);
+    moved.apply_report(&report);
     let existing = MediaId(900);
     let mut destination = Session {
         organize: None,
@@ -264,7 +265,7 @@ fn rotation_review_follows_successful_moves_without_losing_staged_suggestions() 
     let mut decisions = HashMap::new();
     review.stage_new_suggestions(&mut decisions);
     let report = run(&plan, &c.root.join("journal"));
-    review.complete(&report.applied_decisions(&c.media));
+    review.complete(&report.applied_decisions());
     review.relocate(&report.relocated);
     let new_id = MediaId::for_path(&c.root.join("After/a.jpg"));
     assert_eq!(review.ids(), &[new_id]);

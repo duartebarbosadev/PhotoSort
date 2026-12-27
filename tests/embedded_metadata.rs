@@ -112,7 +112,7 @@ fn shared_sidecars_are_resolved_before_any_companion_edit_is_accepted() {
         completed: vec![independent.actions[0].clone()],
         ..Default::default()
     };
-    assert_eq!(report.affected_media(&c.media).len(), 1);
+    assert_eq!(report.affected_media().len(), 1);
     metadata::write_sidecar(&c.media[0].path, Some(1), None).unwrap();
     assert!(
         operations::decisions_plan_with_metadata(
@@ -144,7 +144,7 @@ fn shared_sidecars_are_resolved_before_any_companion_edit_is_accepted() {
         completed: shared.actions,
         ..Default::default()
     };
-    assert_eq!(report.affected_media(&c.media).len(), 2);
+    assert_eq!(report.affected_media().len(), 2);
     assert!(
         operations::decisions_plan_with_metadata(
             &c,
@@ -451,7 +451,7 @@ fn a_half_saved_pair_keeps_only_what_is_not_saved_yet() {
         let report = operations::execute(&plan, journal.path(), written, |_, _| {}).unwrap();
         let counts = (report.completed.len(), report.remaining.actions.len());
         assert_eq!(counts, (1, 1));
-        let applied = report.applied_decisions(&c.media);
+        let applied = report.applied_decisions();
         assert_eq!(
             [&raw, &jpeg].map(|path| applied.contains(&MediaId::for_path(path))),
             done
@@ -460,6 +460,92 @@ fn a_half_saved_pair_keeps_only_what_is_not_saved_yet() {
             operations::execute(&report.remaining, journal.path(), || false, |_, _| {}).unwrap();
         assert!(retried.errors.is_empty(), "{:?}", retried.errors);
         assert_eq!(metadata::read(&jpeg).rating, 4);
+    }
+}
+/// Two names can lead to one XMP file: by letter case where the disk ignores
+/// it, or because one photo's full name is the other's name. Each staged turn
+/// is made once, also when Apply runs again, and no other photo gets it.
+#[test]
+fn photos_that_meet_in_one_xmp_file_are_turned_once() {
+    let full_name = Some("IMG.CR2.xmp");
+    let jpeg_stars = [(None, 1), (Some(4), 1)];
+    // The RAW and the JPEG, an XMP file that is there, and the stars and turn
+    // staged for each.
+    for (raw, jpeg, xmp, staged) in [
+        ("IMG.CR2", "img.jpg", None, jpeg_stars),
+        ("IMG.CR2", "IMG.CR2.jpg", full_name, jpeg_stars),
+        // The JPEG comes first by name, and makes the RAW's own XMP file.
+        ("img.CR2", "IMG.CR2.jpg", None, jpeg_stars),
+        ("img.CR2", "IMG.CR2.jpg", None, [(Some(5), 1), (None, 1)]),
+        // The JPEG is first in the file they share.
+        (
+            "img.CR2",
+            "IMG.CR2.jpg",
+            full_name,
+            [(Some(5), 0), (None, 1)],
+        ),
+        // The RAW can't make "IMG.xmp": "IMG.jpg" would stop reading its own.
+        ("IMG.CR2", "IMG.CR2.jpg", Some("IMG.jpg.xmp"), jpeg_stars),
+    ] {
+        for policy in [WritePolicy::SidecarOnly, WritePolicy::EmbedWhenSupported] {
+            let case = format!("{raw} {jpeg} {xmp:?} {staged:?} {policy:?}");
+            let temp = tempfile::tempdir().unwrap();
+            let journal = tempfile::tempdir().unwrap();
+            // A folder name without letters can't show what the disk does.
+            let folder = temp.path().canonicalize().unwrap().join("2025");
+            std::fs::create_dir(&folder).unwrap();
+            let photos = [raw, jpeg].map(|name| folder.join(name));
+            std::fs::write(&photos[0], b"fixture").unwrap();
+            std::fs::copy(fixture(), &photos[1]).unwrap();
+            let expected = Fingerprint::read(&photos[1]).unwrap();
+            metadata::write_embedded(&photos[1], expected, None, Some(1)).unwrap();
+            if let Some(xmp) = xmp {
+                metadata::write_xmp(folder.join(xmp), Some(3), None).unwrap();
+            }
+            let other = (xmp == Some("IMG.jpg.xmp")).then(|| folder.join("IMG.jpg"));
+            if let Some(other) = &other {
+                std::fs::copy(&photos[1], other).unwrap();
+            }
+            let mut decisions: HashMap<_, _> = (photos.iter().zip(staged))
+                .map(|(path, (rating, turns))| {
+                    let decision = Decision {
+                        rating,
+                        turns,
+                        ..Default::default()
+                    };
+                    (MediaId::for_path(path), decision)
+                })
+                .collect();
+            let mut errors = Vec::new();
+            for _ in 0..2 {
+                let c = Catalog::scan(&folder, || false, |_| {}).unwrap();
+                let plan = plan(&c, &decisions, policy);
+                let report = operations::execute(&plan, journal.path(), || false, |_, _| {});
+                let report = report.unwrap();
+                for id in report.applied_decisions() {
+                    decisions.remove(&id);
+                }
+                errors.extend(report.errors);
+            }
+            let read = |path: &Path| {
+                let saved = metadata::read(path);
+                (saved.rating, saved.orientation)
+            };
+            for (path, (rating, turns)) in photos.iter().zip(staged) {
+                let saved = read(path);
+                if let Some(rating) = rating {
+                    assert_eq!(saved.0, rating, "{case}: {path:?} {errors:?}");
+                }
+                if turns > 0 {
+                    assert_eq!(saved.1, 6, "{case}: {path:?} {errors:?}");
+                }
+            }
+            if let Some(other) = &other {
+                assert_eq!(read(other), (3, 1), "{case}");
+            }
+            assert!(errors.is_empty(), "{case}: {errors:?}");
+            assert!(decisions.is_empty(), "{case}");
+        }
     }
 }
 /// Nothing can go inside a write-protected JPEG, so an XMP file has it all:
