@@ -574,7 +574,7 @@ fn unresumable_notice(lost: &operations::recovery::Unresumable) -> String {
         None => "its record is missing".to_owned(),
     };
     format!(
-        "An interrupted file operation in this folder could not be resumed: {record}. Some files may already have been moved, renamed or sent to the {TRASH}. Check this folder and any folder you were organizing into."
+        "An interrupted file operation in this folder could not be resumed: {record}. Some files may already have been moved, renamed or sent to the {TRASH}, and some stars and turns may already be saved. Check this folder and any folder you were organizing into before you apply again."
     )
 }
 
@@ -661,7 +661,10 @@ mod tests {
         let mut notice = None;
         assert_eq!(scan(&mut notice), 1);
         let notice = notice.expect("the user is told the operation could not be resumed");
-        assert!(notice.contains("could not be resumed"), "{notice}");
+        assert!(
+            notice.contains("could not be resumed") && notice.contains("stars and turns"),
+            "{notice}"
+        );
         // Renamed, not deleted, and the notice says where it is.
         let kept: Vec<_> = std::fs::read_dir(operations::journal_dir())
             .unwrap()
