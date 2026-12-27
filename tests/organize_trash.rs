@@ -326,6 +326,12 @@ fn trash_takes_only_marked_files_and_the_xmp_nothing_kept_needs() {
         "pair.ARW",
         "pair.ARW.xmp",
         "pair.xmp",
+        "full.CR2",
+        "full.CR2.jpg",
+        "full.CR2.xmp",
+        "CASE.CR2",
+        "CASE.xmp",
+        "case.jpg",
     ] {
         fs::write(dir.path().join(name), name.as_bytes()).unwrap();
     }
@@ -359,6 +365,23 @@ fn trash_takes_only_marked_files_and_the_xmp_nothing_kept_needs() {
     assert_eq!(
         trashed(&["shot.jpeg", "shot.heic", "shot.ARW"]),
         ["shot.ARW", "shot.heic", "shot.jpeg", "shot.xmp"]
+    );
+    // A JPEG with the RAW's full name reads the RAW's own XMP, and so does
+    // one in other letter case where the disk ignores that.
+    assert_eq!(trashed(&["full.CR2"]), ["full.CR2"]);
+    assert_eq!(
+        trashed(&["full.CR2", "full.CR2.jpg"]),
+        ["full.CR2", "full.CR2.jpg", "full.CR2.xmp"]
+    );
+    let alone = trashed(&["CASE.CR2"]);
+    if c.names_ignore_case {
+        assert_eq!(alone, ["CASE.CR2"]);
+    } else {
+        assert_eq!(alone, ["CASE.CR2", "CASE.xmp"]);
+    }
+    assert_eq!(
+        trashed(&["CASE.CR2", "case.jpg"]),
+        ["CASE.CR2", "CASE.xmp", "case.jpg"]
     );
     // The JPEG goes, and the RAW's rating is written. An XMP the review did
     // not list never goes.

@@ -2189,14 +2189,13 @@ impl PhotoSortApp {
         let Some(catalog) = self.catalog.as_ref().filter(|_| !rejected.is_empty()) else {
             return found;
         };
-        let index = catalog.companion_index();
+        let following = crate::core::operations::TrashFollowers::new(catalog, &rejected);
         let mut claimed: HashSet<PathBuf> = HashSet::new();
         for (id, path) in catalog.organize_files() {
             if !rejected.contains(&id) || !self.index.contains_key(&id) {
                 continue;
             }
-            let mut followers =
-                crate::core::operations::trash_followers_for(&index, path, &rejected);
+            let mut followers = following.of(path);
             followers.retain(|p| !rejected.contains(&MediaId::for_path(p)) && !claimed.contains(p));
             if followers.is_empty() {
                 continue;
