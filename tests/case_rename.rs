@@ -119,7 +119,7 @@ fn nested_case_renames_preserve_names_bytes_identities_and_manual_groups() {
         c.inventory.len(),
         "Collapse intermediate identities"
     );
-    session.apply_report(&report, &c.media);
+    session.apply_report(&report);
     let refreshed = catalog(&c.root);
     session.reconcile(&refreshed.media);
     assert_eq!(session.decisions.values().next().unwrap().rating, Some(5));

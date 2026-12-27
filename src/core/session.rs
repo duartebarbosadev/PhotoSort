@@ -251,10 +251,15 @@ impl Session {
     }
     /// Migrate review intent using the executor's verified results, not guessed
     /// paths or new filesystem reads. Moves do not apply ratings/Trash decisions.
-    pub fn apply_report(&mut self, report: &super::operations::Report, media: &[Media]) {
-        let decisions_applied = report.applied_decisions(media);
-        for id in decisions_applied {
-            self.decisions.remove(&id);
+    pub fn apply_report(&mut self, report: &super::operations::Report) {
+        report.settle_decisions(&mut self.decisions);
+        // A turn back can be all that is staged for a photo. Without the file
+        // it is about, it would be dropped when the folder is read again.
+        for source in report.turned() {
+            let id = MediaId::for_path(&source.path);
+            if self.decisions.contains_key(&id) && !self.fingerprints.contains_key(&id) {
+                self.fingerprints.insert(id, source.fingerprint);
+            }
         }
         self.apply_verified_identities(&report.relocated);
         if report.remaining.output_root.is_some() && report.remaining.actions.is_empty() {
@@ -401,7 +406,6 @@ mod tests {
         let context = recovery::Context {
             root: library.clone(),
             rotation_only: false,
-            media: vec![],
             session: Session::default(),
             views: Default::default(),
         };

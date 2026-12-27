@@ -243,7 +243,7 @@ fn folder_trash_session_roundtrip_prunes_deleted_drafts_and_keeps_unrelated_edit
         completed: p.actions,
         ..Default::default()
     };
-    reopened.session.apply_report(&report, &c.media);
+    reopened.session.apply_report(&report);
     fs::remove_dir_all(c.root.join("A")).unwrap();
     let after = Catalog::scan(&c.root, || false, |_| {}).unwrap();
     reopened.session.reconcile_catalog(&after);
@@ -273,16 +273,13 @@ fn folder_trash_draft_relocation_replacement_and_completed_organize_are_reconcil
     fs::write(&to, b"replacement").unwrap();
     s.reconcile_catalog(&Catalog::scan(&c.root, || false, |_| {}).unwrap());
     assert!(s.organize.as_ref().unwrap().names.is_empty());
-    s.apply_report(
-        &operations::Report {
-            remaining: Plan {
-                output_root: Some(c.root.clone()),
-                ..Default::default()
-            },
+    s.apply_report(&operations::Report {
+        remaining: Plan {
+            output_root: Some(c.root.clone()),
             ..Default::default()
         },
-        &c.media,
-    );
+        ..Default::default()
+    });
     assert!(s.organize.is_none());
     let old_session: Session =
         serde_json::from_str(r#"{"decisions":{},"fingerprints":{}}"#).unwrap();

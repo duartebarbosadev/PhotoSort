@@ -30,7 +30,6 @@ fn context(c: &Catalog, session: Session) -> recovery::Context {
     recovery::Context {
         root: c.root.clone(),
         rotation_only: false,
-        media: c.media.clone(),
         session,
         views: views::Saved::load(&c.root).unwrap_or_default(),
     }
@@ -67,7 +66,7 @@ fn case_only_companions_and_documents_keep_exact_names_bytes_and_identities() {
     assert!(report.errors.is_empty(), "{:?}", report.errors);
     assert_eq!(report.relocated.len(), 5);
     assert_eq!(report.relocations_into(&c.root).len(), 5);
-    assert_eq!(report.affected_media(&c.media).len(), 5);
+    assert_eq!(report.affected_media().len(), 5);
     for action in &plan.actions {
         let Action::RenameFile { source, to } = action else {
             unreachable!()

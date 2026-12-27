@@ -83,6 +83,8 @@ impl PhotoSortApp {
     }
     /// How many changes of the saved plan were taken back, and whether that
     /// was all of it. Worked out once for each change of the marks.
+    /// An unmarked photo can count again for its stars or turn in an XMP file
+    /// the plan still writes.
     pub(super) fn taken_back(&self) -> (usize, bool) {
         let Some(plan) = self.retry_plan.as_ref().filter(|_| !self.scanning) else {
             return (0, false);
@@ -100,9 +102,8 @@ impl PhotoSortApp {
             (0, false)
         } else {
             let left = plan.clone().without_trashing(&kept);
-            let changes = super::plan_review::plan_changes;
             (
-                changes(plan).saturating_sub(changes(&left)),
+                (self.changes_left(plan)).saturating_sub(self.changes_left(&left)),
                 left.actions.is_empty(),
             )
         };

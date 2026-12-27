@@ -155,7 +155,6 @@ impl Records<'_> {
 pub struct Context {
     pub root: PathBuf,
     pub rotation_only: bool,
-    pub media: Vec<Media>,
     pub session: Session,
     pub views: views::Saved,
 }
@@ -184,15 +183,9 @@ impl Context {
             .chain(session.manual_group_ids())
             .filter_map(|id| item(id).map(|m| (id, m.fingerprint)))
             .collect();
-        let media = session
-            .decisions
-            .keys()
-            .filter_map(|id| item(*id).cloned())
-            .collect();
         Self {
             root,
             rotation_only,
-            media,
             session,
             views,
         }
@@ -228,7 +221,7 @@ impl Context {
         if self.rotation_only {
             session.apply_verified_identities(&report.relocated);
         } else {
-            session.apply_report(report, &self.media);
+            session.apply_report(report);
         }
         session.save(&self.root)?;
         let mut views = self.views.clone();
@@ -579,9 +572,11 @@ impl Store {
         })
     }
     /// On the first recovery only, classify verified same-filesystem move
-    /// members, recording completed files and explicit staged-source cleanup. Later opens must not replay old intent over new user edits.
+    /// members, recording completed files and explicit staged-source cleanup,
+    /// and XMP files that were written: their ratings and turns are done, and
+    /// a turn still staged would be made twice. Later opens must not replay old intent over new user edits.
     /// Original audit bytes (including a torn tail) are always retained.
-    fn recover_moves(
+    fn recover_pending(
         &self,
         root: &Path,
         pointer: &mut Pointer,
@@ -594,6 +589,7 @@ impl Store {
         let mut verified = Vec::new();
         // Moves whose start was recorded with a batch and that never ran.
         let mut unstarted = Vec::new();
+        let mut written = Vec::new();
         for &index in &loaded.pending {
             let action = &loaded.header.plan.actions[index];
             // A crash may have left a partial copy, or an empty file holding a
@@ -604,9 +600,11 @@ impl Store {
                 verified.push((index, identities));
             } else if loaded.batched.contains(&index) && moves::unstarted(action, cancelled)? {
                 unstarted.push(index);
+            } else if super::already_in_xmp(action) {
+                written.push(index);
             }
         }
-        if verified.is_empty() && unstarted.is_empty() {
+        if verified.is_empty() && unstarted.is_empty() && written.is_empty() {
             return Ok(loaded);
         }
         let old_path = self.directory.join(&pointer.journal);
@@ -644,6 +642,13 @@ impl Store {
                 "Moved files changed during recovery; reopen the library"
             );
             super::write_record(checkpoint.as_file_mut(), "cancelled", index, &[], None)?;
+        }
+        for &index in &written {
+            ensure!(
+                super::already_in_xmp(&loaded.header.plan.actions[index]),
+                "An XMP file changed during recovery; reopen the library"
+            );
+            super::write_record(checkpoint.as_file_mut(), "completed", index, &[], None)?;
         }
         checkpoint.as_file().sync_all()?;
         ensure!(!cancelled(), "Recovery cancelled before publication");
@@ -815,7 +820,7 @@ impl Store {
             }
             Err(error) => return Err(error),
         };
-        let loaded = self.recover_moves(root, &mut pointer, loaded, cancelled)?;
+        let loaded = self.recover_pending(root, &mut pointer, loaded, cancelled)?;
         self.settle(&loaded, &mut pointer)?;
         if loaded.report.remaining.actions.is_empty() {
             fs::remove_file(self.pointer(root))?;
