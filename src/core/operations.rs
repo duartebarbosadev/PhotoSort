@@ -719,41 +719,71 @@ impl Report {
     }
 }
 
-/// The XMP files that go to the Trash with the file at `path` when everything
-/// in `rejected` is trashed, as Apply plans it. A photo, RAW or video only
-/// ever goes with a mark of its own. `index` is [`Catalog::companion_index`].
-/// - A sidecar that names the file in full ("IMG.CR2.xmp", "clip.MOV.xmp")
-///   goes with that file.
-/// - "IMG.xmp" belongs to every photo and RAW of that name and goes once none
-///   of them is kept, in one step with them. Beside videos only, it goes once every video of that
-///   name is trashed.
-pub fn trash_followers_for(
-    index: &HashMap<PathBuf, Vec<PathBuf>>,
-    path: &Path,
-    rejected: &HashSet<MediaId>,
-) -> Vec<PathBuf> {
-    use super::catalog::sidecar_owner;
-    let kind = |p: &Path| MediaKind::from_path(p);
-    let (Some(own), Some(group)) = (kind(path), index.get(&path.with_extension(""))) else {
-        return Vec::new();
-    };
-    // A video beside photos has no part in the XMP they share.
-    let still = |p: &Path| matches!(kind(p), Some(MediaKind::Photo | MediaKind::Raw));
-    let videos_only = !group.iter().any(|p| still(p));
-    let shared_goes = (videos_only || own != MediaKind::Video)
-        && group
+/// Which XMP files go to the Trash with the photos, RAW files and videos in
+/// `rejected`, as Apply plans it.
+pub struct TrashFollowers<'a> {
+    catalog: &'a Catalog,
+    rejected: &'a HashSet<MediaId>,
+    index: HashMap<PathBuf, Vec<PathBuf>>,
+    /// The names of the XMP files that photos which stay read, without
+    /// ".xmp" and as [`volume_name`] says them.
+    in_use: HashSet<PathBuf>,
+}
+impl<'a> TrashFollowers<'a> {
+    pub fn new(catalog: &'a Catalog, rejected: &'a HashSet<MediaId>) -> Self {
+        // An XMP file is only read by photos of its own folder.
+        let folders: HashSet<&Path> = (catalog.media.iter())
+            .filter(|m| rejected.contains(&m.id))
+            .filter_map(|m| m.path.parent())
+            .collect();
+        let in_use = (catalog.media.iter())
+            .filter(|m| m.kind != MediaKind::Video && !rejected.contains(&m.id))
+            .filter(|m| m.path.parent().is_some_and(|p| folders.contains(p)))
+            .flat_map(|m| [volume_name(catalog, &m.path), shared_name(catalog, &m.path)])
+            .collect();
+        Self {
+            catalog,
+            rejected,
+            index: catalog.companion_index(),
+            in_use,
+        }
+    }
+    /// The XMP files that go with the file at `path`. A photo, RAW or video
+    /// only ever goes with a mark of its own.
+    /// - A sidecar that names the file in full ("IMG.CR2.xmp", "clip.MOV.xmp")
+    ///   goes with that file.
+    /// - "IMG.xmp" belongs to every photo and RAW of that name and goes once none
+    ///   of them is kept, in one step with them. Beside videos only, it goes once every video of that
+    ///   name is trashed.
+    /// - Neither goes while a photo that stays reads it: "IMG.CR2.jpg" reads
+    ///   "IMG.CR2.xmp", and "img.jpg" reads "IMG.xmp" where the volume
+    ///   ignores letter case.
+    pub fn of(&self, path: &Path) -> Vec<PathBuf> {
+        use super::catalog::sidecar_owner;
+        let kind = |p: &Path| MediaKind::from_path(p);
+        let (Some(own), Some(group)) = (kind(path), self.index.get(&path.with_extension("")))
+        else {
+            return Vec::new();
+        };
+        // A video beside photos has no part in the XMP they share.
+        let still = |p: &Path| matches!(kind(p), Some(MediaKind::Photo | MediaKind::Raw));
+        let videos_only = !group.iter().any(|p| still(p));
+        let shared_goes = (videos_only || own != MediaKind::Video)
+            && group
+                .iter()
+                .filter(|p| still(p) || (videos_only && kind(p).is_some()))
+                .all(|p| self.rejected.contains(&MediaId::for_path(p)));
+        group
             .iter()
-            .filter(|p| still(p) || (videos_only && kind(p).is_some()))
-            .all(|p| rejected.contains(&MediaId::for_path(p)));
-    group
-        .iter()
-        .filter(|p| kind(p).is_none())
-        .filter(|p| match sidecar_owner(group, p) {
-            Some(owner) => owner == path,
-            None => shared_goes,
-        })
-        .cloned()
-        .collect()
+            .filter(|p| kind(p).is_none())
+            .filter(|p| match sidecar_owner(group, p) {
+                Some(owner) => owner == path,
+                None => shared_goes,
+            })
+            .filter(|p| !self.in_use.contains(&shared_name(self.catalog, p)))
+            .cloned()
+            .collect()
+    }
 }
 
 /// The files Organize moves and renames as one with the file at `path`: its
@@ -791,15 +821,13 @@ fn move_cohort(
 /// `path`. An XMP it shares goes last, after every photo of its name: one
 /// that cannot go keeps the XMP. With `only`, no other XMP file goes.
 fn trash_cohort(
-    index: &HashMap<PathBuf, Vec<PathBuf>>,
+    following: &TrashFollowers,
     path: &Path,
-    rejected: &HashSet<MediaId>,
     only: Option<&HashSet<MediaId>>,
 ) -> Vec<PathBuf> {
-    let group = index.get(&path.with_extension(""));
+    let group = following.index.get(&path.with_extension(""));
     let followers = |path: &Path| -> (Vec<PathBuf>, Vec<PathBuf>) {
-        trash_followers_for(index, path, rejected)
-            .into_iter()
+        (following.of(path).into_iter())
             .filter(|p| only.is_none_or(|only| only.contains(&MediaId::for_path(p))))
             .partition(|p| {
                 group.is_some_and(|group| super::catalog::sidecar_owner(group, p).is_some())
@@ -830,7 +858,7 @@ fn trash_actions(
     only: Option<&HashSet<MediaId>>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(Vec<Action>, HashSet<PathBuf>)> {
-    let index = catalog.companion_index();
+    let following = TrashFollowers::new(catalog, rejected);
     let mut seen = HashSet::new();
     let mut actions = Vec::new();
     let fingerprints: HashMap<_, _> = catalog
@@ -847,7 +875,7 @@ fn trash_actions(
     for (id, path) in catalog.organize_files() {
         anyhow::ensure!(!cancelled(), "File planning cancelled");
         if rejected.contains(&id) {
-            let files = trash_cohort(&index, path, rejected, only)
+            let files = trash_cohort(&following, path, only)
                 .into_iter()
                 .filter(|p| seen.insert(p.clone()))
                 .map(|path| {
