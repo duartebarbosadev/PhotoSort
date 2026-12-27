@@ -88,6 +88,9 @@ pub enum Action {
         target: metadata::WriteTarget,
         rating: Option<u8>,
         orientation: Option<u8>,
+        /// The staged quarter turns that `orientation` holds, by photo: two
+        /// that share an XMP file can both be turned.
+        turns: Vec<(Source, u8)>,
     },
 }
 /// "1 file", "3 files".
@@ -472,7 +475,7 @@ impl Report {
             .collect()
     }
 
-    /// The files whose choices are done. One whose own way to the Trash
+    /// The files whose choices in the plan are done. One whose own way to the Trash
     /// failed keeps its choice, also if the XMP it shares was written.
     pub fn applied_decisions(&self, media: &[Media]) -> HashSet<MediaId> {
         let mut applied = Self {
@@ -540,6 +543,89 @@ impl Report {
             }
         }
         applied
+    }
+
+    /// The photos whose staged turn this run wrote, as they were reviewed.
+    pub fn turned(&self) -> impl Iterator<Item = &Source> {
+        (self.completed.iter())
+            .filter_map(|action| match action {
+                Action::Metadata { turns, .. } => Some(turns),
+                _ => None,
+            })
+            .flatten()
+            .map(|(source, _)| source)
+    }
+
+    /// Takes what this run did out of `decisions`. A choice can be newer than
+    /// the plan: one made while an unfinished plan waited for Retry stays
+    /// staged. A turn counts from how the photo was then, so only what is
+    /// missing of it stays, or a turn back when it was undone.
+    pub fn settle_decisions(&self, media: &[Media], decisions: &mut HashMap<MediaId, Decision>) {
+        let applied = self.applied_decisions(media);
+        // The photos that read one XMP file, "IMG.xmp", by its name.
+        let mut sharing = HashMap::<PathBuf, Vec<MediaId>>::new();
+        for m in media.iter().filter(|m| applied.contains(&m.id)) {
+            let name = m.path.with_extension("");
+            sharing.entry(name).or_default().push(m.id);
+        }
+        for action in &self.completed {
+            let (source, target, rating, turns) = match action {
+                Action::Trash { .. } | Action::TrashDirectory(_) => {
+                    for path in action.sources() {
+                        decisions.remove(&MediaId::for_path(path));
+                    }
+                    continue;
+                }
+                Action::Metadata {
+                    source,
+                    target,
+                    rating,
+                    turns,
+                    ..
+                } => (source, target, rating, turns),
+                _ => continue,
+            };
+            let staged: HashMap<MediaId, u8> = (turns.iter())
+                .map(|(source, turns)| (MediaId::for_path(&source.path), *turns))
+                .collect();
+            let mut photos = HashSet::from([MediaId::for_path(&source.path)]);
+            if *target == metadata::WriteTarget::Sidecar {
+                photos.extend(
+                    (sharing.get(&source.path.with_extension("")))
+                        .into_iter()
+                        .flatten(),
+                );
+            }
+            photos.retain(|id| applied.contains(id));
+            // `media` can lack a photo whose choice was undone since.
+            photos.extend(staged.keys());
+            // They turn together, so a turn back of one would also undo the
+            // turn another one still has.
+            let still_turned = photos.iter().any(|id| {
+                (decisions.get(id)).is_some_and(|d| !d.rejected && !d.turns.is_multiple_of(4))
+            });
+            for id in photos {
+                let now = decisions.get(&id).map_or(0, |d| d.turns % 4);
+                let written = match staged.get(&id) {
+                    Some(_) if now == 0 && still_turned => 0,
+                    Some(written) => written % 4,
+                    // It turned along with the photo that was turned.
+                    None if now != 0 => turns.first().map_or(0, |(_, turns)| turns % 4),
+                    None => 0,
+                };
+                if written == 0 && !decisions.contains_key(&id) {
+                    continue;
+                }
+                let decision = decisions.entry(id).or_default();
+                if decision.rating == *rating {
+                    decision.rating = None;
+                }
+                decision.turns = (now + 4 - written) % 4;
+                if decision.is_empty() {
+                    decisions.remove(&id);
+                }
+            }
+        }
     }
 
     /// A shared XMP write also affects RAW/JPEG companions. Resolve from the
@@ -904,6 +990,13 @@ pub fn decisions_plan_with_followers(
         stars_inside,
     } in prepared
     {
+        let turn = || {
+            let source = Source {
+                path: media.path.clone(),
+                fingerprint: media.fingerprint,
+            };
+            (source, d.turns)
+        };
         anyhow::ensure!(!cancelled(), "File planning cancelled");
         if let Some(together) = shared_sidecars.get(&sidecar).filter(|t| t.written()) {
             // A planned shared sidecar must never silently override a companion's
@@ -924,6 +1017,7 @@ pub fn decisions_plan_with_followers(
                     target: metadata::WriteTarget::AlsoEmbedded,
                     rating: d.rating,
                     orientation: inside,
+                    turns: inside.map(|_| turn()).into_iter().collect(),
                 });
             }
             if d.rating.is_none() && orientation.is_none() {
@@ -938,6 +1032,7 @@ pub fn decisions_plan_with_followers(
                 source,
                 rating,
                 orientation: turned,
+                turns,
                 ..
             } = &mut actions[index]
         {
@@ -959,6 +1054,7 @@ pub fn decisions_plan_with_followers(
             );
             *rating = rating.or(d.rating);
             *turned = turned.or(orientation);
+            turns.extend(orientation.map(|_| turn()));
             continue;
         }
         let sidecar_before = Fingerprint::read(&sidecar).ok();
@@ -984,6 +1080,7 @@ pub fn decisions_plan_with_followers(
             target,
             rating: d.rating,
             orientation,
+            turns: orientation.map(|_| turn()).into_iter().collect(),
         });
     }
     actions.extend(also_inside);
@@ -2584,6 +2681,7 @@ fn apply(
             target,
             rating,
             orientation,
+            ..
         } => {
             let current = source.verify()?;
             let path = metadata::sidecar(&source.path);

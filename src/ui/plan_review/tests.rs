@@ -270,6 +270,7 @@ fn every_listed_change_is_drawn_once_at_any_width() {
         target: crate::core::metadata::WriteTarget::Embedded,
         rating,
         orientation,
+        turns: Vec::new(),
     };
     let to = |name: String| Path::new("/library").join(name);
     let mut actions = Vec::new();
@@ -608,6 +609,7 @@ fn review_names_lossless_pixel_rotations() {
             target: WriteTarget::Pixels,
             rating: None,
             orientation: Some(6),
+            turns: Vec::new(),
         }],
         ..Default::default()
     }));
@@ -642,6 +644,7 @@ fn review_shows_rotations_before_and_after_named_by_the_turn() {
         target: crate::core::metadata::WriteTarget::Embedded,
         rating,
         orientation,
+        turns: Vec::new(),
     };
     for (name, orientation) in [("o1.jpg", 6), ("o6.jpg", 1)] {
         app.metadata.insert(
@@ -1198,6 +1201,71 @@ fn media_id(app: &PhotoSortApp, name: &str) -> MediaId {
         .find(|m| m.name() == name)
         .map(|m| m.id)
         .unwrap()
+}
+
+/// Stars and turns changed while the "did not finish" card waits are listed
+/// in Review once Retry has saved the ones it had.
+#[test]
+fn choices_changed_before_retry_are_listed_after_it() {
+    use crate::core::decisions::Change;
+    use crate::core::metadata::{self, WritePolicy};
+    let names = ["IMG_1.CR2", "IMG_1.JPG", "IMG_2.JPG"];
+    let (_dir, _trash, mut app) = raw_folder(&names);
+    let [raw, jpeg, alone] = names.map(|name| media_id(&app, name));
+    let root = app.root.clone().unwrap();
+    let xmps = ["IMG_1", "IMG_2"].map(|name| root.join(name).with_extension("xmp"));
+    for xmp in &xmps {
+        metadata::write_xmp(xmp.clone(), Some(1), Some(1)).unwrap();
+    }
+    app.stage_manual([raw], Change::Rating(4));
+    app.stage_manual([alone], Change::Rotate(1));
+    let plan = crate::core::operations::decisions_plan_with_metadata(
+        app.catalog.as_ref().unwrap(),
+        &app.decisions,
+        WritePolicy::SidecarOnly,
+        |m| Ok(metadata::read(&m.path)),
+        || false,
+    )
+    .unwrap();
+    let settle = |app: &mut PhotoSortApp| {
+        let until = std::time::Instant::now() + crate::test_support::worker_patience();
+        while app.busy || app.scanning || (app.review_stale && app.retry_plan.is_none()) {
+            assert!(std::time::Instant::now() < until, "worker did not finish");
+            app.poll(&egui::Context::default());
+            app.refresh_review();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    // Both XMP files are away, so nothing can be saved.
+    let away = |xmp: &Path| xmp.with_extension("away");
+    for xmp in &xmps {
+        std::fs::rename(xmp, away(xmp)).unwrap();
+    }
+    app.set_review_plan(Some(plan));
+    app.apply_reviewed_plan();
+    settle(&mut app);
+    assert_eq!(app.retry_plan.as_ref().unwrap().actions.len(), 2);
+    app.stage_manual([jpeg], Change::Rating(5));
+    app.stage_manual([alone], Change::Rotate(3));
+    for xmp in &xmps {
+        std::fs::rename(away(xmp), xmp).unwrap();
+    }
+    app.error = None;
+    app.review_changes();
+    app.apply_listed_plan();
+    settle(&mut app);
+    assert!(app.retry_plan.is_none() && app.error.is_none());
+    assert_eq!(metadata::read(&root.join(names[1])).rating, 4);
+    assert_eq!(metadata::read(&root.join(names[2])).orientation, 6);
+    // The turn that was taken back before Retry is listed as a turn back.
+    let left = |id| (app.decision(id).rating, app.decision(id).turns);
+    assert_eq!(
+        [raw, jpeg, alone].map(left),
+        [(Some(5), 0), (Some(5), 0), (None, 3)]
+    );
+    let rows = &app.plan_rows;
+    assert_eq!((rows.ratings.len(), rows.rotations.len()), (2, 1));
+    app.runtime.shutdown();
 }
 
 /// The "did not finish" card counts both photos of one XMP file, also after a

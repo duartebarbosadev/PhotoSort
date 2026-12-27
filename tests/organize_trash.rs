@@ -297,6 +297,7 @@ fn organize_trash_supporting_intent_survives_serialization_moves_and_recovery_co
         target: Default::default(),
         rating: Some(4),
         orientation: None,
+        turns: Vec::new(),
     };
     let mut failed = session.clone();
     failed.apply_report(

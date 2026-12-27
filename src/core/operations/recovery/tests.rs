@@ -101,6 +101,7 @@ fn recovery_details_preserve_source_failure_chain_through_restart_and_retry() {
                 },
                 rating: Some(4),
                 orientation: None,
+                turns: Vec::new(),
             },
             _ => Action::RenameFile {
                 source: source.clone(),
@@ -637,6 +638,7 @@ fn rotation_only_recovery_preserves_unrelated_staged_rating() {
         target: metadata::WriteTarget::Sidecar,
         rating: None,
         orientation: Some(6),
+        turns: Vec::new(),
     };
     crash_after_first(&store, &context, &plan);
     let restored = store.restore(&context.root, &|| false).unwrap().unwrap();
