@@ -248,7 +248,7 @@ fn native_trash_moves_only_the_disposable_test_file() -> anyhow::Result<()> {
 #[ignore = "requires installed native orientation model"]
 fn rotation_worker_cancels_live_inference_and_serves_review_without_redecode() -> anyhow::Result<()>
 {
-    use photosort::core::jobs::{Event, ImageWork, Runtime};
+    use photosort::core::jobs::{Event, Runtime};
     use std::time::Duration;
     let root = tempfile::tempdir()?;
     let path = root.path().join("cancel-test.png");
@@ -281,9 +281,7 @@ fn rotation_worker_cancels_live_inference_and_serves_review_without_redecode() -
     }
     runtime.cancel_analysis();
     let cancelled = Instant::now();
-    runtime
-        .image(ImageWork::Asset(media, true))
-        .map_err(anyhow::Error::msg)?;
+    runtime.show(media, true).map_err(anyhow::Error::msg)?;
     let mut late = 0;
     let preview_elapsed = loop {
         anyhow::ensure!(
@@ -292,7 +290,9 @@ fn rotation_worker_cancels_live_inference_and_serves_review_without_redecode() -
         );
         let event = runtime.events.recv_timeout(Duration::from_secs(5))?;
         match event.event {
-            Event::Asset { stats, .. } => {
+            Event::Asset {
+                stats: Some(stats), ..
+            } => {
                 assert_eq!(
                     stats.decodes, 1,
                     "Cancelled analysis and review must reuse the canonical source"
@@ -618,12 +618,13 @@ fn duplicate_worker_shares_models_cache_and_previews_on_disposable_samples() -> 
             match runtime.events.recv_timeout(Duration::from_millis(500)) {
                 Ok(envelope) => match envelope.event {
                     Event::DuplicateStarted { run: found } if found == run => runtime
-                        .image(photosort::core::jobs::ImageWork::Asset(
-                            media[0].clone(),
-                            true,
-                        ))
+                        .show(media[0].clone(), true)
                         .map_err(anyhow::Error::msg)?,
-                    Event::Asset { pixels, stats, .. } => {
+                    Event::Asset {
+                        pixels,
+                        stats: Some(stats),
+                        ..
+                    } => {
                         assert_eq!(
                             pixels.width().max(pixels.height()),
                             2048,

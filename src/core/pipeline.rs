@@ -181,10 +181,9 @@ impl Pipeline {
     pub fn limit_threads(&mut self, threads: usize) {
         self.threads = threads.max(1);
     }
-    /// Leaves the place name out of this pipeline's metadata. Preview
-    /// builders throw their metadata away and analysis helpers hand theirs to
-    /// the image worker, which names the place itself (`adopt_analysis`), so
-    /// neither needs the place index.
+    /// Leaves the place name out of this pipeline's metadata, for one that
+    /// has no use for the place index: analysis helpers hand their metadata
+    /// to the image worker, which names the place itself (`adopt_analysis`).
     pub fn skip_places(&mut self) {
         self.places = false;
     }
@@ -2010,7 +2009,7 @@ mod metadata_cache_tests {
             kind: MediaKind::Photo,
             path,
         };
-        // Helpers and preview builders never load the place index.
+        // Analysis helpers never load the place index.
         let mut helper = Pipeline::new(0, directory.path().join("cache"));
         helper.skip_places();
         let prepared = helper.analysis(&media, || false).unwrap();

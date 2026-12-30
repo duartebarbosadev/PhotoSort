@@ -433,7 +433,7 @@ impl PhotoSortApp {
         pixels: Arc<egui::ColorImage>,
         decoder_warning: Option<String>,
         metadata: Metadata,
-        stats: Stats,
+        stats: Option<Stats>,
     ) {
         self.requested.remove(&(id, preview));
         self.accept_image_warning(id, decoder_warning);
@@ -450,7 +450,9 @@ impl PhotoSortApp {
         if reorders && (self.filter == Filter::Rated || self.step == Step::Cull) {
             self.browse_data_changed();
         }
-        self.stats = stats;
+        if let Some(stats) = stats {
+            self.stats = stats;
+        }
         let bytes = pixels.pixels().len() * 4;
         self.evict(bytes);
         // The worker built the image; it is handed over as it is.
@@ -1507,7 +1509,7 @@ mod tests {
             pixels: Arc::new(egui::ColorImage::filled([1, 1], Color32::BLACK)),
             decoder_warning: None,
             metadata,
-            stats: Stats::default(),
+            stats: None,
         };
         let known = app.metadata[&id].clone();
         app.filter_dirty = false;

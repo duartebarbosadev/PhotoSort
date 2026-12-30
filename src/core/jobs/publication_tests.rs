@@ -268,14 +268,13 @@ fn the_idle_image_worker_answers_evidence_at_once_and_cached_eyes_without_pixels
     };
     let stop = publisher.stop.clone();
     let (_images, image_rx) = mpsc::sync_channel(1);
-    let (_priority, priority_rx) = mpsc::sync_channel(1);
     let (evidence, evidence_rx) = mpsc::sync_channel(1);
     let (similarity_tx, _similarity_rx) = mpsc::sync_channel(1);
     let (subject_tx, _subject_rx) = mpsc::sync_channel(1);
     let wake = Wake::default();
     let worker = images::spawn(images::Wiring {
         publisher,
-        previews: previews::Builder::new(cache.clone(), 0, Arc::default()).throttle(),
+        screen: Default::default(),
         cache: cache.clone(),
         cache_control: crate::core::cache::Control::with_directory(cache),
         processing: Default::default(),
@@ -283,7 +282,6 @@ fn the_idle_image_worker_answers_evidence_at_once_and_cached_eyes_without_pixels
         inspection: Default::default(),
         analysis: Default::default(),
         images: image_rx,
-        priority: priority_rx,
         evidence: evidence_rx,
         wake: wake.clone(),
         similarity: similarity_tx,

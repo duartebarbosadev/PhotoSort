@@ -962,7 +962,7 @@ fn failed_or_stale_embedded_writes_preserve_sources_and_retry_plan() {
 }
 #[test]
 fn the_file_worker_plans_embedded_edits_and_the_image_actor_reads_nothing_again() {
-    use photosort::core::jobs::{Event, ImageWork, IoWork, Runtime};
+    use photosort::core::jobs::{Event, IoWork, Runtime};
     use std::{
         sync::{Arc, atomic::AtomicBool},
         time::{Duration, Instant},
@@ -1023,9 +1023,11 @@ fn the_file_worker_plans_embedded_edits_and_the_image_actor_reads_nothing_again(
                         }
                     ));
                     planned = true;
-                    rt.image(ImageWork::Asset(media.clone(), true)).unwrap();
+                    rt.show(media.clone(), true).unwrap();
                 }
-                Event::Asset { stats, .. } => {
+                Event::Asset {
+                    stats: Some(stats), ..
+                } => {
                     assert!(planned);
                     // The metadata readers' record, not another header read.
                     assert_eq!((stats.metadata_reads, stats.decodes), (0, 1));

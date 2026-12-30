@@ -314,7 +314,7 @@ fn review_apply_never_waits_for_the_image_worker_and_closing_cancels_its_wait() 
     settle(&mut app);
     assert!(!app.busy && !app.plan_rows.is_empty());
     let photo = app.media[0].clone();
-    app.runtime.image(ImageWork::Asset(photo, false)).unwrap();
+    app.runtime.show(photo, false).unwrap();
     images_held.recv_timeout(worker_patience()).unwrap();
     hold.store(true, Ordering::Release);
 

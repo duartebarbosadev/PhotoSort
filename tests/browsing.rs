@@ -3,7 +3,7 @@ use photosort::core::{
     browsing::{self, Options, RatingFilter, Sort},
     catalog::Catalog,
     dates,
-    jobs::{AnalysisProfile, Event, ImageWork, Runtime},
+    jobs::{AnalysisProfile, Event, Runtime},
     metadata,
     model::*,
     pipeline::Pipeline,
@@ -292,9 +292,7 @@ fn metadata_worker_batches_reuses_results_and_cancels_independently_of_rendering
         }
     }
     // A failed image request still gets serviced; cancelled indexing does not own the worker.
-    runtime
-        .image(ImageWork::Asset(items[0].clone(), true))
-        .unwrap();
+    runtime.show(items[0].clone(), true).unwrap();
     loop {
         let e = runtime
             .events
