@@ -549,6 +549,13 @@ pub(super) struct Grids {
     pub last_noted: u64,
     /// The rows of the grid on screen.
     pub rows: CardRows,
+    /// Set when the cards were changed for others: a card and one of its
+    /// photos, and how far under the top of the view to show it next.
+    pub hold: Option<((usize, usize), f32)>,
+    /// How far the grid was scrolled for `hold`, until it is scrolled again.
+    pub held_at: Option<f32>,
+    /// The height of the grid's view in the last frame.
+    pub view: f32,
     pub delete: super::delete_review::Deck,
     pub rotation: super::rotation::Deck,
     pub pick: super::pick_review::Deck,
@@ -761,6 +768,40 @@ impl CardRows {
         (top, bottom - top)
     }
 
+    /// Where the grid `salt` is, with `view` its offset and height: the
+    /// current photo if its line is in view, else the first line that is of
+    /// its card, of the first card that starts there or of the one that
+    /// fills it. With how far under the top of the view that is.
+    pub(super) fn place(
+        &self,
+        salt: &str,
+        (offset, view): (f32, f32),
+        current: Option<(usize, usize)>,
+    ) -> Option<((usize, usize), f32)> {
+        self.asked.as_ref().filter(|asked| asked.0 == salt)?;
+        let in_view = |(top, height): (f32, f32)| top < offset + view && top + height > offset;
+        let current = current.filter(|(card, _)| {
+            let span = self.spans.get(*card);
+            span.is_some_and(|span| in_view((span.top, span.height)))
+        });
+        let line = |card, side| self.line_span(card, self.line_of(card, side));
+        let current = current.map(|(card, side)| {
+            if in_view(line(card, side)) {
+                (card, side)
+            } else {
+                (card, self.first_under(card, offset))
+            }
+        });
+        let (card, side) = current.or_else(|| {
+            let starts = |span: &CardSpan| span.top + 1.0 > offset && span.top < offset + view;
+            let fills = |span: &CardSpan| span.top + span.height > offset;
+            let card = self.spans.iter().position(starts);
+            let card = card.or_else(|| self.spans.iter().position(fills))?;
+            Some((card, self.first_under(card, offset)))
+        })?;
+        Some(((card, side), line(card, side).0 - offset))
+    }
+
     /// The first photo of a card's first line that ends under `offset`.
     fn first_under(&self, card: usize, offset: f32) -> usize {
         let Some(Row::Cards(_, layout)) = self.spans.get(card).map(|s| &self.rows[s.row].2) else {
@@ -824,14 +865,16 @@ impl PhotoSortApp {
     /// On a card taller than the view it follows the current photo's line.
     /// `current` is a card and one of its photos. `anchored` is the offset
     /// that keeps the view where it was after the rows were laid out again
-    /// at another width; the current card is brought into view from there
-    /// too. The offset is where to move the view, if anywhere.
+    /// at another width; the current card, or the photo `hold` asks for, is
+    /// brought into view from there too. The offset is where to move the
+    /// view, if anywhere.
     fn card_scroll(
         &mut self,
         ui: &egui::Ui,
         salt: &str,
         grid: &CardRows,
         current: Option<(usize, usize)>,
+        hold: Option<(usize, usize)>,
         anchored: Option<f32>,
     ) -> (egui::ScrollArea, Option<f32>) {
         let scroll = egui::ScrollArea::vertical()
@@ -843,7 +886,7 @@ impl PhotoSortApp {
         let key = egui::Id::unique(("card_grid_current", salt));
         let previous = ui.data(|d| d.get_temp::<Option<(usize, usize)>>(key));
         ui.data_mut(|d| d.insert_temp(key, current));
-        let Some(now) = current else {
+        let Some(now) = hold.or(current) else {
             return (scroll, anchored);
         };
         let (card, side) = now;
@@ -1017,18 +1060,28 @@ impl PhotoSortApp {
         // Another width or photo size moves every card: the view keeps the
         // current card, or the first one in view, where it was on screen.
         let laid = (width, target, captions, gap);
-        let held = Self::held_photo(ui, salt, &grid, current, laid);
+        // Other cards, after a filter, start from the photo it chose.
+        let hold = self.grids.hold.take();
+        let held = hold.or_else(|| Self::held_photo(ui, salt, &grid, current, laid));
         grid.lay_out(width, target, captions, gap);
         let anchored = held.map(|((card, side), below)| {
             let (top, _) = grid.line_span(card, grid.line_of(card, side));
             (top - below).max(0.0)
         });
 
-        let (scroll, set_to) = self.card_scroll(ui, salt, &grid, current, anchored);
+        let (scroll, set_to) = self.card_scroll(
+            ui,
+            salt,
+            &grid,
+            current,
+            hold.map(|(photo, _)| photo),
+            anchored,
+        );
         let mut shapes = Vec::new();
         let mut clicked = None;
         let reflow_key: GridKey = (salt, sections.to_vec(), headers, laid);
-        let still = ui.style().animation_time == 0.0;
+        // A view moved to other cards has nothing to glide from.
+        let still = hold.is_some() || ui.style().animation_time == 0.0;
         let dt = ui.input(|i| i.stable_dt);
         let frame = ui.ctx().cumulative_frame_nr();
         let output = crate::ui::theme::show_at(ui, scroll, set_to, |ui, viewport| {
@@ -1121,6 +1174,9 @@ impl PhotoSortApp {
             }
         });
         self.library_offset = output.state.clamped_offset().y;
+        self.grids.view = output.inner_rect.height();
+        let stands = hold.is_some() || self.grids.held_at == Some(self.library_offset);
+        self.grids.held_at = stands.then_some(self.library_offset);
         self.grids.rows = grid;
         clicked
     }
