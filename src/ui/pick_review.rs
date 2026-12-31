@@ -92,6 +92,24 @@ pub(super) struct PickModes {
     pub(super) subject_hand: HashSet<MediaId>,
     /// The same for Similar.
     pub(super) similar_hand: HashSet<MediaId>,
+    /// Where the user was before the last filter, until they scroll or
+    /// select something: the next filter starts from there, so one passed
+    /// through never loses the place.
+    pub(super) place: Option<PickPlace>,
+}
+
+/// Where the user is in Pick Best's groups, to stay near it when a filter
+/// shows others.
+pub(super) struct PickPlace {
+    /// The selected photo while its group is in view, else the first one
+    /// that is.
+    photo: MediaId,
+    /// The photo of its group to show, and how far under the top of the
+    /// grid it is.
+    line: MediaId,
+    below: f32,
+    selected: bool,
+    panel: bool,
 }
 
 impl PickModes {
@@ -216,6 +234,7 @@ impl PhotoSortApp {
             .collect();
         self.pick_modes.hidden = hidden.len();
         self.pick_modes.unchecked = unchecked;
+        self.pick_modes.place = None;
         self.pick_review.show(shown, hidden, other);
         self.spare_split_parts(parts);
         self.filter_dirty = true;
@@ -263,18 +282,98 @@ impl PhotoSortApp {
         if self.pick_modes.orientation == orientation || !self.pick_enabled() {
             return;
         }
-        self.pick_modes.orientation = orientation;
-        self.pending_bookmark = None;
-        self.deselect_pick_group();
-        self.show_pick_groups();
+        self.set_pick_filters(self.pick_modes.people, orientation);
     }
     pub(super) fn set_pick_people(&mut self, people: People) {
         if self.pick_modes.people == people || !self.pick_enabled() {
             return;
         }
+        self.set_pick_filters(people, self.pick_modes.orientation);
+    }
+    /// Shows the groups these filters let through, staying at the group the
+    /// user was at, or at the nearest one still shown.
+    fn set_pick_filters(&mut self, people: People, orientation: Orientation) {
+        let place = self.pick_place();
+        let compared = self.pick_panel_ids();
         self.pick_modes.people = people;
+        self.pick_modes.orientation = orientation;
         self.pending_bookmark = None;
         self.show_pick_groups();
+        let Some(place) = place else {
+            self.deselect_pick_group();
+            return;
+        };
+        if let Some(photo) = self.nearest_pick(place.photo) {
+            self.go_to_pick(photo, &place, &compared);
+        } else {
+            self.deselect_pick_group();
+        }
+        self.pick_modes.place = Some(place);
+    }
+    fn pick_place(&mut self) -> Option<PickPlace> {
+        let hidden = self.pick_review.clusters().is_empty();
+        if let Some(mut place) = self.pick_modes.place.take()
+            && (hidden || self.grids.held_at.is_some())
+        {
+            if !hidden {
+                place.panel = self.pick_panel;
+            }
+            return Some(place);
+        }
+        let current = self.pick_current_side();
+        let view = (self.library_offset, self.grids.view);
+        let seen = self.grids.rows.place("pick", view, current);
+        let ((group, side), below) = seen.or(current.map(|current| (current, 0.0)))?;
+        let line = *self
+            .pick_order(self.pick_review.clusters().get(group)?)
+            .get(side)?;
+        let selected = self
+            .pick_current
+            .filter(|_| self.pick_group() == Some(group));
+        Some(PickPlace {
+            photo: selected.unwrap_or(line),
+            line,
+            below,
+            selected: current.is_some(),
+            panel: self.pick_panel,
+        })
+    }
+    /// Shows `photo` where `place` was, and selects it if a photo was
+    /// selected there. `compared` is what the panel showed until now.
+    fn go_to_pick(&mut self, photo: MediaId, place: &PickPlace, compared: &[MediaId]) {
+        let group = self.pick_review.group_of(photo).unwrap_or(0);
+        let order = self.pick_order(&self.pick_review.clusters()[group]);
+        let side = |id| order.iter().position(|shown| *shown == id);
+        let side = side(place.line).or(side(photo)).unwrap_or(0);
+        self.grids.hold = Some(((group, side), place.below));
+        if place.selected {
+            if self.pick_current != Some(photo) {
+                self.panel_focus = false;
+            }
+            if compared != order {
+                // Other photos in the panel: each starts at fit.
+                self.pick_current = None;
+            }
+            self.set_active(photo);
+            self.pick_panel = place.panel;
+        }
+    }
+    /// The photo itself while its group shows. Else the best one of the
+    /// nearest group shown, in the order all of the mode's groups are in: a
+    /// photo left alone by a split goes to the rest of its own group.
+    fn nearest_pick(&self, photo: MediaId) -> Option<MediaId> {
+        if self.pick_review.group_of(photo).is_some() {
+            return Some(photo);
+        }
+        let groups = self.mode_groups(self.pick_modes.mode);
+        let from = groups.iter().position(|c| c.ordered.contains(&photo))?;
+        let places: HashMap<usize, usize> =
+            groups.iter().enumerate().map(|(n, c)| (c.key, n)).collect();
+        self.pick_review
+            .clusters()
+            .iter()
+            .min_by_key(|c| places.get(&c.key).map_or(usize::MAX, |n| n.abs_diff(from)))
+            .map(Cluster::best)
     }
     /// Notes the mode these photos were chosen by hand in.
     fn note_pick_hand(&mut self, ids: impl IntoIterator<Item = MediaId>) {
@@ -475,6 +574,14 @@ impl PhotoSortApp {
         self.pick_current
             .and_then(|id| self.pick_review.group_of(id))
     }
+    /// The selected group, and which of its photos is: the one to keep in
+    /// view where the group is taller than the grid.
+    fn pick_current_side(&self) -> Option<(usize, usize)> {
+        let group = self.pick_group()?;
+        let order = self.pick_order(&self.pick_review.clusters()[group]);
+        let side = order.iter().position(|id| Some(*id) == self.pick_current);
+        Some((group, side.unwrap_or(0)))
+    }
     fn pick_cluster(&self) -> Option<&Cluster> {
         self.pick_group().map(|g| &self.pick_review.clusters()[g])
     }
@@ -595,6 +702,7 @@ impl PhotoSortApp {
     /// A click on the grid's empty space: no group is selected, and the
     /// panel beside the grid closes.
     pub(super) fn deselect_pick_group(&mut self) {
+        self.pick_modes.place = None;
         self.pick_panel = false;
         self.pick_current = None;
         self.active = None;
@@ -681,13 +789,7 @@ impl PhotoSortApp {
             self.preview_width(Step::PickBest),
         );
         let groups = self.pick_review.clusters().len();
-        // The selected group, and its photo to keep in view where the group
-        // is taller than the grid.
-        let current = self.pick_group().map(|group| {
-            let order = self.pick_order(&self.pick_review.clusters()[group]);
-            let side = order.iter().position(|id| Some(*id) == self.pick_current);
-            (group, side.unwrap_or(0))
-        });
+        let current = self.pick_current_side();
         let stamp = self.grids.pick.stamp;
         let clicked = ui
             .scope_builder(
@@ -906,10 +1008,7 @@ impl PhotoSortApp {
     }
     /// Shows every group of the mode again: both filters back to All.
     pub(super) fn clear_pick_filters(&mut self) {
-        self.pick_modes.people = People::All;
-        self.pick_modes.orientation = Orientation::All;
-        self.deselect_pick_group();
-        self.show_pick_groups();
+        self.set_pick_filters(People::All, Orientation::All);
     }
 
     /// Pick Best with no group to show, once it has analyzed: the title and
@@ -2200,5 +2299,155 @@ mod tests {
         harness.run_steps(3);
         let first = place(&harness, 1).expect("the photo shown is in view");
         assert!(first.top() > 0.0 && first.bottom() < 900.0, "{first:?}");
+    }
+    #[test]
+    fn a_filter_stays_near_the_group_the_user_was_at() {
+        use egui_kittest::{Harness, kittest::Queryable};
+        let mut app = PhotoSortApp::with_runtime(Runtime::new(|| {}), None);
+        app.preferences.pick_best_auto = false;
+        app.preferences.photo_size = 250.0;
+        // Thirty groups of three landscape photos, 1-3, 4-6 and so on, but
+        // for a portrait one, the best, in groups 3 (7-9) and 20 (58-60).
+        app.media = (1..=90).map(photo).collect();
+        let mut groups = HashMap::new();
+        for (i, m) in app.media.iter().enumerate() {
+            app.index.insert(m.id, i);
+            groups.insert(m.id, i / 3 + 1);
+            app.analysis.insert(
+                m.id,
+                crate::core::analysis::Analysis {
+                    score: 90. - (i % 3) as f64,
+                    aesthetic: Some(0.5),
+                    faces: Some(FaceSummary::default()),
+                    people: Some(0),
+                    ..Default::default()
+                },
+            );
+            app.metadata.insert(
+                m.id,
+                Metadata {
+                    width: 6000,
+                    height: 4000,
+                    orientation: if matches!(m.id.0, 7 | 58) { 6 } else { 1 },
+                    captured_ms: Some(i as i64 * 1000),
+                    ..Default::default()
+                },
+            );
+        }
+        app.pick_modes.found = Some(Ok(groups));
+        app.finish_pick_analysis();
+        app.set_step(Step::PickBest);
+        app.refilter();
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1400.0, 900.0))
+            .with_accessibility_check(false)
+            .with_context_setup(theme_install)
+            .build_ui_state(
+                |ui, app: &mut PhotoSortApp| {
+                    app.refilter();
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        if app.pick_review.clusters().is_empty() {
+                            app.pick_modes_bar(ui, false);
+                        } else {
+                            app.library(ui);
+                        }
+                    });
+                },
+                app,
+            );
+        // Whether a photo's card is in the grid's view, whole.
+        let in_view = |harness: &Harness<'_, PhotoSortApp>, n: u64| {
+            harness
+                .query_all_by_label_contains(&format!("/{n}.jpg"))
+                .any(|photo| photo.rect().top() > 0.0 && photo.rect().bottom() < 900.0)
+        };
+        let press = |harness: &mut Harness<'_, PhotoSortApp>, label: &str| {
+            harness.get_by_label(label).click();
+            harness.run_steps(4);
+        };
+        harness.run_steps(3);
+        harness.state_mut().set_active(MediaId(52));
+        harness.state_mut().pick_panel = true;
+        harness.run_steps(3);
+
+        // Group 18 stays right where it was, cards that glide or not, though
+        // a taller row above it moves it down the list.
+        let top = |harness: &Harness<'_, PhotoSortApp>, n: u64| {
+            harness
+                .query_all_by_label_contains(&format!("/{n}.jpg"))
+                .next()
+                .map(|photo| photo.rect().top())
+                .expect("drawn")
+        };
+        let animate = |harness: &Harness<'_, PhotoSortApp>, time: f32| {
+            harness
+                .ctx
+                .all_styles_mut(|style| style.animation_time = time);
+        };
+        let before = (top(&harness, 52), harness.state().library_offset);
+        animate(&harness, 0.1);
+        harness.state_mut().set_pick_orientation(Orientation::Same);
+        harness.run_steps(1);
+        assert_ne!(harness.state().library_offset, before.1);
+        assert!((top(&harness, 52) - before.0).abs() < 2.0);
+        animate(&harness, 0.0);
+        // It has one orientation: 20 is the nearest mixed one. Back to every
+        // group, the one the user was at is selected again.
+        press(&mut harness, "Mixed only");
+        assert_eq!(harness.state().pick_current, Some(MediaId(58)));
+        press(&mut harness, "Same orientation");
+        assert_eq!(harness.state().pick_current, Some(MediaId(52)));
+        assert!(harness.state().pick_panel && in_view(&harness, 52));
+        press(&mut harness, "Mixed only");
+        assert_eq!(harness.state().pick_current, Some(MediaId(58)));
+        assert!(harness.state().pick_panel && in_view(&harness, 58));
+        // Its portrait photo, chosen there, is no group alone: the rest of
+        // its group is.
+        harness.state_mut().set_active(MediaId(58));
+        press(&mut harness, "Same orientation");
+        assert_eq!(harness.state().pick_current, Some(MediaId(59)));
+        assert!(harness.state().pick_panel && in_view(&harness, 59));
+        // Every group hidden, then shown again: back to the photo chosen.
+        press(&mut harness, "Only people");
+        assert!(harness.state().pick_filter_hides_all());
+        assert_eq!(harness.state().pick_current, None);
+        harness.state_mut().clear_pick_filters();
+        harness.run_steps(4);
+        assert_eq!(harness.state().pick_current, Some(MediaId(58)));
+        assert!(harness.state().pick_panel && in_view(&harness, 58));
+
+        // Scrolled far from the selected group: the one in view counts.
+        harness.state_mut().set_active(MediaId(1));
+        harness.run_steps(3);
+        let offset = harness.state().grids.rows.laid().1[23].0;
+        harness.state_mut().library_restore_offset = Some(offset);
+        harness.run_steps(3);
+        assert!(in_view(&harness, 70) && !in_view(&harness, 1));
+        press(&mut harness, "Same orientation");
+        assert_eq!(harness.state().pick_current, Some(MediaId(70)));
+        assert!(harness.state().pick_panel && in_view(&harness, 70));
+
+        // With nothing selected the view stays, and nothing gets selected.
+        harness.state_mut().clear_pick_filters();
+        harness.state_mut().deselect_pick_group();
+        harness.run_steps(4);
+        harness.state_mut().library_restore_offset = Some(0.0);
+        harness.run_steps(3);
+        assert!(!in_view(&harness, 70));
+        let offset = harness.state().grids.rows.laid().1[23].0;
+        harness.state_mut().library_restore_offset = Some(offset);
+        harness.run_steps(3);
+        assert!(in_view(&harness, 70));
+        press(&mut harness, "Mixed only");
+        press(&mut harness, "Same orientation");
+        assert!(in_view(&harness, 70), "a short list lost the place");
+        assert_eq!(harness.state().pick_current, None);
+        assert!(!harness.state().pick_panel);
+        // A group clicked in the short list is a newer place.
+        press(&mut harness, "Mixed only");
+        harness.state_mut().set_active(MediaId(7));
+        harness.state_mut().deselect_pick_group();
+        press(&mut harness, "Same orientation");
+        assert!(in_view(&harness, 8) && !in_view(&harness, 70));
     }
 }

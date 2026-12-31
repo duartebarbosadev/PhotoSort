@@ -1242,6 +1242,7 @@ impl PhotoSortApp {
                 .position(|p| *p == id)
                 .unwrap_or(0);
             let group = self.pick_group();
+            self.pick_modes.place = None;
             self.library_reveal |= self.active != Some(id);
             self.pick_current = Some(id);
             self.active = Some(id);
