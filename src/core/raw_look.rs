@@ -103,7 +103,7 @@ impl Levels {
     }
 }
 
-/// The current look, shared between Settings and the image worker.
+/// The current look, shared between Settings and the threads that load photos.
 #[derive(Clone, Default)]
 pub struct Control(Arc<AtomicU8>);
 

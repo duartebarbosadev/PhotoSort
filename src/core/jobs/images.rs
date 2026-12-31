@@ -1,4 +1,4 @@
-//! Imaging actor. It alone owns decoding, cached evidence and model sessions, so
+//! Imaging actor. It alone owns full-size detail, cached evidence and model sessions, so
 //! analysis, previews, inspection and cache maintenance interleave one step at a time.
 use super::{
     AnalysisProfile, AnalysisStats, Event, ImageWork, Message, Publisher, RunGeneration,
@@ -30,7 +30,7 @@ use std::{
 /// Everything the worker thread takes over from `Runtime::with_cache`.
 pub(super) struct Wiring {
     pub(super) publisher: Publisher,
-    pub(super) previews: super::previews::Throttle,
+    pub(super) screen: super::previews::Screen,
     pub(super) cache: PathBuf,
     pub(super) cache_control: cache::Control,
     pub(super) processing: processing::Control,
@@ -38,7 +38,6 @@ pub(super) struct Wiring {
     pub(super) inspection: Arc<Mutex<inspection::Queue>>,
     pub(super) analysis: Arc<RunGeneration>,
     pub(super) images: Receiver<Message<ImageWork>>,
-    pub(super) priority: Receiver<Message<ImageWork>>,
     pub(super) evidence: Receiver<EvidenceRequest>,
     /// Signalled by everyone who queues work for this worker.
     pub(super) wake: super::Wake,
@@ -209,7 +208,6 @@ struct ImageWorker {
     cache_control: cache::Control,
     inspection: Arc<Mutex<inspection::Queue>>,
     images: Receiver<Message<ImageWork>>,
-    priority: Receiver<Message<ImageWork>>,
     evidence: Receiver<EvidenceRequest>,
     wake: super::Wake,
     /// The last turn answered an evidence request, so this one goes to the
@@ -242,7 +240,7 @@ struct ImageWorker {
     ahead: Ahead,
     /// The processing settings of the run in progress.
     run_config: processing::RunConfig,
-    previews: super::previews::Throttle,
+    screen: super::previews::Screen,
     /// The preview builders the run in progress leaves running; `None`
     /// between runs, when all of them build.
     builders: Option<usize>,
@@ -254,7 +252,7 @@ impl ImageWorker {
     fn new(wiring: Wiring) -> Self {
         let Wiring {
             publisher,
-            previews,
+            screen,
             cache,
             cache_control,
             processing,
@@ -262,7 +260,6 @@ impl ImageWorker {
             inspection,
             analysis,
             images,
-            priority,
             evidence,
             wake,
             similarity,
@@ -285,7 +282,6 @@ impl ImageWorker {
             cache_control,
             inspection,
             images,
-            priority,
             evidence,
             wake,
             served_evidence: false,
@@ -320,7 +316,7 @@ impl ImageWorker {
             orientation_model: None,
             ahead,
             run_config,
-            previews,
+            screen,
             builders: None,
             ahead_decodes: 0,
         }
@@ -403,7 +399,7 @@ impl ImageWorker {
         });
         if builders != self.builders {
             self.builders = builders;
-            self.previews.limit(builders);
+            self.screen.limit(builders);
         }
     }
 
@@ -626,28 +622,35 @@ impl ImageWorker {
     }
 
     fn handle_work(&mut self) -> bool {
-        let queued = |worker: &Self| {
-            worker
-                .priority
-                .try_recv()
-                .ok()
-                .or_else(|| worker.images.try_recv().ok())
-        };
-        let message = queued(self).or_else(|| {
-            if self.pending.is_some() {
-                return None;
+        let queued = |worker: &mut Self| {
+            if worker.show_next(true) {
+                return true;
             }
-            // Idle. Every sender signals, so a request is taken up at once;
-            // the timeout only bounds what is polled (cache requests, stop).
-            self.wake.wait(Duration::from_millis(15));
-            queued(self)
-        });
-        let Some(message) = message else {
-            return false;
+            match worker.images.try_recv() {
+                Ok(message) => {
+                    worker.handle_message(message);
+                    true
+                }
+                Err(_) => worker.show_next(false),
+            }
         };
+        if queued(self) {
+            return true;
+        }
+        if self.pending.is_some() {
+            return false;
+        }
+        // Idle. Every sender signals, so a request is taken up at once;
+        // the timeout only bounds what is polled (cache requests, stop).
+        self.screen.idle();
+        self.wake.wait(Duration::from_millis(15));
+        queued(self)
+    }
+
+    fn handle_message(&mut self, message: Message<ImageWork>) {
         let epoch = message.epoch;
         if self.publisher.cancelled(epoch) || !message.work.is_current(&self.analysis_generation) {
-            return true;
+            return;
         }
         self.enter_epoch(epoch);
         match message.work {
@@ -677,66 +680,43 @@ impl ImageWorker {
                 model,
                 model_config,
             } => self.orient(epoch, run, media, model, model_config),
-            ImageWork::Asset(media, preview) => self.load_asset(epoch, &media, preview),
         }
-        true
     }
 
-    fn load_asset(&mut self, epoch: u64, media: &Media, preview: bool) {
-        let cancelled = || self.publisher.cancelled(epoch);
-        let fast = (!preview)
-            .then(|| self.pipeline.cached_thumbnail(media, cancelled))
-            .flatten();
-        let loaded = fast.map_or_else(
-            || {
-                super::super::crash::catch(|| {
-                    self.pipeline
-                        .load_cancellable(media, || self.publisher.cancelled(epoch))
-                })
-                .unwrap_or_else(|error| Err(anyhow::anyhow!(error)))
-            },
-            Ok,
-        );
+    /// Loads the next photo on screen, next to the preview builders.
+    fn show_next(&mut self, previews_only: bool) -> bool {
+        // Held until the photo is published, or this one panics.
+        let Some((shown, _taken)) = self.screen.take(previews_only) else {
+            return false;
+        };
+        if self.publisher.cancelled(shown.epoch) {
+            return true;
+        }
+        self.enter_epoch(shown.epoch);
+        // Settings may have changed it during the idle wait before.
+        self.pipeline.set_raw_look(self.raw_look.get());
+        let asset = super::super::crash::catch(|| {
+            super::previews::load(&mut self.pipeline, &shown.media, shown.preview, &|| {
+                self.publisher.cancelled(shown.epoch)
+            })
+        })
+        .unwrap_or_else(|error| Err(anyhow::anyhow!(error)));
         // Cancellation can stop a decode midway (libvips then reports
         // "killed"). The UI drops superseded results anyway, so publish
         // nothing: a cancelled load is not logged as a failed one.
-        if self.publisher.cancelled(epoch) {
-            return;
+        if self.publisher.cancelled(shown.epoch) {
+            return true;
         }
-        match loaded {
-            Ok(asset) => {
-                let pixels = if preview {
-                    asset.pixels
-                } else {
-                    asset.thumbnail
-                };
-                // Converted here: for a 2048 px preview that is a copy of
-                // 11 MB the UI thread would otherwise make between frames.
-                let pixels = Arc::new(eframe::egui::ColorImage::from_rgba_unmultiplied(
-                    [pixels.width() as usize, pixels.height() as usize],
-                    pixels.as_raw(),
-                ));
-                self.publisher.send(
-                    epoch,
-                    Event::Asset {
-                        id: media.id,
-                        preview,
-                        decoder_warning: asset.decoder_warning,
-                        pixels,
-                        metadata: asset.metadata,
-                        stats: self.pipeline.stats,
-                    },
-                )
-            }
-            Err(e) => self.publisher.send(
-                epoch,
-                Event::AssetError {
-                    id: media.id,
-                    preview,
-                    error: format!("{e:#}"),
-                },
-            ),
-        }
+        let event = match asset {
+            Ok(asset) => super::previews::loaded(&shown, asset, Some(self.pipeline.stats)),
+            Err(e) => Event::AssetError {
+                id: shown.media.id,
+                preview: shown.preview,
+                error: format!("{e:#}"),
+            },
+        };
+        self.publisher.send(shown.epoch, event);
+        true
     }
 
     fn analyze(

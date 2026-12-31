@@ -625,14 +625,14 @@ fn switching_folders_discards_old_generation_results() {
 
 #[test]
 fn shutdown_does_not_deadlock_when_result_queue_is_full() {
-    use photosort::core::jobs::{ImageWork, Runtime};
+    use photosort::core::jobs::Runtime;
     use std::time::{Duration, Instant};
     let folder = TempDir::new().unwrap();
     let cache = TempDir::new().unwrap();
     let media = photo(folder.path(), "a.png");
     let mut runtime = Runtime::with_cache(|| {}, cache.path().to_owned());
     for _ in 0..32 {
-        let _ = runtime.image(ImageWork::Asset(media.clone(), false));
+        let _ = runtime.show(media.clone(), false);
     }
     std::thread::sleep(Duration::from_millis(100));
     let start = Instant::now();

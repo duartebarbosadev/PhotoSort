@@ -168,7 +168,7 @@ fn palette_analysis_filters_colors_instead_of_aliasing_palette_indices() {
 
 #[test]
 fn cancelled_analysis_retires_without_errors_and_serves_display_from_shared_decode() {
-    use photosort::core::jobs::{AnalysisProfile, Event, ImageWork, Runtime};
+    use photosort::core::jobs::{AnalysisProfile, Event, Runtime};
     use std::time::Instant;
     let root = tempfile::tempdir().unwrap();
     image::RgbImage::from_pixel(200, 100, image::Rgb([40, 80, 120]))
@@ -203,7 +203,7 @@ fn cancelled_analysis_retires_without_errors_and_serves_display_from_shared_deco
         }
     }
     runtime.cancel_analysis();
-    runtime.image(ImageWork::Asset(media, true)).unwrap();
+    runtime.show(media, true).unwrap();
     loop {
         assert!(Instant::now() < deadline);
         match runtime
@@ -212,7 +212,9 @@ fn cancelled_analysis_retires_without_errors_and_serves_display_from_shared_deco
             .unwrap()
             .event
         {
-            Event::Asset { stats, .. } => {
+            Event::Asset {
+                stats: Some(stats), ..
+            } => {
                 assert_eq!(stats.decodes, 1);
                 break;
             }

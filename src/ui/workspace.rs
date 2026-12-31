@@ -1362,10 +1362,7 @@ impl PhotoSortApp {
         if !self.requested.contains(&(id, preview))
             && !self.failures.contains_key(&id)
             && let Some(&i) = self.index.get(&id)
-            && self
-                .runtime
-                .image(ImageWork::Asset(self.media[i].clone(), preview))
-                .is_ok()
+            && self.runtime.show(self.media[i].clone(), preview).is_ok()
         {
             self.requested.insert((id, preview));
         }

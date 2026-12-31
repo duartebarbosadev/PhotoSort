@@ -64,7 +64,8 @@ pub enum Event {
         /// Ready to become a texture: the UI thread converts nothing.
         pixels: Arc<eframe::egui::ColorImage>,
         metadata: Metadata,
-        stats: Stats,
+        /// The image worker's counts, when it loaded the photo.
+        stats: Option<Stats>,
     },
     /// Photos' shapes, read ahead of their thumbnails; see `shapes`.
     Shapes(Vec<(MediaId, shapes::Shape)>),
@@ -308,7 +309,6 @@ pub enum AnalysisProfile {
     Faces,
 }
 pub enum ImageWork {
-    Asset(Media, bool),
     Analyze {
         run: u64,
         media: Arc<Vec<Media>>,
@@ -362,7 +362,7 @@ impl ImageWork {
     fn is_current(&self, analysis: &RunGeneration) -> bool {
         match self {
             Self::Analyze { run, .. } | Self::Orient { run, .. } => analysis.accepts(*run),
-            _ => true,
+            Self::Invalidate => true,
         }
     }
 }
@@ -498,11 +498,12 @@ pub struct Runtime {
     pub desktop: super::desktop::Worker,
     pub model_assets: super::model_assets::Worker,
     pub processing: super::processing::Control,
-    /// How RAW photos are displayed; read by the image worker per request.
+    /// How RAW photos are displayed; read again for each request.
     pub raw_look: super::raw_look::Control,
     pub cache: super::cache::Control,
     pub browsing: super::browsing::Worker,
-    /// Builds the open folder's previews on disk in the background.
+    /// Loads the photos on screen, and builds the open folder's previews on
+    /// disk in the background.
     pub previews: previews::Builder,
     /// Reads photos' shapes ahead of their thumbnails.
     shapes: shapes::Shapes,
@@ -511,7 +512,6 @@ pub struct Runtime {
     pub events: Receiver<Envelope>,
     io: SyncSender<Message<IoWork>>,
     images: SyncSender<Message<ImageWork>>,
-    priority: SyncSender<Message<ImageWork>>,
     image_wake: Wake,
     generation: Arc<AtomicU64>,
     analysis: Arc<RunGeneration>,
@@ -529,7 +529,6 @@ impl Runtime {
         let (tx, events) = mpsc::sync_channel(8);
         let (io, io_rx) = mpsc::sync_channel::<Message<IoWork>>(8);
         let (images, image_rx) = mpsc::sync_channel::<Message<ImageWork>>(48);
-        let (priority, priority_rx) = mpsc::sync_channel::<Message<ImageWork>>(4);
         let generation = Arc::new(AtomicU64::new(0));
         let analysis = Arc::new(RunGeneration::default());
         let metadata_generation = Arc::new(RunGeneration::default());
@@ -571,9 +570,12 @@ impl Runtime {
         let raw_look = super::raw_look::Control::default();
         let inspection = Arc::new(Mutex::new(super::inspection::Queue::default()));
         let previews = previews::Builder::new(
-            cache.clone(),
             previews::thread_count(),
-            cache_control.writes(),
+            cache.clone(),
+            cache_control.clone(),
+            raw_look.clone(),
+            publisher.clone(),
+            image_wake.clone(),
         );
         let shapes = shapes::Shapes::new(publisher.clone(), cache.clone(), cache_control.clone());
         let metadata = metadata::Readers::new(
@@ -584,7 +586,7 @@ impl Runtime {
         );
         let image_thread = images::spawn(images::Wiring {
             publisher,
-            previews: previews.throttle(),
+            screen: previews.screen(),
             cache,
             cache_control: cache_control.clone(),
             processing: processing.clone(),
@@ -592,7 +594,6 @@ impl Runtime {
             inspection: inspection.clone(),
             analysis: analysis.clone(),
             images: image_rx,
-            priority: priority_rx,
             evidence: evidence_rx,
             wake: image_wake.clone(),
             similarity: duplicate_tx,
@@ -613,7 +614,6 @@ impl Runtime {
             events,
             io,
             images,
-            priority,
             image_wake,
             generation,
             analysis,
@@ -685,9 +685,9 @@ impl Runtime {
         self.playback.shutdown();
         self.model_assets.shutdown();
         self.browsing.shutdown();
-        self.previews.shutdown();
         self.stop.store(true, Ordering::Release);
-        // After `stop`: a batch waiting for room in the event queue gives up.
+        // After `stop`: an event waiting for room in the queue gives up.
+        self.previews.shutdown();
         self.shapes.shutdown();
         self.metadata.shutdown();
         self.cancel_analysis();
@@ -777,12 +777,7 @@ impl Runtime {
             .map_err(|_| "File worker is busy; try again shortly".into())
     }
     pub fn image(&self, work: ImageWork) -> Result<(), String> {
-        let queue = if matches!(work, ImageWork::Asset(_, true)) {
-            &self.priority
-        } else {
-            &self.images
-        };
-        queue
+        self.images
             .try_send(Message {
                 epoch: self.epoch(),
                 work,
@@ -790,6 +785,11 @@ impl Runtime {
             .map_err(|_| "Image queue is full")?;
         self.image_wake.notify();
         Ok(())
+    }
+    /// Loads the preview or thumbnail of a photo on screen, before anything
+    /// that is not. Refused when too many wait already: ask again.
+    pub fn show(&self, media: Media, preview: bool) -> Result<(), String> {
+        self.previews.show(self.epoch(), media, preview)
     }
 }
 impl Drop for Runtime {
