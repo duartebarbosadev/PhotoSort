@@ -891,11 +891,13 @@ pub fn analysis_signature() -> String {
 pub fn aesthetic_signature() -> String {
     model_signature(&["aesthetic.onnx"])
 }
-/// The models that tell people apart for Same subject, by body and by face.
+/// The models that find people and tell them apart for Same subject, by body
+/// and by face.
 pub fn identity_signature() -> String {
     format!(
-        "{}:{}:{}:{}",
+        "{}:{}:{}:{}:{}",
         super::subjects::people::RECIPE,
+        persons_signature(),
         model_signature(&[super::model_assets::Id::Identity.asset().name]),
         face_signature(),
         recognition_signature()

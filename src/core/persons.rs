@@ -8,11 +8,17 @@ use serde::{Deserialize, Serialize};
 pub const MODEL: &str = "person_detector.onnx";
 /// Part of the cache key with the model's own signature: change it when what
 /// is kept for a photo changes.
-pub const RECIPE: &str = "persons-v1";
+pub const RECIPE: &str = "persons-brightened-v2";
 /// The model's square input.
 const SIZE: usize = 416;
 /// YOLOX pads the letterboxed photo with this grey.
 const PAD: f32 = 114.0;
+/// A photo darker than this on average, from 0 to 1, is brightened to it
+/// before the model looks: it misses people in the dark, and takes dark
+/// shapes such as a hat for people.
+const BRIGHTNESS: f32 = 0.4;
+/// The strongest curve that may take, so a black photo is not all noise.
+const STRONGEST: f32 = 0.35;
 /// The detections kept for a photo, a little below what counts as a person:
 /// what counts can then change without detecting again.
 const KEPT: f32 = 0.25;
@@ -51,8 +57,21 @@ pub fn count(people: &[Person]) -> usize {
     people.iter().filter(|p| p.clear()).count()
 }
 
-/// The model's input: the photo scaled to fit 416 pixels, top-left, the rest
-/// grey, as BGR values from 0 to 255 in planes. With the scale used.
+/// The curve that brings `photo` to `BRIGHTNESS`: what each value from 0 to
+/// 255 becomes. A photo already that bright stays as it is.
+fn brightening(photo: &image::RgbaImage) -> [f32; 256] {
+    let total: f64 = photo
+        .pixels()
+        .map(|p| 0.299 * f64::from(p[0]) + 0.587 * f64::from(p[1]) + 0.114 * f64::from(p[2]))
+        .sum();
+    let mean = total / f64::from(photo.width() * photo.height()).max(1.0) / 255.0;
+    let mean = (mean as f32).clamp(0.004, 0.99);
+    let curve = (BRIGHTNESS.ln() / mean.ln()).clamp(STRONGEST, 1.0);
+    std::array::from_fn(|v| (v as f32 / 255.0).powf(curve) * 255.0)
+}
+
+/// The model's input: the photo scaled to fit 416 pixels, brightened when it
+/// is dark (`brightening`), top-left, the rest grey, as BGR values from 0 to 255 in planes. With the scale used.
 pub fn input(asset: &Asset) -> (Vec<f32>, f32) {
     let (width, height) = asset.pixels.dimensions();
     let scale = (SIZE as f32 / width.max(1) as f32).min(SIZE as f32 / height.max(1) as f32);
@@ -62,14 +81,15 @@ pub fn input(asset: &Asset) -> (Vec<f32>, f32) {
     );
     let resized =
         image::imageops::resize(&*asset.pixels, w, h, image::imageops::FilterType::Triangle);
+    let brighter = brightening(&resized);
     let plane = SIZE * SIZE;
     let mut tensor = vec![PAD; 3 * plane];
     for (x, y, pixel) in resized.enumerate_pixels() {
         let at = y as usize * SIZE + x as usize;
         let [r, g, b, _] = pixel.0;
-        tensor[at] = f32::from(b);
-        tensor[plane + at] = f32::from(g);
-        tensor[2 * plane + at] = f32::from(r);
+        tensor[at] = brighter[usize::from(b)];
+        tensor[plane + at] = brighter[usize::from(g)];
+        tensor[2 * plane + at] = brighter[usize::from(r)];
     }
     (tensor, scale)
 }
@@ -174,6 +194,27 @@ mod tests {
             "centred"
         );
         assert_eq!(count(&people), 1);
+    }
+
+    #[test]
+    fn a_dark_photo_is_brightened_and_a_bright_one_is_not() {
+        let seen = |value: u8| {
+            let pixels = std::sync::Arc::new(image::RgbaImage::from_pixel(
+                32,
+                16,
+                image::Rgba([value, value, value, 255]),
+            ));
+            let asset = Asset {
+                decoder_warning: None,
+                thumbnail: pixels.clone(),
+                pixels,
+                metadata: Default::default(),
+            };
+            input(&asset).0[0]
+        };
+        assert!((seen(40) - 102.0).abs() < 1.0, "{}", seen(40));
+        assert!((seen(150) - 150.0).abs() < 0.01, "{}", seen(150));
+        assert!(seen(0) < 1.0);
     }
 
     #[test]
