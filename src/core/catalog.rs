@@ -168,6 +168,12 @@ pub struct Catalog {
     /// XMP files that name no photo or video beside them. Set by the scan;
     /// they are supporting files, so they follow their folder.
     pub unowned_sidecars: HashSet<PathBuf>,
+    /// The photos, RAW files and videos that share their name with an XMP
+    /// file. Set by the scan.
+    pub with_xmp: HashSet<MediaId>,
+    /// The RAW files with a photo of their name, and those photos: see
+    /// [`raw_pairs`]. Set by the scan.
+    pub paired: HashSet<MediaId>,
     /// The library's volume ignores letter case in names: "anna" and "Anna"
     /// are one folder. Set by the scan. See [`Catalog::same_folder`].
     pub names_ignore_case: bool,
@@ -226,9 +232,20 @@ impl Catalog {
         }
         catalog.names_ignore_case = names_ignore_case(&catalog);
         catalog.names_ignore_form = names_ignore_form(&catalog);
+        let companions = catalog.companion_index();
+        catalog.with_xmp = companions
+            .values()
+            .filter(|group| group.iter().any(|path| is_xmp(path)))
+            .flatten()
+            .filter(|path| !is_xmp(path))
+            .map(|path| MediaId::for_path(path))
+            .collect();
+        catalog.paired = raw_pairs(catalog.media.iter())
+            .into_iter()
+            .flat_map(|(raw, photo)| [raw, photo.id])
+            .collect();
         // A sidecar whose group holds no photo or video belongs to nothing.
-        catalog.unowned_sidecars = catalog
-            .companion_index()
+        catalog.unowned_sidecars = companions
             .into_values()
             .filter(|group| group.iter().all(|path| is_xmp(path)))
             .flatten()
@@ -316,6 +333,16 @@ impl Catalog {
         } else {
             MediaKind::from_path(path).is_none() && !stays
         }
+    }
+
+    /// See [`KeepOrder`].
+    pub fn keep_order(&self, media: &Media) -> KeepOrder {
+        let name = media.path.file_stem().unwrap_or_default();
+        (
+            !self.with_xmp.contains(&media.id),
+            !self.paired.contains(&media.id),
+            name.to_string_lossy().chars().count(),
+        )
     }
 
     /// Files that share a name in one folder, keyed by that name without its
@@ -643,6 +670,12 @@ impl Census {
         counted
     }
 }
+
+/// Of identical files, the one that comes first by this is the one to keep,
+/// in every step: one with an XMP file, as its stars and edits would go to
+/// the Trash with it, then one with its RAW or JPEG beside it, then the one
+/// with the shortest name, as a copy's is longer: "IMG_1 - Copy".
+pub type KeepOrder = (bool, bool, usize);
 
 /// True for an XMP sidecar, by its extension in any letter case.
 pub fn is_xmp(path: &Path) -> bool {

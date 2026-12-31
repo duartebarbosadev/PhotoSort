@@ -122,7 +122,9 @@ struct SectionCounts {
 
 impl PhotoSortApp {
     pub(super) fn finish_delete_analysis(&mut self) {
-        delete_review::keep_paired(&self.media, &mut self.delete_pairs);
+        let mut pairs = std::mem::take(&mut self.delete_pairs);
+        delete_review::keep_originals(&mut pairs, |id| self.keep_order(id));
+        self.delete_pairs = pairs;
         let entries = delete_review::from_analysis(
             &self.media,
             &self.analysis,
@@ -1970,6 +1972,68 @@ mod tests {
         assert!(!trashed(&app, 2));
         // And the session remembers it for the next launch.
         assert!(app.session_snapshot().suggested.contains(&MediaId(2)));
+    }
+    /// Both steps trash the same one of two identical files, never one each:
+    /// the one without the stars and edits, then the one named like a copy.
+    #[test]
+    fn of_identical_files_the_copy_goes_and_never_the_one_with_the_edits() {
+        use crate::core::near_duplicates::{Comparator, batch};
+        for (files, copy) in [
+            (&["IMG.ARW", "IMG - Copy.ARW", "IMG.xmp"][..], 1),
+            (&["IMG.JPG", "IMG (1).JPG"], 1),
+            (&["IMG.JPG", "Copy of IMG.JPG", "Copy of IMG.JPG.xmp"], 0),
+            (&["1.JPG", "beach.JPG", "beach.ARW"], 0),
+        ] {
+            let folder = tempfile::tempdir().unwrap();
+            for name in files {
+                std::fs::write(folder.path().join(name), "same").unwrap();
+            }
+            let catalog = Catalog::scan(folder.path(), || false, |_| {}).unwrap();
+            let mut app = app();
+            app.delete_review = Default::default();
+            app.pick_review = Default::default();
+            app.media = catalog.media.clone();
+            app.index = (app.media.iter().enumerate())
+                .map(|(i, m)| (m.id, i))
+                .collect();
+            app.catalog = Some(Arc::new(catalog));
+            // In library order, which settles nothing here.
+            let same: Vec<MediaId> = (app.media.iter())
+                .filter(|m| files[..2].contains(&m.name().as_str()))
+                .map(|m| m.id)
+                .collect();
+            for id in &same {
+                let analysis = crate::core::analysis::Analysis {
+                    aesthetic: Some(0.5),
+                    faces: Some(Default::default()),
+                    score: 50.,
+                    ..Default::default()
+                };
+                app.analysis.insert(*id, analysis);
+            }
+            app.delete_pairs = vec![batch::Pair {
+                keep: same[0],
+                discard: same[1],
+                kind: batch::Kind::Exact,
+                keeper: batch::Keeper::First,
+                reason: "Byte-for-byte identical".into(),
+                assessment: Comparator::default().assess(None, None, true, |_| None, || false),
+            }];
+            app.cull_groups = Arc::new(same.iter().map(|id| (*id, 1)).collect());
+            app.pick_modes.mode = super::super::pick_review::PickMode::Similar;
+            let trashed = |app: &PhotoSortApp| -> Vec<String> {
+                (app.media.iter())
+                    .filter(|m| app.decision(m.id).rejected)
+                    .map(Media::name)
+                    .collect()
+            };
+            app.finish_delete_analysis();
+            assert_eq!(trashed(&app), [files[copy]], "Easy Delete");
+            app.finish_pick_analysis();
+            let best = app.pick_review.clusters()[0].best();
+            assert_eq!(app.media[app.index[&best]].name(), files[1 - copy]);
+            assert_eq!(trashed(&app), [files[copy]], "Easy Delete and Pick Best");
+        }
     }
     #[test]
     fn discarding_staged_choices_brings_the_suggestions_back_next_time() {

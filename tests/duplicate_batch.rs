@@ -3,7 +3,7 @@ use photosort::core::{
     model::*,
     near_duplicates::{
         self,
-        batch::{self, Evidence, Input},
+        batch::{self, Evidence, Input, Keeper},
     },
     pipeline::Asset,
     subjects::store::Store,
@@ -99,7 +99,7 @@ fn keeper_uses_rounded_sharpness_then_metadata_then_size_and_stable_order() {
     let mut a = input(1);
     let mut b = input(2);
     b.hash = a.hash.clone();
-    let check = |a: &Input, b: &Input, keep: u64, reason: &str| {
+    let check = |a: &Input, b: &Input, keep: u64, keeper: Keeper| {
         let result = batch::review(
             &[a.clone(), b.clone()],
             &store,
@@ -110,34 +110,34 @@ fn keeper_uses_rounded_sharpness_then_metadata_then_size_and_stable_order() {
         .unwrap()
         .unwrap();
         assert_eq!(result[0].keep, MediaId(keep));
-        assert!(result[0].reason.contains(reason));
+        assert_eq!(result[0].keeper, keeper);
     };
     a.sharpness = Some(100.5);
     b.sharpness = Some(100.4);
     b.metadata_fields = 1;
-    check(&a, &b, 2, "metadata"); // Python's ties-to-even, not round-away.
+    check(&a, &b, 2, Keeper::MoreMetadata); // Python's ties-to-even, not round-away.
     a.sharpness = Some(101.5);
-    check(&a, &b, 1, "sharper");
+    check(&a, &b, 1, Keeper::Sharper);
     a.sharpness = None;
-    check(&a, &b, 2, "metadata");
+    check(&a, &b, 2, Keeper::MoreMetadata);
     a.metadata_fields = 1;
     a.media.fingerprint.bytes = 1000;
-    check(&a, &b, 1, "larger");
+    check(&a, &b, 1, Keeper::LargerFile);
     b.media.fingerprint.bytes = 1000;
-    check(&a, &b, 1, "library order");
+    check(&a, &b, 1, Keeper::First);
     // A smaller copy never wins, however sharp it measures.
     (a.pixels, b.pixels) = (6_000_000, 24_000_000);
     (a.sharpness, b.sharpness) = (Some(120.), Some(100.));
-    check(&a, &b, 2, "full-size");
+    check(&a, &b, 2, Keeper::FullSize);
     // So does one cropped by 3%.
     a.pixels = 22_581_600;
-    check(&a, &b, 2, "full-size");
+    check(&a, &b, 2, Keeper::FullSize);
     // The same size but for a few rows, as a RAW file and its JPEG are, or
     // a size unknown: the sharpness decides.
     a.pixels = 23_800_000;
-    check(&a, &b, 1, "sharper");
+    check(&a, &b, 1, Keeper::Sharper);
     a.pixels = 0;
-    check(&a, &b, 1, "sharper");
+    check(&a, &b, 1, Keeper::Sharper);
 }
 #[test]
 fn near_pair_cache_reuses_full_assessment_and_survives_store_restart() {

@@ -50,6 +50,12 @@ pub enum Keeper {
     Sharper,
     MoreMetadata,
     LargerFile,
+    /// Of two identical files, the one with an XMP file.
+    Xmp,
+    /// Of two identical files, the one with its RAW or JPEG beside it.
+    Paired,
+    /// Of two identical files, the one with the shorter name.
+    ShorterName,
     /// Nothing tells them apart, or (for formats) nothing is suggested.
     First,
 }
@@ -138,14 +144,12 @@ fn pair(a: &Input, b: &Input, assessment: Assessment) -> Pair {
         } else {
             Kind::Near
         },
-        reason: format!(
-            "{} · suggest keeping {reason}",
-            if assessment.decision == super::Decision::ExactDuplicate {
-                "Byte-for-byte identical"
-            } else {
-                "No visible subject change detected"
-            }
-        ),
+        // Which of two identical files stays is for `keep_originals`.
+        reason: if assessment.decision == super::Decision::ExactDuplicate {
+            "Byte-for-byte identical".into()
+        } else {
+            format!("No visible subject change detected · suggest keeping {reason}")
+        },
         assessment,
     }
 }

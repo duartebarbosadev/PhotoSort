@@ -1,5 +1,6 @@
 //! Application ownership of durable group edits; all layouts use these commands.
 use super::*;
+use crate::core::catalog::KeepOrder;
 use crate::core::manual_groups::{Edit, Resolved};
 pub(super) struct Task {
     run: u64,
@@ -77,6 +78,7 @@ impl PhotoSortApp {
                     crate::core::dates::capture_order(&self.media[*i], self.metadata.get(&id))
                 })
             },
+            &|id| self.keep_order(id),
             only,
         )
     }
@@ -424,13 +426,15 @@ pub(super) struct PhotoDrag(pub(super) Vec<MediaId>);
 
 /// Each group's photos from best to worst, by the one rule Pick Best also
 /// suggests from (`pick_review::rank`): a smaller copy never over the photo
-/// it copies, then sharpness, eyes and score. `order` is what settles a tie,
-/// the capture order, as in Pick Best. Only the groups in `only`, when given.
+/// it copies, then sharpness, eyes and score. `keep` and `order` settle a
+/// tie, as in Pick Best: the file to keep of identical ones, then the capture
+/// order. Only the groups in `only`, when given.
 pub(super) fn ranked_groups<K: Ord>(
     groups: &HashMap<MediaId, usize>,
     analysis: &HashMap<MediaId, crate::core::analysis::Analysis>,
     metadata: &HashMap<MediaId, Metadata>,
     order: impl Fn(MediaId) -> K,
+    keep: &dyn Fn(MediaId) -> Option<KeepOrder>,
     only: Option<&HashSet<usize>>,
 ) -> HashMap<usize, Vec<MediaId>> {
     let mut members: HashMap<usize, Vec<MediaId>> = HashMap::new();
@@ -443,7 +447,7 @@ pub(super) fn ranked_groups<K: Ord>(
         .into_iter()
         .map(|(group, mut ids)| {
             ids.sort_by_cached_key(|id| (order(*id), id.0));
-            let ranked = crate::core::pick_review::rank(&ids, analysis, metadata);
+            let ranked = crate::core::pick_review::rank(&ids, analysis, metadata, keep);
             (group, ranked.ordered)
         })
         .collect()
