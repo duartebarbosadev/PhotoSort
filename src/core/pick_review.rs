@@ -6,6 +6,7 @@
 //! staged in the shared decisions, which Review changes shows and applies.
 //! The user changes only what they disagree with; each group can go back to
 //! its suggestion.
+use super::catalog::KeepOrder;
 use super::eyes::Eyes;
 use super::model::{Decision, MediaId, update_trash};
 use std::collections::{HashMap, HashSet};
@@ -443,13 +444,16 @@ pub struct Ranking {
 /// In order: size (a smaller copy of a photo is never ranked over it),
 /// sharpness (a photo well below the sharpest is never ranked over it),
 /// closed eyes (a photo where someone blinks ranks below one where that
-/// person's eyes are open), then the overall score. `members` come in the
-/// order that settles a tie: by capture. A photo with no analysis yet, which
-/// Cull can show and Pick Best never ranks, goes last.
+/// person's eyes are open), then the overall score. Identical files tie on
+/// all of that: `keep` puts the one Easy Delete keeps first, so the two steps
+/// never trash one each. `members` come in the order that settles any other
+/// tie: by capture. A photo with no analysis yet, which Cull can show and
+/// Pick Best never ranks, goes last.
 pub fn rank(
     members: &[MediaId],
     analysis: &HashMap<MediaId, super::analysis::Analysis>,
     metadata: &HashMap<MediaId, super::model::Metadata>,
+    keep: &dyn Fn(MediaId) -> Option<KeepOrder>,
 ) -> Ranking {
     let sharpness = |id: &MediaId| {
         analysis
@@ -495,6 +499,7 @@ pub fn rank(
         place(a)
             .cmp(&place(b))
             .then_with(|| score(b).total_cmp(&score(a)))
+            .then_with(|| keep(*a).cmp(&keep(*b)))
     });
     let reason = match ordered.as_slice() {
         [best, next, ..] => {
@@ -527,6 +532,7 @@ pub fn ranked(
     members: &[MediaId],
     analysis: &HashMap<MediaId, super::analysis::Analysis>,
     metadata: &HashMap<MediaId, super::model::Metadata>,
+    keep: &dyn Fn(MediaId) -> Option<KeepOrder>,
 ) -> Cluster {
     let Ranking {
         ordered,
@@ -534,7 +540,7 @@ pub fn ranked(
         soft,
         copies,
         reason,
-    } = rank(members, analysis, metadata);
+    } = rank(members, analysis, metadata, keep);
     Cluster {
         key,
         scores: members.iter().map(|id| (*id, analysis[id].score)).collect(),
@@ -560,6 +566,7 @@ pub fn from_analysis(
     analysis: &HashMap<MediaId, super::analysis::Analysis>,
     groups: &HashMap<MediaId, usize>,
     metadata: &HashMap<MediaId, super::model::Metadata>,
+    keep: &dyn Fn(MediaId) -> Option<KeepOrder>,
 ) -> Vec<Cluster> {
     let mut grouped: std::collections::BTreeMap<usize, Vec<MediaId>> = Default::default();
     for m in media
@@ -586,7 +593,7 @@ pub fn from_analysis(
             continue;
         }
         members.sort_by_key(|id| &order[id]);
-        clusters.push(ranked(key, &members, analysis, metadata));
+        clusters.push(ranked(key, &members, analysis, metadata, keep));
     }
     clusters.sort_by_key(|c| c.ordered.iter().map(|id| &order[id]).min().cloned());
     clusters
@@ -657,7 +664,7 @@ mod tests {
         let media = media(photos.len() as u64);
         let analysis = media.iter().map(|m| m.id).zip(photos).collect();
         let groups = media.iter().map(|m| (m.id, 0)).collect();
-        from_analysis(&media, &analysis, &groups, &HashMap::new())
+        from_analysis(&media, &analysis, &groups, &HashMap::new(), &|_| None)
             .pop()
             .unwrap()
     }
@@ -749,7 +756,7 @@ mod tests {
             (MediaId(3), sized(6000, 4000)),
         ]);
         let rank = |analysis: &HashMap<_, _>, metadata: &HashMap<_, _>| {
-            from_analysis(&media, analysis, &groups, metadata)
+            from_analysis(&media, analysis, &groups, metadata, &|_| None)
                 .pop()
                 .unwrap()
         };
@@ -765,7 +772,7 @@ mod tests {
             let mut metadata = metadata.clone();
             metadata.insert(MediaId(2), copy);
             analysis.get_mut(&MediaId(2)).unwrap().hash = 0b101;
-            let c = from_analysis(pair, &analysis, &groups, &metadata)
+            let c = from_analysis(pair, &analysis, &groups, &metadata, &|_| None)
                 .pop()
                 .unwrap();
             assert_eq!(c.best(), MediaId(1));

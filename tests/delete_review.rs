@@ -344,7 +344,9 @@ fn a_raw_and_its_jpeg_are_a_choice_that_only_the_user_makes() {
     };
     let a: HashMap<_, _> = media.iter().map(|m| (m.id, blurry.clone())).collect();
     let mut pairs = [pair(id(1), id(3)), pair(id(4), id(6)), near(10, 8)];
-    delete_review::keep_paired(&media, &mut pairs);
+    // Those with their JPEG beside them stay.
+    let paired = [1, 2, 4, 5, 6, 7, 8, 9].map(id);
+    delete_review::keep_originals(&mut pairs, |id| Some((true, !paired.contains(&id), 0)));
     r.replace(delete_review::from_analysis(
         &media,
         &a,

@@ -839,6 +839,12 @@ impl PhotoSortApp {
             ..Default::default()
         }
     }
+    /// Which of identical files to keep: see `KeepOrder`.
+    pub(super) fn keep_order(&self, id: MediaId) -> Option<crate::core::catalog::KeepOrder> {
+        let media = &self.media[*self.index.get(&id)?];
+        Some(self.catalog.as_ref()?.keep_order(media))
+    }
+
     /// The catalog's fingerprints and folder identities, read the first time
     /// they are asked for and shared from then on.
     fn catalog_identities(&self, catalog: &Arc<Catalog>) -> crate::core::organize::Identities {
@@ -2403,7 +2409,7 @@ impl PhotoSortApp {
                 companion: Some(original),
                 category: Category::Exact,
                 tag: "Identical copy".into(),
-                keep_why: "The two files are identical, so either can go. This one keeps its place in the library.".into(),
+                keep_why: "The two files are identical. This one has the shorter name, so it is more likely the original.".into(),
                 eyes: Vec::new(),
                 extra: Vec::new(),
                 reason: "Byte-for-byte identical to the photo beside it.".into(),

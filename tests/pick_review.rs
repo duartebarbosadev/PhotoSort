@@ -114,10 +114,13 @@ fn adapter_requires_complete_quality_and_never_suggests_a_soft_photo() {
     analyses.get_mut(&id(2)).unwrap().score = 90.;
     analyses.get_mut(&id(3)).unwrap().score = 40.;
     let groups = media.iter().map(|m| (m.id, 1)).collect();
-    let cs = pick_review::from_analysis(&media, &analyses, &groups, &HashMap::new());
+    let cs = pick_review::from_analysis(&media, &analyses, &groups, &HashMap::new(), &|_| None);
     assert_eq!(cs[0].ordered, vec![id(3), id(1), id(4), id(2)]);
     assert_eq!(cs[0].reason, pick_review::Reason::Score);
     assert!(cs[0].soft.contains(&id(2)));
     analyses.get_mut(&id(4)).unwrap().aesthetic = None;
-    assert!(pick_review::from_analysis(&media, &analyses, &groups, &HashMap::new()).is_empty());
+    assert!(
+        pick_review::from_analysis(&media, &analyses, &groups, &HashMap::new(), &|_| None)
+            .is_empty()
+    );
 }

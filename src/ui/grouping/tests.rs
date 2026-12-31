@@ -538,7 +538,7 @@ fn each_group_with_a_choice_marks_its_best_scoring_photo() {
     .collect();
     let mut metadata: HashMap<MediaId, Metadata> = HashMap::new();
     let best = |analysis: &HashMap<_, _>, metadata: &HashMap<_, _>| {
-        let ranked = super::ranked_groups(&groups, analysis, metadata, |id| id.0, None);
+        let ranked = super::ranked_groups(&groups, analysis, metadata, |id| id.0, &|_| None, None);
         super::group_best(&ranked, analysis)
     };
     // Group 8 has one photo, so nothing to choose; group 9 ties on score
@@ -564,12 +564,13 @@ fn each_group_with_a_choice_marks_its_best_scoring_photo() {
     let mut with_copy = analysis.clone();
     with_copy.get_mut(&MediaId(1)).unwrap().hash = u64::MAX;
     assert_eq!(best(&with_copy, &metadata)[&7], (MediaId(3), 3));
-    let ranked = super::ranked_groups(&groups, &with_copy, &metadata, |id| id.0, None);
+    let ranked = super::ranked_groups(&groups, &with_copy, &metadata, |id| id.0, &|_| None, None);
     assert_eq!(ranked[&7], [MediaId(3), MediaId(1), MediaId(2)]);
     let picked = crate::core::pick_review::rank(
         &[MediaId(1), MediaId(2), MediaId(3)],
         &with_copy,
         &metadata,
+        &|_| None,
     );
     assert_eq!(picked.ordered, ranked[&7]);
 }

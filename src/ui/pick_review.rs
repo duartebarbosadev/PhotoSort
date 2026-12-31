@@ -187,6 +187,7 @@ impl PhotoSortApp {
                             &part,
                             &self.analysis,
                             &self.metadata,
+                            &|id| self.keep_order(id),
                         );
                         self.arrange_pick_group(&mut part);
                         parts.push(part.ordered.clone());
@@ -511,6 +512,7 @@ impl PhotoSortApp {
             &self.analysis,
             &self.cull_groups,
             &self.metadata,
+            &|id| self.keep_order(id),
         );
         for cluster in &mut similar {
             self.arrange_pick_group(cluster);
@@ -533,6 +535,7 @@ impl PhotoSortApp {
                     &self.analysis,
                     &groups,
                     &self.metadata,
+                    &|id| self.keep_order(id),
                 );
                 clusters.retain(|c| !within_similar(c));
                 for cluster in &mut clusters {

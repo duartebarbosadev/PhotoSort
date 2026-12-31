@@ -4,6 +4,7 @@
 //! marks are staged in the shared decisions, which Review changes shows and
 //! applies. The user changes only the ones they disagree with; each card can
 //! go back to its suggestion.
+use super::catalog::KeepOrder;
 use super::eyes::{self, Blink};
 use super::faces::EyeState;
 use super::model::{Decision, MediaId, update_trash};
@@ -595,19 +596,28 @@ fn raw_entries(media: &[super::model::Media]) -> Vec<Entry> {
         .collect()
 }
 
-/// Of two identical files, the one whose RAW or JPEG is beside it stays.
-pub fn keep_paired(
-    media: &[super::model::Media],
+/// Of two identical files, the one that comes first by `order` stays.
+pub fn keep_originals(
     pairs: &mut [super::near_duplicates::batch::Pair],
+    order: impl Fn(MediaId) -> Option<KeepOrder>,
 ) {
-    let paired: HashSet<MediaId> = super::catalog::raw_pairs(media.iter())
-        .into_iter()
-        .flat_map(|(raw, photo)| [raw, photo.id])
-        .collect();
     for pair in pairs.iter_mut().filter(|pair| pair.kind == Kind::Exact) {
-        if paired.contains(&pair.discard) && !paired.contains(&pair.keep) {
+        let (Some(mut keep), Some(mut discard)) = (order(pair.keep), order(pair.discard)) else {
+            continue;
+        };
+        if discard < keep {
             std::mem::swap(&mut pair.discard, &mut pair.keep);
+            std::mem::swap(&mut discard, &mut keep);
         }
+        pair.keeper = if keep.0 != discard.0 {
+            Keeper::Xmp
+        } else if keep.1 != discard.1 {
+            Keeper::Paired
+        } else if keep.2 != discard.2 {
+            Keeper::ShorterName
+        } else {
+            Keeper::First
+        };
     }
 }
 
@@ -692,6 +702,15 @@ pub fn from_analysis(
         // one. Say so instead of hiding the duplicate behind the issue.
         let keep_why = match (pair.kind, pair.keeper) {
             (Kind::Formats, _) => "",
+            (Kind::Exact, Keeper::Xmp) => {
+                "The two files are identical, but this one has an XMP file, which can hold stars and edits."
+            }
+            (Kind::Exact, Keeper::Paired) => {
+                "The two files are identical, but this one has its RAW or JPEG beside it."
+            }
+            (Kind::Exact, Keeper::ShorterName) => {
+                "The two files are identical. This one has the shorter name, so it is more likely the original."
+            }
             (Kind::Exact, _) => {
                 "The two files are identical, so either can go. This one keeps its place in the library."
             }
@@ -705,7 +724,7 @@ pub fn from_analysis(
             (Kind::Near, Keeper::LargerFile) => {
                 "Both are equally sharp, and this one is the larger file, so it holds more detail."
             }
-            (Kind::Near, Keeper::First) => {
+            (Kind::Near, _) => {
                 "Nothing tells the two apart, so PhotoSort keeps the one that comes first in the library."
             }
         };
@@ -716,7 +735,7 @@ pub fn from_analysis(
             (Kind::Near, Keeper::Sharper) => (Category::Near, "Sharper kept"),
             (Kind::Near, Keeper::MoreMetadata) => (Category::Near, "Fuller metadata kept"),
             (Kind::Near, Keeper::LargerFile) => (Category::Near, "Larger file kept"),
-            (Kind::Near, Keeper::First) => (Category::Near, "Near-duplicate"),
+            (Kind::Near, _) => (Category::Near, "Near-duplicate"),
         };
         let mut reason = pair.reason.replace(" · ", ". ");
         reason.push('.');
