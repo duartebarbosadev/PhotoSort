@@ -9,6 +9,15 @@ fn main() {
         println!("cargo:rerun-if-changed=native/photosort.manifest");
         println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
         println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
+        println!("cargo:rerun-if-changed=native/photosort.ico");
+        #[cfg(windows)]
+        // What Explorer and Task Manager show for photosort.exe; the version is Cargo.toml's.
+        winresource::WindowsResource::new()
+            .set_icon("native/photosort.ico")
+            .set("ProductName", "PhotoSort")
+            .set("FileDescription", "PhotoSort")
+            .compile_for("photosort")
+            .expect("rc.exe adds the icon, name and version to photosort.exe");
         // GStreamer is not on PATH after its installer runs, and a missing DLL must not stop
         // PhotoSort from starting. Its DLLs load on first use instead, after
         // core::playback::portable has pointed Windows at the installation.

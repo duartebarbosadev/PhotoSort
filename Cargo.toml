@@ -119,6 +119,8 @@ pkg-config = "0.3"
 [target.'cfg(windows)'.build-dependencies]
 # Finds the libraries `cargo vcpkg build` installed; libheif-sys already uses it.
 vcpkg = "0.2.15"
+# Puts the icon, name and version into photosort.exe, with the Windows SDK's rc.exe.
+winresource = { version = "0.1.34", default-features = false }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 gst = { package = "gstreamer", version = "0.24" }

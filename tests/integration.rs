@@ -67,6 +67,8 @@ mod technical_reference;
 mod thresholds;
 mod video_dates;
 mod views;
+#[cfg(windows)]
+mod windows_exe;
 
 #[test]
 fn every_test_file_is_part_of_this_binary() {
