@@ -135,7 +135,7 @@ pub const ALL: [Asset; 9] = [
         download_note: None,
         page: "https://github.com/opencv/opencv_zoo/tree/47534e27c9851bb1128ccc0102f1145e27f23f98/models/face_recognition_sface",
         origin: "OpenCV Zoo SFace (MobileFaceNet), unmodified, pinned revision",
-        about: "Recognises the same person across photos, for People folders in Organize.",
+        about: "Recognises the same person across photos, for People folders in Organize, and keeps photos of different people apart in Pick Best's Same subject.",
         optional: true,
     },
     Asset {
@@ -224,6 +224,7 @@ pub fn required(profile: super::jobs::AnalysisProfile) -> &'static [Id] {
             Id::Blendshapes,
             Id::Persons,
             Id::Identity,
+            Id::People,
         ],
     }
 }
@@ -898,6 +899,7 @@ mod tests {
         assert_eq!(required(Duplicates), required(Subjects));
         assert!(required(Quality).contains(&Id::Aesthetic));
         assert!(required(Quality).contains(&Id::Identity));
+        assert!(required(Quality).contains(&Id::People));
         assert!(!required(Faces).contains(&Id::Scene));
         assert!(preflight(&[]).is_empty());
     }

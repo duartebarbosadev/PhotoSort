@@ -31,6 +31,9 @@ struct Policy {
     /// How alike the whole pictures of one sitting must be; see
     /// `Pair::sitting`.
     sitting: f64,
+    /// Below this no face of one photo is anyone in the other; see
+    /// `Pair::strangers`.
+    faces: f64,
 }
 impl Strictness {
     fn policy(self) -> Policy {
@@ -82,6 +85,11 @@ impl Strictness {
             Self::Standard => 0.55,
             Self::Broad => 0.50,
         };
+        let faces = match self {
+            Self::Conservative => 0.40,
+            Self::Standard => 0.34,
+            Self::Broad => 0.30,
+        };
         Policy {
             subject,
             scene,
@@ -94,6 +102,7 @@ impl Strictness {
             people,
             people_later,
             sitting,
+            faces,
         }
     }
 }
@@ -117,6 +126,12 @@ pub struct Pair {
     /// `people` is 1 when either has nobody.
     #[serde(default)]
     pub people_found: bool,
+    /// How alike the photos' most alike faces are to the face recognition
+    /// model (`People::faces_alike`), measured with `people`. None when
+    /// either photo has no face to recognize. `face_similarity` is the
+    /// scene model's, which tells one picture from another, not who it is.
+    #[serde(default)]
+    pub faces: Option<f64>,
     /// Whether the photos' subject regions pair off one to one; `complete`
     /// asks it of their faces too.
     #[serde(default)]
@@ -303,6 +318,7 @@ impl Pair {
             p.people_later
         };
         self.angle(strictness)
+            && !self.strangers(strictness)
             && self.people.is_none_or(|v| v >= people)
             && (self.within_moment() || self.instance.is_some_and(|v| v >= p.instance))
     }
@@ -325,17 +341,25 @@ impl Pair {
         };
         self.people = Some(alike);
         self.people_found = left.found() && right.found();
+        self.faces = left.faces_alike(right);
         true
+    }
+    /// Faces recognized in both photos, and nobody in one is in the other:
+    /// different people, however alike their clothes and the pictures.
+    fn strangers(&self, strictness: Strictness) -> bool {
+        self.faces.is_some_and(|v| v < strictness.policy().faces)
     }
     /// One person posing on one spot: within `MOMENT_SECONDS`, the same
     /// main people in both, found by the person matching model, and the
-    /// pictures alike. Their faces may be lost, looking down, or match
-    /// poorly as the light and the angle change, and half body against
-    /// full body is less alike than another angle, so neither is asked.
+    /// pictures alike. Half body against full body is less alike than another
+    /// angle, and the scene model matches one face poorly as the light and
+    /// the angle change, so neither is asked; only faces recognized as
+    /// other people's keep them apart.
     fn sitting(&self, strictness: Strictness) -> bool {
         let p = strictness.policy();
         self.may_be_sitting(strictness)
             && self.people_found
+            && !self.strangers(strictness)
             && self.people.is_some_and(|v| v >= p.people)
     }
     /// Everything `sitting` asks but the people.
@@ -378,6 +402,7 @@ pub fn verify_pair(
         instance: None,
         people: None,
         people_found: false,
+        faces: None,
         subjects_complete: complete_subjects,
         confidence: (0.68 * subject_similarity
             + 0.22 * scene_similarity

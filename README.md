@@ -181,8 +181,8 @@ All analysis runs on your computer, with no account. Every step also works by ha
   OpenCV's SFace to recognize the same person across photos.
 - **Best shot** (Pick Best): an aesthetic model, combined with sharpness and open eyes.
 - **People and Same subject** (Pick Best): Megvii's YOLOX finds the people in each photo, also
-  seen from behind, and Tencent Youtu Lab's YoutuReID (from OpenCV Zoo) tells two people apart
-  without their faces.
+  seen from behind. SFace tells two people apart by their faces, and Tencent Youtu Lab's
+  YoutuReID (from OpenCV Zoo) without them.
 - **Rotation** (Fix Rotation): [deep-image-orientation-detection](https://github.com/duartebarbosadev/deep-image-orientation-detection).
 - Blur, exposure and exact duplicates use plain image measurements, not AI.
 
