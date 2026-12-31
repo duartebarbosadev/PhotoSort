@@ -530,6 +530,7 @@ mod tests {
                 instance,
                 people,
                 people_found: false,
+                faces: None,
                 subjects_complete: true,
                 confidence,
                 accepted: false,

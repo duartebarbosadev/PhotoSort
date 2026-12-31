@@ -193,8 +193,43 @@ fn aligned_input(
     }
     Ok(Some(input))
 }
+/// Whether the main faces say who is in a photo of `people` main people:
+/// there is one for each of them, large enough and turned to the camera. One
+/// person's face scores as a stranger's when it is tiny or seen from the side,
+/// and a face nobody found cannot be missed in the other photo.
+pub fn tells_everyone(asset: &Asset, faces: &Faces, people: usize) -> bool {
+    /// Eye distance in the analysis image, as for judging eyes.
+    const EYES: f64 = 20.;
+    /// How far the nose may be from the middle of the eyes, in eye distances.
+    const TURN: f64 = 0.3;
+    let main = prominent(faces);
+    !main.is_empty()
+        && main.len() >= people
+        && main.into_iter().all(|face| {
+            eye_distance(asset, face).is_some_and(|eyes| eyes >= EYES)
+                && turn(asset, face).is_some_and(|turn| turn <= TURN)
+        })
+}
+/// How far the nose is from the middle of the eyes, along the line between
+/// them and in eye distances: near 0 for a face turned to the camera.
+fn turn(asset: &Asset, face: &Face) -> Option<f64> {
+    let [left, right] = eyes(asset, face)?;
+    let nose = face.landmarks[1];
+    let nose = [
+        f64::from(nose[0]) * f64::from(asset.pixels.width()),
+        f64::from(nose[1]) * f64::from(asset.pixels.height()),
+    ];
+    let (x, y) = (right[0] - left[0], right[1] - left[1]);
+    let along = (nose[0] - left[0]) * x + (nose[1] - left[1]) * y;
+    Some((along / (x * x + y * y) - 0.5).abs())
+}
 /// Distance between the eye centres in source pixels.
 pub fn eye_distance(asset: &Asset, face: &Face) -> Option<f64> {
+    let [[ax, ay], [bx, by]] = eyes(asset, face)?;
+    Some((ax - bx).hypot(ay - by))
+}
+/// The eye centres in source pixels.
+fn eyes(asset: &Asset, face: &Face) -> Option<[[f64; 2]; 2]> {
     let lm = &face.landmarks;
     if lm.len() < 363 {
         return None;
@@ -209,8 +244,7 @@ pub fn eye_distance(asset: &Asset, face: &Face) -> Option<f64> {
             f64::from(lm[a][1] + lm[b][1]) / 2. * h,
         ]
     };
-    let ([ax, ay], [bx, by]) = (midpoint(33, 133), midpoint(362, 263));
-    Some((ax - bx).hypot(ay - by))
+    Some([midpoint(33, 133), midpoint(362, 263)])
 }
 /// Like `describe`, but faces too small in `asset` for the SFace template are
 /// recognized from `detail`, a larger rendering of the same photo, which is
@@ -682,6 +716,21 @@ mod tests {
             thumbnail: pixels,
             metadata: Default::default(),
         };
+        // One clear face speaks for one person, not for a second whose face
+        // was not found, nor once it is turned away.
+        let tells = |face: &Face, people| {
+            let faces = Faces {
+                count: 1,
+                geometry: vec![face.clone()],
+                ..Default::default()
+            };
+            tells_everyone(&asset, &faces, people)
+        };
+        assert!(tells(&face, 1));
+        assert!(!tells(&face, 2));
+        let mut aside = face.clone();
+        aside.landmarks[1][0] += 0.15;
+        assert!(!tells(&aside, 1));
         let input = aligned_input(&asset, &face, &|| false).unwrap().unwrap();
         for (c, expected) in [23., 117., 231.].into_iter().enumerate() {
             assert!((input[c * 112 * 112 + 56 * 112 + 56] - expected).abs() < 0.001);

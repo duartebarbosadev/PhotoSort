@@ -1,6 +1,9 @@
-use photosort::core::subjects::{
-    Artifact, Geometry, MOMENT_SECONDS, Pair, Patches, People, Rule, Strictness, candidates,
-    clusters, verify_geometry, verify_pair,
+use photosort::core::{
+    face_groups::Recognition,
+    subjects::{
+        Artifact, Geometry, MOMENT_SECONDS, Pair, Patches, People, Rule, Strictness, candidates,
+        clusters, verify_geometry, verify_pair,
+    },
 };
 use serde::Deserialize;
 use std::{cell::Cell, collections::BTreeMap};
@@ -270,6 +273,7 @@ fn same_subject_joins_another_framing_taken_soon_after_that_similar_keeps_apart(
         instance: Some(0.33),
         people: None,
         people_found: false,
+        faces: None,
         subjects_complete: true,
         confidence: 0.58,
         accepted: false,
@@ -401,6 +405,21 @@ fn same_subject_joins_another_framing_taken_soon_after_that_similar_keeps_apart(
             ..him.clone()
         }
     ));
+    // Friends photographed in turn, as a night party measured: their people
+    // are alike enough, their recognized faces are not. That holds for
+    // another framing as for one sitting; without a face the people decide.
+    for (faces, together) in [(Some(0.32), false), (Some(0.6), true), (None, true)] {
+        let sitting = Pair {
+            faces,
+            ..him.clone()
+        };
+        let framed = Pair {
+            faces,
+            ..same_person.clone()
+        };
+        assert_eq!(accepted(standard, &sitting), together, "{faces:?}");
+        assert_eq!(accepted(standard, &framed), together, "{faces:?}");
+    }
     // Someone else in one of them: not the same subject.
     let stranger = Pair {
         face_similarity: Some(0.3),
@@ -448,19 +467,32 @@ fn parts_match_one_subject_seen_again_but_not_another_of_its_kind() {
         v[seed + 1] = 0.5;
         v
     };
+    let faces = |seeds: &[usize]| Recognition {
+        vectors: seeds
+            .iter()
+            .map(|&seed| (0..128).map(|i| f32::from(i == seed)).collect())
+            .collect(),
+    };
     let model = || "model".to_string();
-    let her = People::new(model(), vec![person(10)]);
-    let her_and_passer_by = People::new(model(), vec![person(10), person(500)]);
-    let him = People::new(model(), vec![person(300)]);
+    let her = People::new(model(), vec![person(10)], faces(&[1]));
+    let her_and_passer_by = People::new(model(), vec![person(10), person(500)], faces(&[1, 50]));
+    let him = People::new(model(), vec![person(300)], faces(&[80]));
     assert!(her.alike(&her_and_passer_by).unwrap() > 0.99);
     assert!(her.alike(&him).unwrap() < 0.01);
     // A photo of him with her in the background is not a photo of her.
-    let him_and_her_behind = People::new(model(), vec![person(300), person(10)]);
+    let him_and_her_behind = People::new(model(), vec![person(300), person(10)], faces(&[]));
     assert!(her.alike(&him_and_her_behind).unwrap() < 0.01);
+    // One face seen in both is enough; without any there is nothing to say.
+    assert_eq!(her.faces_alike(&her_and_passer_by), Some(1.0));
+    assert_eq!(her.faces_alike(&him), Some(0.0));
+    assert_eq!(her.faces_alike(&him_and_her_behind), None);
     // Nobody to tell apart, or described by another model.
-    assert_eq!(her.alike(&People::new(model(), Vec::new())), Some(1.0));
     assert_eq!(
-        her.alike(&People::new("other".into(), vec![person(10)])),
+        her.alike(&People::new(model(), Vec::new(), faces(&[]))),
+        Some(1.0)
+    );
+    assert_eq!(
+        her.alike(&People::new("other".into(), vec![person(10)], faces(&[1]))),
         None
     );
 

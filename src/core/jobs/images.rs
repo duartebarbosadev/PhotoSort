@@ -1078,42 +1078,12 @@ impl ImageWorker {
         let cancelled = || scope.cancelled();
         let store = self
             .subject_store
-            .as_ref()
+            .clone()
             .context("Face cache was cleared; retry analysis")?;
-        let face_key = subjects::store::Store::face_key(&source_key, &models::face_signature());
-        let recognition_key =
-            subjects::store::Store::recognition_key(&face_key, &models::recognition_signature());
-        let recognition = if let Some(recognition) = store.recognition(&recognition_key) {
-            recognition
-        } else {
-            let asset = self.pipeline.analysis(item, cancelled)?;
-            let old = store.get(&subjects::store::Store::key(
-                &source_key,
-                &self.model_signature,
-            ));
-            let faces = faces::cached(
-                &mut self.models,
-                &asset,
-                store,
-                &source_key,
-                old.as_ref().and_then(|f| f.faces.as_ref()),
-                cancelled,
-            )?;
-            let pipeline = &mut self.pipeline;
-            let recognition = face_groups::describe_detailed(
-                &mut self.models,
-                &asset,
-                &faces,
-                || pipeline.load_neutral_cancellable(item, cancelled),
-                cancelled,
-            )?;
-            anyhow::ensure!(
-                !cancelled() && Pipeline::key(item)? == source_key,
-                "Photo changed during face grouping"
-            );
-            store.put_recognition(&recognition_key, &recognition)?;
-            recognition
-        };
+        let (recognition_key, recognition) =
+            self.recognition(scope, item, &source_key, &store, |pipeline| {
+                pipeline.analysis(item, cancelled)
+            })?;
         anyhow::ensure!(
             !cancelled()
                 && Pipeline::key(item)? == source_key
@@ -1128,6 +1098,62 @@ impl ImageWorker {
         });
         self.gathered.sources.push((item.clone(), source_key));
         Ok(())
+    }
+
+    /// The photo's main faces as the recognition model describes them, for
+    /// People folders and Same subject, and where the store keeps them.
+    fn recognition(
+        &mut self,
+        scope: &Scope,
+        item: &Media,
+        source_key: &str,
+        store: &subjects::store::Store,
+        asset: impl FnOnce(&mut Pipeline) -> anyhow::Result<pipeline::Asset>,
+    ) -> anyhow::Result<(String, face_groups::Recognition)> {
+        let cancelled = || scope.cancelled();
+        let face_key = subjects::store::Store::face_key(source_key, &models::face_signature());
+        let key =
+            subjects::store::Store::recognition_key(&face_key, &models::recognition_signature());
+        if let Some(recognition) = store.recognition(&key) {
+            return Ok((key, recognition));
+        }
+        let asset = asset(&mut self.pipeline)?;
+        let faces = self.faces(scope, &asset, source_key, store)?;
+        let pipeline = &mut self.pipeline;
+        let recognition = face_groups::describe_detailed(
+            &mut self.models,
+            &asset,
+            &faces,
+            || pipeline.load_neutral_cancellable(item, cancelled),
+            cancelled,
+        )?;
+        anyhow::ensure!(
+            !cancelled() && Pipeline::key(item)? == source_key,
+            "Photo changed during face recognition"
+        );
+        store.put_recognition(&key, &recognition)?;
+        Ok((key, recognition))
+    }
+
+    fn faces(
+        &mut self,
+        scope: &Scope,
+        asset: &pipeline::Asset,
+        source_key: &str,
+        store: &subjects::store::Store,
+    ) -> anyhow::Result<faces::Faces> {
+        let old = store.get(&subjects::store::Store::key(
+            source_key,
+            &self.model_signature,
+        ));
+        faces::cached(
+            &mut self.models,
+            asset,
+            store,
+            source_key,
+            old.as_ref().and_then(|f| f.faces.as_ref()),
+            || scope.cancelled(),
+        )
     }
 
     /// The entry exists once `measure` succeeded for this photo.
@@ -1419,8 +1445,8 @@ impl ImageWorker {
         Ok(())
     }
 
-    /// Who the people the detector counts are, for Same subject to keep
-    /// different people apart.
+    /// Who the people the detector counts are, and whose the main faces are,
+    /// for Same subject to keep different people apart.
     fn people(&mut self, it: &mut Item, store: &subjects::store::Store) -> anyhow::Result<()> {
         let key = subjects::store::Store::people_key(&subjects::store::Store::key(
             &Pipeline::key(it.media)?,
@@ -1443,20 +1469,29 @@ impl ImageWorker {
             .collect();
         let area = |b: &[f32; 4]| (b[2] - b[0]) * (b[3] - b[1]);
         boxes.sort_by(|a, b| area(b).total_cmp(&area(a)));
+        // Not passers-by, whose faces nobody needs to see.
+        let main = boxes
+            .iter()
+            .filter(|b| area(b) >= area(&boxes[0]) / 2.0)
+            .count();
         boxes.truncate(subjects::people::MOST);
-        let identities = if boxes.is_empty() {
-            Vec::new()
-        } else {
-            self.models
-                .identities(&it.asset(&mut self.pipeline)?, &boxes)?
-        };
+        let (mut identities, mut recognition) = Default::default();
+        if !boxes.is_empty() {
+            let asset = it.asset(&mut self.pipeline)?;
+            identities = self.models.identities(&asset, &boxes)?;
+            let faces = self.faces(it.scope, &asset, &it.source_key, store)?;
+            if face_groups::tells_everyone(&asset, &faces, main) {
+                (_, recognition) =
+                    self.recognition(it.scope, it.media, &it.source_key, store, |_| Ok(asset))?;
+            }
+        }
         anyhow::ensure!(
             !it.scope.cancelled() && Pipeline::key(it.media)? == it.source_key,
             "Photo changed or analysis cancelled"
         );
         store.put_people(
             &key,
-            &subjects::People::new(self.identity_signature.clone(), identities),
+            &subjects::People::new(self.identity_signature.clone(), identities, recognition),
         )?;
         Ok(())
     }
